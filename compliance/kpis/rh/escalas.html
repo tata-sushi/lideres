@@ -2393,7 +2393,7 @@ function aplicarBotoes(){
    Nada daqui aparece para o colaborador: é pré-visualização do líder.
    ══════════════════════════════════════════════════════════════════════════ */
 var EL_BTN = 'governanca-app-escala::elaborar-escala';
-var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, fechados: [], sxDe: '', sxAte: '', cel: null };
+var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, fechados: [], sxDe: '', sxAte: '', fxFolga: null, cel: null };
 var EL_ROT = { F: 'Folga', FA: 'Aniv.', CF: 'Comp.', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
 var EL_NOME = { F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
 var EL_DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -2465,13 +2465,18 @@ function elabChips(){
   if (r) r.innerHTML = EL.fechados.map(function(s){ return '<span class="el-chip" style="padding-right:10px">Fechada '+ddmm(elD(s))+'</span>'; }).join('')
     + (EL.sxDe && EL.sxAte && EL.sxAte >= EL.sxDe ? '<span class="el-chip" style="padding-right:10px">Sem extras '+ddmm(elD(EL.sxDe))+' a '+ddmm(elD(EL.sxAte))+'</span>' : '');
 }
+// loja fechada conta como folga: escolha do período; enquanto não for escolhida, vale o que a regra tiver
+function elabFxFolga(){ return EL.fxFolga != null ? !!EL.fxFolga : !!(RG && RG.p && RG.p.folgas && RG.p.folgas.fechado_conta_folga); }
+function elabFxSet(){ EL.fxFolga = (document.getElementById('el-fxfolga') || {}).value === '1'; elabPerMudou(); }
 function elabParams(){
-  return { fechados: EL.fechados.slice(), sem_extras: (EL.sxDe && EL.sxAte && EL.sxAte >= EL.sxDe) ? [{ de: EL.sxDe, ate: EL.sxAte }] : [] };
+  return { fechado_conta_folga: elabFxFolga(), fechados: EL.fechados.slice(), sem_extras: (EL.sxDe && EL.sxAte && EL.sxAte >= EL.sxDe) ? [{ de: EL.sxDe, ate: EL.sxAte }] : [] };
 }
 function elabMontaCtx(bruto, params){
   EL.bruto = bruto;
-  EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: (bruto.regra && bruto.regra.params) || {}, pessoas: bruto.pessoas || [],
-             fechados: params.fechados || [], sem_extras: params.sem_extras || [] };
+  var regra = JSON.parse(JSON.stringify((bruto.regra && bruto.regra.params) || {}));
+  if (params.fechado_conta_folga != null) regra.folgas = Object.assign({}, regra.folgas, { fechado_conta_folga: !!params.fechado_conta_folga });
+  EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: bruto.pessoas || [],
+             fechados: params.fechados || [], sem_extras: params.sem_extras || [], fxFolga: params.fechado_conta_folga };
 }
 function elabContexto(per, params){
   var rid = +document.getElementById('el-regra').value;
@@ -2633,7 +2638,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2670,8 +2675,9 @@ function elabAbrir(id){
     document.getElementById('el-fim').value = e.fim;
     EL.fechados = (pr.fechados || []).slice();
     var sx = (pr.sem_extras || [])[0] || {};
-    EL.sxDe = sx.de || ''; EL.sxAte = sx.ate || ''; elabChips();
-    return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [] }).then(function(){
+    EL.sxDe = sx.de || ''; EL.sxAte = sx.ate || ''; EL.fxFolga = pr.fechado_conta_folga == null ? null : !!pr.fechado_conta_folga; elabChips();
+    var fxs = document.getElementById('el-fxfolga'); if (fxs) fxs.value = elabFxFolga() ? '1' : '0';
+    return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga }).then(function(){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
@@ -2800,12 +2806,11 @@ function rgRender(){
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
 
-  h += sec('Parâmetros de jornada') + '<div class="el-campos">' + num('rg-j-sem', 'Horas por semana', J.semanal) + num('rg-j-tol', 'Tolerância (horas)', J.tolerancia, 0.5)
-    + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos) + num('rg-j-fer', 'Horas do feriado / comp.', J.feriado_horas, 0.1) + num('rg-dobras', 'Dobras por semana', p.dobras_semana) + num('rg-j-imin', 'Intervalo intrajornada mín. (horas)', J.intra_min, 0.25) + num('rg-j-imax', 'Intervalo intrajornada máx. (horas)', J.intra_max, 0.25)
+  h += sec('Parâmetros de jornada', 'Definidos pelo RH: valem para a regra inteira e só o administrador da escala altera.') + '<div class="el-campos">' + num('rg-j-sem', 'Horas por semana', J.semanal) + num('rg-j-tol', 'Tolerância (horas)', J.tolerancia, 0.5)
+    + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos) + num('rg-j-fer', 'Horas do feriado / comp.', J.feriado_horas, 0.1) + num('rg-j-imin', 'Intervalo intrajornada mín. (horas)', J.intra_min, 0.25) + num('rg-j-imax', 'Intervalo intrajornada máx. (horas)', J.intra_max, 0.25)
     + num('rg-j-inter', 'Descanso interjornada mín. (horas)', J.inter_min, 0.5) + '</div></div>';
   h += sec('Parâmetros de folgas') + '<div class="el-campos">' + num('rg-f-sem', 'Folgas por semana', F.por_semana) + num('rg-f-dom', 'Domingo: 1 a cada (semanas)', F.domingo_cada)
-    + num('rg-f-seg', 'Máx. folgas seguidas', F.max_seguidas) + num('rg-f-cas', 'Folga casada a cada (dias)', F.casada_janela) + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub)
-    + '<div class="esc-uni"><span class="esc-uni-label">Loja fechada conta como folga</span><select class="esc-select" id="rg-f-fx"'+dis+'><option value="0">Não</option><option value="1"'+(F.fechado_conta_folga ? ' selected' : '')+'>Sim</option></select></div></div></div>';
+    + num('rg-f-seg', 'Máx. folgas seguidas', F.max_seguidas) + '</div></div>';
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
@@ -2845,7 +2850,9 @@ function rgRender(){
       + '<input class="el-input" type="number" data-c="min" placeholder="Mín." value="'+(q.min == null ? '' : q.min)+'"'+dis+'><input class="el-input" type="number" data-c="max" placeholder="Máx." value="'+(q.max == null ? '' : q.max)+'"'+dis+'>'+rm('rgRemQuadro', i)+'</div>'; });
   h += add('rgAddQuadro', 'horário') + '</div>';
 
-  h += sec('Particularidades da equipe', RG.id ? 'Preferências de pessoas. A operação tem prioridade: são atendidas quando o quadro permite.' : 'Salve a regra primeiro; depois dá para incluir as particularidades das pessoas.');
+  h += sec('Particularidades da equipe') + '<div class="el-campos">' + num('rg-dobras', 'Dobras por semana', p.dobras_semana)
+    + num('rg-f-cas', 'Folga casada a cada (dias)', F.casada_janela) + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub) + '</div>'
+    + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'A operação tem prioridade: são atendidas quando o quadro permite.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
   if (RG.id) {
     (p.particularidades || []).forEach(function(x, i){
       var ms = x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []) : [x.matricula];
@@ -2857,10 +2864,11 @@ function rgRender(){
     h += add('rgAddPart', 'particularidade');
   }
   h += '</div>';
-  h += sec('Particularidades do período', 'Valem só para o período que você está elaborando (não ficam gravadas na regra): dias de loja fechada e intervalo sem extras.')
+  h += sec('Particularidades do período', 'Valem só para o período que você está elaborando (ficam no rascunho, não na regra): dias de loja fechada, se o dia fechado conta como uma das folgas da semana e o intervalo sem extras.')
     + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Loja fechada em</span><input class="el-input" type="date" id="el-fechado" onchange="elabAddFechado()"></div>'
     + '<div class="esc-uni"><span class="esc-uni-label">Sem extras de</span><input class="el-input" type="date" id="el-sx-de" value="'+esc(EL.sxDe)+'" onchange="elabSxSet()"></div>'
-    + '<div class="esc-uni"><span class="esc-uni-label">Sem extras até</span><input class="el-input" type="date" id="el-sx-ate" value="'+esc(EL.sxAte)+'" onchange="elabSxSet()"></div></div>'
+    + '<div class="esc-uni"><span class="esc-uni-label">Sem extras até</span><input class="el-input" type="date" id="el-sx-ate" value="'+esc(EL.sxAte)+'" onchange="elabSxSet()"></div>'
+    + '<div class="esc-uni"><span class="esc-uni-label">Loja fechada conta como folga</span><select class="esc-select" id="el-fxfolga" onchange="elabFxSet()"><option value="0">Não</option><option value="1"'+(elabFxFolga() ? ' selected' : '')+'>Sim</option></select></div></div>'
     + '<div class="el-chips" id="el-fechados"></div></div>';
   document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + h + '</div>';
   elabChips();
@@ -2874,7 +2882,7 @@ function rgColher(){
   p.jornada = Object.assign({}, p.jornada, { semanal: n('rg-j-sem', 42), tolerancia: n('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: n('rg-j-fer', 8.4) });
   ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = parseFloat(g(kv[1])); if (isNaN(v)) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
   p.dobras_semana = n('rg-dobras', 0);
-  p.folgas = Object.assign({}, p.folgas, { por_semana: n('rg-f-sem', 2), domingo_cada: n('rg-f-dom', 4), max_seguidas: n('rg-f-seg', 2), casada_janela: n('rg-f-cas', 15), max_sub: n('rg-f-sub', 2), fechado_conta_folga: g('rg-f-fx') === '1' });
+  p.folgas = Object.assign({}, p.folgas, { por_semana: n('rg-f-sem', 2), domingo_cada: n('rg-f-dom', 4), max_seguidas: n('rg-f-seg', 2), casada_janela: n('rg-f-cas', 15), max_sub: n('rg-f-sub', 2) });
   p.dias_fortes = [].slice.call(document.querySelectorAll('.rg-forte:checked')).map(function(c){ return +c.value; });
   function c(l, k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; }
   var turnos = {};
