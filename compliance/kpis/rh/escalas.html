@@ -2896,16 +2896,19 @@ function rgEqDeTurno(p, tk){ var ks = Object.keys(p.equipes || {}); for (var i =
 // quando[turno] = '' | antes_folga | depois_folga (sem o mapa, vale o que a regra já tinha).
 // O turno de dobra da equipe: o que a regra já tinha; senão o turno "dobra" com o nome do turno
 // (ex.: "Manhã dobra"); senão qualquer outro turno de dobra.
-function rgNormEquipes(p, quando, subs){
+function rgNormEquipes(p, quando, subs, dobraDe){
   var turnos = p.turnos || {}, velhas = p.equipes || {}, eqs = {}, todas = subs || rgSubsTodas(p), novoSubs = {};
   Object.keys(turnos).forEach(function(tk){
     var k = rgEqDeTurno({ equipes: velhas }, tk) || tk; while (eqs[k]) k += '_2';
     var ant = velhas[k] || {}, t = turnos[tk], nome = t.nome || tk;
     var q = quando ? (quando[tk] || '') : (ant.dobra ? (ant.dobra_quando || 'antes_folga') : ''), dobra = '';
     if (q) {
-      if (ant.dobra && ant.dobra !== tk && turnos[ant.dobra]) dobra = ant.dobra;
+      // o horário da dobra é o escolhido na tela; sem escolha ainda, sugere o que a regra já tinha ou o de nome parecido
+      var esc0 = dobraDe ? dobraDe[tk] : undefined;
+      if (esc0 !== undefined) { if (esc0 && esc0 !== tk && turnos[esc0]) dobra = esc0; }
+      else if (ant.dobra && ant.dobra !== tk && turnos[ant.dobra]) dobra = ant.dobra;
       var outros = Object.keys(turnos).filter(function(x){ return x !== tk && (turnos[x].dobra || /dobra/i.test(turnos[x].nome || '')); });
-      if (!dobra) dobra = outros.filter(function(x){ return String(turnos[x].nome || '').toLowerCase().indexOf(String(nome).toLowerCase()) >= 0; })[0] || outros[0] || '';
+      if (!dobra && esc0 === undefined) dobra = outros.filter(function(x){ return String(turnos[x].nome || '').toLowerCase().indexOf(String(nome).toLowerCase()) >= 0; })[0] || outros[0] || '';
     }
     eqs[k] = { nome: nome, normal: tk, dobra: dobra, dobra_quando: q || ant.dobra_quando || 'antes_folga' };
     novoSubs[k] = todas.slice();
@@ -3073,8 +3076,12 @@ function rgRender(){
     h += '<div class="el-rg-linha rg-turno" data-k="'+esc(k)+'"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Nome da equipe</span><input class="el-input" data-c="nome" placeholder="Nome" style="text-transform:uppercase" value="'+esc(String(t.nome || k).toUpperCase())+'" onchange="rgColher();rgRender()"'+dis+'></div>' + cps
       + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horas">'+rgHorasTxt(m)+'</b>'
       + rm('rgRemTurno', i)+'</div></div>'
-      + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
-      + (qd ? '<span class="el-rg-nota">'+(eqT.dobra && p.turnos[eqT.dobra] ? 'No dia da dobra faz o horário da equipe: '+esc(p.turnos[eqT.dobra].nome || eqT.dobra) : 'Sem efeito: não há equipe com "dobra" no nome')+'</span>' : '')+'</div></div>'; });
+      + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando" onchange="rgColher();rgRender()"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
+      + '</div>'
+      + (qd ? '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">No dia da dobra faz o horário de</span><select class="esc-select" data-c="dobraT" onchange="rgColher();rgRender()"'+dis+'><option value="">— escolha —</option>'
+          + tk.filter(function(o){ return o !== k; }).map(function(o){ return '<option value="'+esc(o)+'"'+(eqT.dobra === o ? ' selected' : '')+'>'+esc(p.turnos[o].nome || o)+' ('+rgHorasTxt(p.turnos[o].marc)+')</option>'; }).join('')+'</select>'
+          + (eqT.dobra && p.turnos[eqT.dobra] ? '' : '<span class="el-rg-nota">Sem horário escolhido, a dobra não tem efeito.</span>')+'</div>' : '')
+      + '</div>'; });
   h += add('rgAddTurno', 'equipe') + '</div>';
 
   h += sec('Subequipes e pessoas', 'A escala de cada pessoa é uma das equipes cadastradas acima. Aqui você cadastra os nomes das subequipes, se houver: escreva o nome e toque em Adicionar, uma de cada vez.');
@@ -3173,9 +3180,12 @@ function rgColher(){
   });
   p.turnos = turnos;
   // cada turno é uma equipe (escala); a dobra da semana vem do seletor da linha do turno
-  var quando = {};
-  [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ quando[l.getAttribute('data-k')] = c(l, 'quando'); });
-  rgNormEquipes(p, quando);
+  var quando = {}, dobraDe = {};
+  [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ var kk = l.getAttribute('data-k'); quando[kk] = c(l, 'quando');
+    var sd = l.querySelector('[data-c="dobraT"]'); if (sd) dobraDe[kk] = sd.value; });
+  rgNormEquipes(p, quando, null, dobraDe);
+  // horário usado como dobra de alguma equipe conta como dobra na conferência
+  Object.keys(p.equipes).forEach(function(kk){ var dd = p.equipes[kk].dobra; if (dd && p.turnos[dd]) p.turnos[dd].dobra = true; });
   var exMax = parseInt(g('rg-ex-max'), 10), exTs = [].slice.call(document.querySelectorAll('.rg-ex-t:checked')).map(function(x){ return x.value; }).filter(function(k){ return !!turnos[k]; });
   p.extras = Object.assign({}, p.extras, { usa: g('rg-ex-usa') !== '0', max_dia: isNaN(exMax) ? null : exMax,
     turnos: exTs.length === Object.keys(turnos).length ? [] : exTs,
