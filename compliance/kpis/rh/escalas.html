@@ -2686,7 +2686,7 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
 // subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
-var RG_SUBS = ['PREPARAÇÃO', 'SALÃO', 'DELIVERY', 'LIMPEZA', 'PIA'];
+var RG_SUBS = [];
 function rgSubsDe(p, k){ var out = ((p.subequipes || {})[k] || []).slice(); RG_SUBS.forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); return out; }
 var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4 },
   folgas: { por_semana: 2, domingo_cada: 4, max_seguidas: 2, casada_janela: 15, max_sub: 2, fechado_conta_folga: false },
@@ -2820,10 +2820,10 @@ function rgRender(){
       + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div></div></div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'Cada equipe (escala) tem um turno normal e, se houver, um turno de dobra. Subequipes próprias da equipe separadas por vírgula; Preparação, Salão, Delivery, Limpeza e Pia já aparecem para todas.');
+  h += sec('Equipes', 'Cada equipe é um turno: escolha o turno, quando cai a dobra (se houver) e escreva as subequipes separadas por vírgula.');
   ek.forEach(function(k, i){ var e = p.equipes[k];
-    h += '<div class="el-rg-linha rg-equipe" data-k="'+esc(k)+'"><input class="el-input" data-c="nome" onchange="rgColher();rgRender()" placeholder="Nome" value="'+esc(e.nome || k)+'"'+dis+'>'
-      + '<select class="esc-select" data-c="normal"'+dis+'>'+optT(e.normal)+'</select><select class="esc-select" data-c="dobra"'+dis+'>'+optT(e.dobra, true)+'</select>'
+    h += '<div class="el-rg-linha rg-equipe" data-k="'+esc(k)+'">'
+      + '<select class="esc-select" data-c="normal" onchange="rgColher();rgRender()"'+dis+'>'+optT(e.normal)+'</select>'
       + '<select class="esc-select" data-c="quando"'+dis+'><option value="antes_folga">Dobra antes da folga</option><option value="depois_folga"'+(e.dobra_quando === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
       + '<input class="el-input" data-c="subs" onchange="rgColher();rgRender()" placeholder="Subequipes" value="'+esc(((p.subequipes || {})[k] || []).join(', '))+'"'+dis+'>'+rm('rgRemEquipe', i)+'</div>'; });
   h += add('rgAddEquipe', 'equipe');
@@ -2832,7 +2832,7 @@ function rgRender(){
   RG.pessoas.forEach(function(x){
     var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e];
     h += '<div class="el-eq-linha" data-m="'+esc(x.matricula)+'"><span>'+esc(x.nome)+'</span>'
-      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— escala —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc(p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
+      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— escala —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc((p.turnos[p.equipes[k].normal] || {}).nome || p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
       + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? rgSubsDe(p, v.e) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select></div>';
   });
   h += '</div>';
@@ -2883,9 +2883,14 @@ function rgColher(){
   p.turnos = turnos;
   var eqs = {}, subs = {};
   [].forEach.call(document.querySelectorAll('.rg-equipe'), function(l){
-    var k = l.getAttribute('data-k'), nome = String(c(l, 'nome')).trim();
+    // a equipe leva o nome do turno; o turno de dobra não é escolhido na tela: fica o que a regra já tinha
+    // ou, se não tinha, o turno marcado como "dobra" cujo nome contém o nome do turno (ex.: "Manhã dobra")
+    var k = l.getAttribute('data-k'), normal = c(l, 'normal'), tn = turnos[normal] || {}, nome = tn.nome || normal;
     if (!k) { k = (rgSlug(nome).slice(0, 1) || 'e').toUpperCase(); while (eqs[k]) k += '2'; }
-    eqs[k] = { nome: nome || k, normal: c(l, 'normal'), dobra: c(l, 'dobra') || '', dobra_quando: c(l, 'quando') || 'antes_folga' };
+    var ant = (p.equipes || {})[k] || {}, dobra = (ant.normal === normal && ant.dobra && turnos[ant.dobra]) ? ant.dobra : '';
+    if (!dobra && nome) Object.keys(turnos).forEach(function(tk2){ var t2 = turnos[tk2];
+      if (!dobra && tk2 !== normal && t2.dobra && String(t2.nome || '').toLowerCase().indexOf(String(nome).toLowerCase()) >= 0) dobra = tk2; });
+    eqs[k] = { nome: nome || k, normal: normal, dobra: dobra, dobra_quando: c(l, 'quando') || 'antes_folga' };
     subs[k] = String(c(l, 'subs')).split(',').map(function(s){ return s.trim().toUpperCase(); }).filter(Boolean);
   });
   p.equipes = eqs; p.subequipes = subs;
