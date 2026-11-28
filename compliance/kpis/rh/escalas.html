@@ -737,11 +737,11 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
       <button class="btn-link" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
-      <button class="btn-link" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRegras()">Regras</button>
       <span class="results-count" id="el-status" style="margin-left:auto"></span>
     </div>
   </div>
-  <div class="el-wrap" id="el-content"></div>
+  <div class="el-wrap" id="el-regra-box" style="padding-bottom:0"></div>
+  <div class="el-wrap" id="el-content" style="padding-top:12px"></div>
 </div>
 <style id="ponto-css">
 #esc-ponto{ padding:12px 16px 80px; }
@@ -2406,7 +2406,7 @@ function elabInit(){
     EL.regras = r.data || [];
     var sel = document.getElementById('el-regra');
     sel.innerHTML = EL.regras.map(function(x){ return '<option value="'+x.id+'">'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('');
-    elabVazio();
+    elabVazio(); elabAbrirRegras(true);
   }, function(e){ EL.pronto = false; erroRPC(e); });
 }
 function elabVazio(){
@@ -2415,7 +2415,7 @@ function elabVazio(){
     ? '<div class="esc-empty-state"><p>Escolha o período e toque em Gerar escala</p></div>'
     : '<div class="esc-empty-state"><p>Nenhuma regra de escala disponível para você</p>' + (ST.admin ? '<p style="margin-top:14px"><button class="btn btn--primary" onclick="elabNovaRegra()">Criar regra</button></p>' : '') + '</div>';
 }
-function elabTrocouRegra(){ EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); }
+function elabTrocouRegra(){ EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); elabAbrirRegras(true); }
 function elabAjustaInicio(){
   var i = document.getElementById('el-inicio'), f = document.getElementById('el-fim'); if (!i.value) return;
   var d = elD(i.value); if (d.getDay() !== 0) { d = addDias(d, -d.getDay()); i.value = isoLocal(d); }
@@ -2492,6 +2492,7 @@ function elabGerar(){
         EL.params = params; EL.params.semente = semente;
         if (EL.status !== 'rascunho') EL.id = null;
         EL.status = 'rascunho';
+        if (RG && !RG.fechado) rgToggle();
         elabRender(); elStatus('Escala gerada — ainda não salva');
       } catch (e) { toast('Erro ao gerar: ' + (e && e.message || e)); }
       setBtnLoading(btn, false, 'Gerar escala');
@@ -2524,7 +2525,7 @@ function elabRender(){
     + '<div class="kpi-card'+(rs.erros ? ' ruim' : '')+'"><b>'+rs.erros+'</b><span>Regras quebradas</span></div>'
     + '<div class="kpi-card"><b>'+rs.avisos+'</b><span>Avisos</span></div></div>';
   var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; });
-  if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="elabAbrirRegras()">Definir equipes</button></div>';
+  if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="rgToggle(true)">Definir equipes</button></div>';
 
   h += '<div class="el-scroll"><table class="el-tab"><thead><tr><th class="el-nome">Colaborador</th>';
   av.dias.forEach(function(d){
@@ -2665,6 +2666,7 @@ function elabAbrir(id){
     EL.sxDe = sx.de || ''; EL.sxAte = sx.ate || ''; elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [] }).then(function(){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
     });
   }).then(null, function(e){ hideLoading(); erroRPC(e); });
@@ -2676,11 +2678,18 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    Mostra e edita os parâmetros que o motor usa. Salvar é só para admin da
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
+// subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
+var RG_SUBS = ['PREPARAÇÃO', 'SALÃO', 'DELIVERY', 'LIMPEZA', 'PIA'];
+function rgSubsDe(p, k){ var out = ((p.subequipes || {})[k] || []).slice(); RG_SUBS.forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); return out; }
 var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4 },
   folgas: { por_semana: 2, domingo_cada: 4, max_seguidas: 2, casada_janela: 15, max_sub: 2, fechado_conta_folga: false },
   dobras_semana: 0, dias_fortes: [0, 4, 5, 6],
-  turnos: { turno: { nome: 'Turno', marc: [['08:00', '12:00'], ['13:00', '17:00']] } },
-  equipes: { A: { nome: 'Equipe', normal: 'turno', dobra: '', dobra_quando: 'antes_folga' } },
+  turnos: { manha: { nome: 'Manhã', marc: [['08:30', '11:00'], ['12:00', '17:00']] },
+            dobra: { nome: 'Dobra', dobra: true, marc: [['11:00', '15:00'], ['18:00', '23:20']] },
+            jantar: { nome: 'Jantar', marc: [['14:30', '17:00'], ['18:00', '23:40']] } },
+  equipes: { M: { nome: 'Manhã', normal: 'manha', dobra: '', dobra_quando: 'antes_folga' },
+             D: { nome: 'Dobra', normal: 'dobra', dobra: '', dobra_quando: 'antes_folga' },
+             J: { nome: 'Jantar', normal: 'jantar', dobra: '', dobra_quando: 'depois_folga' } },
   subequipes: {}, quadro: [], particularidades: [] };
 function rgSlug(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'turno'; }
 function rgMarcTxt(m){ return (m || []).map(function(x){ return x[0] + '-' + x[1]; }).join(', '); }
@@ -2693,16 +2702,17 @@ function rgMarcDe(t){
   return out;
 }
 function rgVinc(pessoas){ var v = {}; (pessoas || []).forEach(function(x){ if (x.equipe) v[String(x.matricula)] = { e: x.equipe, s: x.subequipe || '' }; }); return v; }
-function elabAbrirRegras(){
-  if (!elPode()) return;
-  if (!EL.regras.length) { if (ST.admin) elabNovaRegra(); else toast('Nenhuma regra de escala disponível para você.'); return; }
+function elabAbrirRegras(auto){
+  if (!auto && !elPode()) return;
+  if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; return; }
+  var fechado = !!(RG && RG.id && RG.fechado);
   showLoading();
   TP().rpc('escala_elab_regra_abrir', { p_regra_id: +document.getElementById('el-regra').value }).then(function(r){
     hideLoading();
     if (r.error) { erroRPC(r.error); return; }
     var d = r.data;
     RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
-           vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {} };
+           vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
     rgRender();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -2713,7 +2723,7 @@ function elabNovaRegra(){
     if (r.error) { hideLoading(); erroRPC(r.error); return; }
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
-    RG = { id: null, deptos: l, dep: 0, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
+    RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
     rgCarregaPessoasDepto();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -2734,7 +2744,7 @@ function rgPessoaSet(sel, trocouEquipe){
   if (RG.edita) rgColher();
   var linha = sel.closest('.el-eq-linha'), m = linha.getAttribute('data-m');
   var se = linha.querySelector('[data-k="eq"]'), ss = linha.querySelector('[data-k="sub"]');
-  if (trocouEquipe) ss.innerHTML = '<option value="">—</option>' + (((RG.p.subequipes || {})[se.value]) || []).map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('');
+  if (trocouEquipe) ss.innerHTML = '<option value="">—</option>' + (se.value ? rgSubsDe(RG.p, se.value) : []).map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('');
   if (se.value) RG.vinc[m] = { e: se.value, s: ss.value }; else delete RG.vinc[m];
   if (!RG.id || (se.value && RG.salvas.indexOf(se.value) < 0)) { RG.pend[m] = 1; elStatus('Salve a regra para gravar as equipes das pessoas'); return; }
   se.disabled = ss.disabled = true;
@@ -2743,7 +2753,15 @@ function rgPessoaSet(sel, trocouEquipe){
     if (r.error) erroRPC(r.error); else { delete RG.pend[m]; EL.ctx = null; elStatus('Equipes alteradas — gere a escala de novo'); }
   }, function(e){ se.disabled = ss.disabled = false; erroRPC(e); });
 }
-function rgFechar(){ RG = null; if (EL.ctx && EL.grade) elabRender(); else elabVazio(); }
+// recolhe / abre o painel da regra (o conteúdo continua na página, só escondido)
+function rgToggle(abrir){
+  if (!RG) return;
+  RG.fechado = abrir === true ? false : !RG.fechado;
+  var b = document.getElementById('rg-corpo'), s = document.getElementById('rg-seta');
+  if (b) b.style.display = RG.fechado ? 'none' : '';
+  if (s) s.style.transform = RG.fechado ? 'rotate(-90deg)' : '';
+  if (abrir === true) { var x = document.getElementById('el-regra-box'); if (x && x.scrollIntoView) x.scrollIntoView({ block: 'start' }); }
+}
 
 function rgRender(){
   var p = RG.p, J = p.jornada || {}, F = p.folgas || {}, dis = RG.edita ? '' : ' disabled', h = '';
@@ -2755,10 +2773,12 @@ function rgRender(){
   function optT(sel, vazio){ return (vazio ? '<option value="">— não tem —</option>' : '') + tk.map(function(k){ return '<option value="'+esc(k)+'"'+(k === sel ? ' selected' : '')+'>'+esc(p.turnos[k].nome || k)+'</option>'; }).join(''); }
   function optP(sel){ return '<option value="">—</option>' + RG.pessoas.map(function(x){ return '<option value="'+esc(x.matricula)+'"'+(String(x.matricula) === String(sel) ? ' selected' : '')+'>'+esc(x.nome)+'</option>'; }).join(''); }
 
-  h += '<div class="el-aviso"><span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span><span class="el-acoes">'
+  var cab = '<div class="el-aviso" style="margin-bottom:0"><span style="display:flex;align-items:center;gap:10px">'
+    + '<button class="btn-icon" onclick="rgToggle()" title="Recolher ou abrir a regra" aria-label="Recolher ou abrir a regra"><svg id="rg-seta" viewBox="0 0 24 24" style="transition:transform .15s'+(RG.fechado ? ';transform:rotate(-90deg)' : '')+'"><polyline points="6 9 12 15 18 9"/></svg></button>'
+    + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span></span><span class="el-acoes">'
     + (RG.edita ? '<button class="btn btn--primary btn--sm" id="rg-salvar" onclick="rgSalvar()">Salvar regra</button>' : '')
     + (RG.edita && RG.id ? '<button class="btn-link" onclick="elabNovaRegra()">Nova regra</button>' : '')
-    + '<button class="btn-link" onclick="rgFechar()">Voltar</button></span></div>';
+    + (!RG.id && EL.regras.length ? '<button class="btn-link" onclick="elabAbrirRegras(true)">Cancelar</button>' : '') + '</span></div>';
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
 
@@ -2776,20 +2796,20 @@ function rgRender(){
       + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'Cada equipe tem um turno normal e, se houver, um turno de dobra. Subequipes separadas por vírgula.');
+  h += sec('Equipes', 'Cada equipe (escala) tem um turno normal e, se houver, um turno de dobra. Subequipes próprias da equipe separadas por vírgula; Preparação, Salão, Delivery, Limpeza e Pia já aparecem para todas.');
   ek.forEach(function(k, i){ var e = p.equipes[k];
     h += '<div class="el-rg-linha rg-equipe" data-k="'+esc(k)+'"><input class="el-input" data-c="nome" onchange="rgColher();rgRender()" placeholder="Nome" value="'+esc(e.nome || k)+'"'+dis+'>'
       + '<select class="esc-select" data-c="normal"'+dis+'>'+optT(e.normal)+'</select><select class="esc-select" data-c="dobra"'+dis+'>'+optT(e.dobra, true)+'</select>'
       + '<select class="esc-select" data-c="quando"'+dis+'><option value="antes_folga">Dobra antes da folga</option><option value="depois_folga"'+(e.dobra_quando === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
       + '<input class="el-input" data-c="subs" onchange="rgColher();rgRender()" placeholder="Subequipes" value="'+esc(((p.subequipes || {})[k] || []).join(', '))+'"'+dis+'>'+rm('rgRemEquipe', i)+'</div>'; });
   h += add('rgAddEquipe', 'equipe');
-  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a equipe e a subequipe de cada pessoa. Quem fica "fora" não entra na escala.</p>';
+  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (equipe) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
   RG.pessoas.forEach(function(x){
     var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e];
     h += '<div class="el-eq-linha" data-m="'+esc(x.matricula)+'"><span>'+esc(x.nome)+'</span>'
-      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— fora —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc(p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
-      + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? ((p.subequipes || {})[v.e] || []) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select></div>';
+      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— escala —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc(p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
+      + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? rgSubsDe(p, v.e) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select></div>';
   });
   h += '</div>';
 
@@ -2817,7 +2837,7 @@ function rgRender(){
     + '<div class="esc-uni"><span class="esc-uni-label">Sem extras de</span><input class="el-input" type="date" id="el-sx-de" value="'+esc(EL.sxDe)+'" onchange="elabSxSet()"></div>'
     + '<div class="esc-uni"><span class="esc-uni-label">Sem extras até</span><input class="el-input" type="date" id="el-sx-ate" value="'+esc(EL.sxAte)+'" onchange="elabSxSet()"></div></div>'
     + '<div class="el-chips" id="el-fechados"></div></div>';
-  document.getElementById('el-content').innerHTML = '<div class="el-rg">' + h + '</div>';
+  document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + h + '</div>';
   elabChips();
 }
 
@@ -2887,7 +2907,7 @@ function rgSalvar(){
     var ms = nova ? Object.keys(RG.vinc) : Object.keys(RG.pend), vinc = RG.vinc;
     var grava = Promise.all(ms.map(function(m){ var v = vinc[m] || {};
       return TP().rpc('escala_elab_pessoa_set', { p_regra_id: id, p_matricula: m, p_equipe: v.e || '', p_subequipe: v.s || '' }); }));
-    EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true;
+    EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elabVazio();
     grava.then(function(rs){
       var falha = (rs || []).filter(function(x){ return x && x.error; })[0]; if (falha) erroRPC(falha.error);
       return TP().rpc('escala_elab_regras');
@@ -2896,7 +2916,7 @@ function rgSalvar(){
         document.getElementById('el-regra').innerHTML = EL.regras.map(function(x){ return '<option value="'+x.id+'">'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('');
         document.getElementById('el-regra').value = id; }
       elStatus(nova ? 'Regra criada' : 'Regra salva — gere a escala de novo');
-      elabAbrirRegras();
+      elabAbrirRegras(true);
     });
   }, function(e){ setBtnLoading('rg-salvar', false, 'Salvar regra'); erroRPC(e); });
 }
