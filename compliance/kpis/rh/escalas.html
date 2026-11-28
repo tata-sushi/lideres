@@ -1819,7 +1819,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=6"></script>
+<script src="escala-motor.js?v=7"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2403,7 +2403,7 @@ function aplicarBotoes(){
    Nada daqui aparece para o colaborador: é pré-visualização do líder.
    ══════════════════════════════════════════════════════════════════════════ */
 var EL_BTN = 'governanca-app-escala::elaborar-escala';
-var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, notas: [], cel: null };
+var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, notas: [], ia: null, cel: null };
 var EL_ROT = { F: 'Folga', FA: 'Aniv.', CF: 'Comp.', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
 var EL_NOME = { F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
 var EL_DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -2512,7 +2512,8 @@ function elabMontaCtx(bruto, params){
   var regra = JSON.parse(JSON.stringify((bruto.regra && bruto.regra.params) || {}));
   if (params.fechado_conta_folga != null) regra.folgas = Object.assign({}, regra.folgas, { fechado_conta_folga: !!params.fechado_conta_folga });
   EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: bruto.pessoas || [],
-             fechados: params.fechados || [], sem_extras: params.sem_extras || [], fxFolga: params.fechado_conta_folga, notas: params.notas || [] };
+             fechados: (params.fechados || []).slice(), sem_extras: (params.sem_extras || []).slice(), fxFolga: params.fechado_conta_folga, notas: params.notas || [] };
+  elabIaAplicar(EL.ctx);
 }
 function elabContexto(per, params){
   var rid = +document.getElementById('el-regra').value;
@@ -2521,6 +2522,52 @@ function elabContexto(per, params){
     elabMontaCtx(r.data, params);
   });
 }
+
+/* ── IA: lê os textos livres e devolve restrições que o gerador aplica ─────────────────
+   A IA não monta a grade. A edge function escala-ia interpreta as preferências de pessoas
+   (texto), as particularidades do período e as dos extras; a tela mostra o que foi entendido
+   e o líder confirma antes de gerar. O que não for entendido continua como lembrete. */
+function elabIaTextos(){
+  var R = (EL.bruto && EL.bruto.regra && EL.bruto.regra.params) || {};
+  return { pessoas: (R.particularidades || []).filter(function(x){ return x && x.tipo === 'texto' && x.texto; }).map(function(x){ return [x.matricula, x.prioridade, x.texto]; }),
+           notas: EL.notas.map(function(n){ return [n.data, n.texto]; }), extras: ((R.extras || {}).notas || []).filter(Boolean) };
+}
+function elabIaChave(per){ return JSON.stringify([+document.getElementById('el-regra').value, per.inicio, per.fim, elabIaTextos()]); }
+function elabIaAplicar(ctx){
+  if (!EL.ia || !EL.ia.itens) return;
+  EL.ia.itens.forEach(function(it){
+    if (!it.entendido || it.usar === false) return;
+    (it.restricoes || []).forEach(function(r){
+      if (r.tipo === 'fechado') { (r.datas || []).forEach(function(d){ if (ctx.fechados.indexOf(d) < 0) ctx.fechados.push(d); });
+        if (r.conta_folga) ctx.regra.folgas = Object.assign({}, ctx.regra.folgas, { fechado_conta_folga: true }); }
+      else if (r.tipo === 'sem_extras') ctx.sem_extras.push({ de: r.de, ate: r.ate });
+      else (ctx.regra.particularidades = ctx.regra.particularidades || []).push(r);
+    });
+  });
+  ctx.fechados.sort();
+}
+function elabIaErro(res, cb){
+  var c = res && res.error && res.error.context;
+  if (c && typeof c.text === 'function') c.text().then(function(t){ var m = t; try { var b = JSON.parse(t); m = (b && b.error) || t; } catch (e) {} cb(m || res.error.message); }, function(){ cb(res.error.message); });
+  else cb((res && res.error && res.error.message) || 'falha na chamada');
+}
+function elabIaPainel(){
+  var ia = EL.ia || { itens: [] }, nomes = {}, h = '';
+  ((EL.bruto && EL.bruto.pessoas) || []).forEach(function(p){ nomes[String(p.matricula)] = p.nome; });
+  var ROT = { pessoa: 'Preferência', periodo: 'Período', extras: 'Extras' };
+  h += '<div class="el-alertas" style="margin-top:0"><h4>O que a IA entendeu dos textos</h4>'
+    + '<p style="font-size:12px;color:var(--mid);margin-bottom:8px">Confira cada item. O que estiver marcado é aplicado pelo gerador; o que a IA não conseguiu converter fica como lembrete na conferência.'+(ia.modelo ? ' Modelo: '+esc(ia.modelo)+'.' : '')+'</p><ul>';
+  ia.itens.forEach(function(it, i){
+    var quem = it.origem === 'pessoa' ? (nomes[String(it.matricula)] || '') : it.origem === 'periodo' && it.data ? ddmm(elD(it.data)) : '';
+    h += '<li style="align-items:flex-start"><span class="el-niv '+(it.entendido ? 'info' : 'aviso')+'">'+ROT[it.origem]+'</span><span style="flex:1"><b>'+esc(quem)+'</b>'+(quem ? ' · ' : '')+'“'+esc(it.texto)+'”<br>'
+      + '<span style="color:var(--mid)">'+(it.entendido ? '→ ' : 'Lembrete: ')+esc(it.resumo || '')+'</span></span>'
+      + (it.entendido ? '<label class="el-rg-chk" style="flex-shrink:0"><input type="checkbox" '+(it.usar !== false ? 'checked' : '')+' onchange="EL.ia.itens['+i+'].usar = this.checked"> aplicar</label>' : '') + '</li>';
+  });
+  h += '</ul><div class="el-acoes" style="margin-top:12px"><button class="btn btn--primary" id="el-btn-ia-ok" onclick="elabGerarAgora()">Confirmar e gerar escala</button></div></div>';
+  document.getElementById('el-content').innerHTML = h;
+  if (RG && !RG.fechado) rgToggle();
+}
+function elabIaRever(){ if (EL.ia && EL.ia.itens && EL.ia.itens.length) elabIaPainel(); }
 
 function elabGerar(){
   if (!elPode()) return;
@@ -2532,20 +2579,44 @@ function elabGerar(){
   setBtnLoading(btn, true, 'Gerando');
   elabContexto(per, params).then(function(){
     var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; }).length;
-    if (semEq === EL.ctx.pessoas.length) { setBtnLoading(btn, false, 'Gerar escala'); toast('Ninguém tem equipe definida nesta regra. Abra Equipes e defina.'); return; }
-    setTimeout(function(){               // deixa o botão pintar o "Gerando" antes do cálculo
-      try {
-        var semente = (Date.now() % 2000000000) | 0;
-        EL.grade = EscalaMotor.gerar(EL.ctx, { semente: semente, iteracoes: 25000 });
-        EL.params = params; EL.params.semente = semente;
-        if (EL.status !== 'rascunho') EL.id = null;
-        EL.status = 'rascunho';
-        if (RG && !RG.fechado) rgToggle();
-        elabRender(); elStatus('Escala gerada — ainda não salva');
-      } catch (e) { toast('Erro ao gerar: ' + (e && e.message || e)); }
+    if (semEq === EL.ctx.pessoas.length) { setBtnLoading(btn, false, 'Gerar escala'); toast('Ninguém tem equipe definida nesta regra. Defina as escalas na seção Equipes.'); return; }
+    var tx = elabIaTextos(), chave = elabIaChave(per), temTexto = tx.pessoas.length || tx.notas.length || tx.extras.length;
+    if (!temTexto) { EL.ia = null; elabMontaCtx(EL.bruto, params); elabGerarAgora(); return; }
+    if (EL.ia && EL.ia.chave === chave) { elabMontaCtx(EL.bruto, params); elabGerarAgora(); return; }   // textos iguais: não chama a IA de novo
+    setBtnLoading(btn, true, 'Lendo com IA');
+    window.__lideresSupa.functions.invoke('escala-ia', { body: { regra_id: +document.getElementById('el-regra').value, inicio: per.inicio, fim: per.fim, notas: EL.notas } }).then(function(res){
+      if (res.error || !res.data || res.data.error) {
+        elabIaErro(res.error ? res : { error: { message: res.data && res.data.error } }, function(msg){
+          EL.ia = null; elabMontaCtx(EL.bruto, params);
+          toast('A leitura por IA falhou (' + msg + '). A escala será gerada sem ela; os textos ficam como lembrete.');
+          elabGerarAgora();
+        });
+        return;
+      }
+      EL.ia = { chave: chave, modelo: res.data.modelo || null, itens: (res.data.itens || []).map(function(it){ it.usar = !!it.entendido; return it; }) };
       setBtnLoading(btn, false, 'Gerar escala');
-    }, 30);
+      if (!EL.ia.itens.length) { elabMontaCtx(EL.bruto, params); elabGerarAgora(); return; }
+      elabIaPainel(); elStatus('Confira o que a IA entendeu e confirme para gerar');
+    }, function(e){ EL.ia = null; elabMontaCtx(EL.bruto, params); toast('A leitura por IA falhou. A escala será gerada sem ela.'); elabGerarAgora(); });
   }, function(e){ setBtnLoading(btn, false, 'Gerar escala'); erroRPC(e); });
+}
+function elabGerarAgora(){
+  if (!EL.bruto || !elPode()) return;
+  var params = elabParams(), btn = document.getElementById('el-btn-gerar');
+  elabMontaCtx(EL.bruto, params);           // reaplica as escolhas do painel da IA (marcar / desmarcar)
+  setBtnLoading(btn, true, 'Gerando');
+  setTimeout(function(){               // deixa o botão pintar o "Gerando" antes do cálculo
+    try {
+      var semente = (Date.now() % 2000000000) | 0;
+      EL.grade = EscalaMotor.gerar(EL.ctx, { semente: semente, iteracoes: 25000 });
+      EL.params = params; EL.params.semente = semente;
+      if (EL.status !== 'rascunho') EL.id = null;
+      EL.status = 'rascunho';
+      if (RG && !RG.fechado) rgToggle();
+      elabRender(); elStatus('Escala gerada — ainda não salva');
+    } catch (e) { toast('Erro ao gerar: ' + (e && e.message || e)); }
+    setBtnLoading(btn, false, 'Gerar escala');
+  }, 30);
 }
 
 function elabCelHtml(p, dia, x, turnos){
@@ -2572,6 +2643,8 @@ function elabRender(){
     + '<div class="kpi-card'+(rs.furos ? ' ruim' : '')+'"><b>'+rs.furos+'</b><span>Furos no quadro</span></div>'
     + '<div class="kpi-card'+(rs.erros ? ' ruim' : '')+'"><b>'+rs.erros+'</b><span>Regras quebradas</span></div>'
     + '<div class="kpi-card"><b>'+rs.avisos+'</b><span>Avisos</span></div></div>';
+  if (EL.ia && EL.ia.itens && EL.ia.itens.length) { var apl = EL.ia.itens.filter(function(it){ return it.entendido && it.usar !== false; }).length;
+    h += '<div class="el-aviso"><span>IA: '+EL.ia.itens.length+' texto(s) lido(s), '+apl+' aplicado(s) como regra'+(EL.ia.itens.length - apl ? ' e '+(EL.ia.itens.length - apl)+' como lembrete' : '')+'.</span><button class="btn-link" onclick="elabIaRever()">Rever</button></div>'; }
   var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; });
   if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="rgToggle(true)">Definir equipes</button></div>';
 
@@ -2700,7 +2773,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2736,6 +2809,7 @@ function elabAbrir(id){
     document.getElementById('el-inicio').value = e.inicio;
     document.getElementById('el-fim').value = e.fim; elabLimites();
     // rascunho antigo (sem as notas): reconstrói a partir dos dias fechados / sem extras gravados
+    EL.ia = pr.ia || null;
     EL.notas = pr.notas ? pr.notas.map(function(n){ return { data: n.data, texto: n.texto }; })
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();

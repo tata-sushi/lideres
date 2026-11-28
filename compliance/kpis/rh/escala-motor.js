@@ -111,7 +111,13 @@
     pessoas.sort(function (a, b) {
       return (eqK.indexOf(a.equipe) - eqK.indexOf(b.equipe)) || a.sub.localeCompare(b.sub) || a.nome.localeCompare(b.nome);
     });
-    var pIdx = {}; pessoas.forEach(function (p, k) { pIdx[p.mat] = k; });
+    var pIdx = {}; pessoas.forEach(function (p, k) { pIdx[p.mat] = k; p.folgaFixa = {}; p.trabFixo = {}; });
+    // datas fixas por pessoa (vêm das particularidades lidas pela IA): folga_data = folga certa no dia; trabalha_data = não pode folgar
+    (R.particularidades || []).forEach(function (x) {
+      var pe = pessoas[pIdx[x.matricula]]; if (!pe) return;
+      if (x.tipo === 'folga_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.folgaFixa[idx[dd]] = 1; });
+      if (x.tipo === 'trabalha_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.trabFixo[idx[dd]] = 1; });
+    });
 
     var J = R.jornada || {}, F = R.folgas || {};
     return {
@@ -168,7 +174,8 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
       if (P.fxFolga) for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && P.fechado[d]) out.push(d);
       if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv] && !P.fechado[p.aniv]) out.push(p.aniv);
-      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !P.fechado[sw.ini] && out.indexOf(sw.ini) < 0) {
+      for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && !P.fechado[df] && out.indexOf(df) < 0) out.push(df);
+      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !P.fechado[sw.ini] && !p.trabFixo[sw.ini] && out.indexOf(sw.ini) < 0) {
         var k = P.domingos.indexOf(sw.ini);
         if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sw.ini);
       }
@@ -176,7 +183,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     }
     function candidatos(i, w, fx) {
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -189,14 +196,15 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       for (w = 0; w < S; w++) livres[i].push(sortear(i, w));
       cf[i] = -1;
       if (P.pessoas[i].comp > 0 && opt.compensar !== false) {
-        var c0 = []; for (d = 0; d < D; d++) if (!P.pessoas[i].fora[d] && !P.fechado[d] && P.dow[d] !== 0) c0.push(d);
+        var c0 = []; for (d = 0; d < D; d++) if (!P.pessoas[i].fora[d] && !P.fechado[d] && !P.pessoas[i].trabFixo[d] && P.dow[d] !== 0) c0.push(d);
         if (c0.length) cf[i] = c0[Math.floor(rnd() * c0.length)];
       }
     }
 
     // particularidades em índices
-    var prefDow = [], naoCoinc = [];
+    var prefDow = [], prefTrab = [], naoCoinc = [];
     P.part.forEach(function (x) {
+      if (x.tipo === 'nao_folga_dia_semana' && P.pIdx[x.matricula] != null) prefTrab.push({ i: P.pIdx[x.matricula], dow: +x.dow, peso: x.prioridade === 'alta' ? 200 : x.prioridade === 'baixa' ? 20 : 60 });
       if (x.tipo === 'folga_dia_semana' && P.pIdx[x.matricula] != null) prefDow.push({ i: P.pIdx[x.matricula], dow: +x.dow, peso: x.prioridade === 'alta' ? 200 : x.prioridade === 'baixa' ? 20 : 60 });
       if (x.tipo === 'nao_coincidir_folga') {
         var ms = (x.matriculas || []).map(function (m) { return P.pIdx[m]; }).filter(function (v) { return v != null; });
@@ -304,6 +312,10 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         var n = 0; naoCoinc[k].forEach(function (ii) { var s2 = ST[ii * D + d]; if (s2 === C_F || s2 === C_FA || s2 === C_CF) n++; });
         if (n > 1) c += 300 * (n - 1);
       }
+      for (k = 0; k < prefTrab.length; k++) for (d = 0; d < D; d++) {
+        var st2 = ST[prefTrab[k].i * D + d];
+        if (P.dow[d] === prefTrab[k].dow && (st2 === C_F || st2 === C_CF)) c += prefTrab[k].peso;
+      }
       for (k = 0; k < prefDow.length; k++) for (d = 0; d < D; d++) {
         if (P.dow[d] === prefDow[k].dow && ST[prefDow[k].i * D + d] === C_T) c += prefDow[k].peso;
       }
@@ -334,7 +346,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         desfaz = (function (a, b, la, lb, da, db) { return function () { dom[a] = da; dom[b] = db; livres[a] = la; livres[b] = lb; }; })(i, j, li, lj, di, dj);
       } else {
         if (cf[i] < 0) continue;
-        var c1 = []; for (d = 0; d < D; d++) if (!P.pessoas[i].fora[d] && !P.fechado[d] && P.dow[d] !== 0 && d !== cf[i]) c1.push(d);
+        var c1 = []; for (d = 0; d < D; d++) if (!P.pessoas[i].fora[d] && !P.fechado[d] && !P.pessoas[i].trabFixo[d] && P.dow[d] !== 0 && d !== cf[i]) c1.push(d);
         if (!c1.length) continue;
         var cfa = cf[i]; cf[i] = c1[Math.floor(rnd() * c1.length)];
         desfaz = (function (a, v) { return function () { cf[a] = v; }; })(i, cfa);
@@ -454,6 +466,15 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       }
       // preferência escrita em texto livre: o motor não interpreta, só lembra na conferência
       if (x.tipo === 'texto' && porMat[x.matricula] && x.texto) al('info', 'Preferência (prioridade ' + (x.prioridade === 'alta' ? 'alta' : x.prioridade === 'baixa' ? 'baixa' : 'média') + '): ' + x.texto, x.matricula, null);
+      if (x.tipo === 'nao_folga_dia_semana' && porMat[x.matricula]) {
+        for (var d6 = 0; d6 < D; d6++) { var y6 = c(x.matricula, d6); if (P.dow[d6] === +x.dow && y6 && (y6.s === 'F' || y6.s === 'CF')) al('info', 'Preferência de trabalhar neste dia da semana não atendida', x.matricula, P.dias[d6]); }
+      }
+      if (x.tipo === 'folga_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
+        var y7 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y7 && y7.s === 'T') al('aviso', 'Folga pedida para este dia não atendida', x.matricula, dd);
+      });
+      if (x.tipo === 'trabalha_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
+        var y8 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y8 && (y8.s === 'F' || y8.s === 'CF')) al('aviso', 'Está de folga num dia em que deveria trabalhar', x.matricula, dd);
+      });
       if (x.tipo === 'folga_dia_semana' && porMat[x.matricula]) {
         for (var d5 = 0; d5 < D; d5++) { var y = c(x.matricula, d5); if (P.dow[d5] === +x.dow && y && y.s === 'T') al('info', 'Preferência de folga não atendida', x.matricula, P.dias[d5]); }
       }
