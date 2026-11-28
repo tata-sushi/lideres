@@ -250,25 +250,30 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         if (!td || !tn) continue;
         var antes = eq.dobra_quando !== 'depois_folga';
         for (w = 0; w < S; w++) {
-          var best = -1, bs = -1e9, sw = P.semanas[w], tem = 0;
-          for (d = sw.ini; d <= sw.fim; d++) {
-            if (ST[i * D + d] !== C_T) continue; tem++;
-            var viz = antes ? d + 1 : d - 1;
-            if (viz < 0 || viz >= D) continue;
-            var sv = ST[i * D + viz];
-            if (sv !== C_F && sv !== C_FA && sv !== C_FX && sv !== C_CF) continue;
-            var sc = 0;
-            for (q = 0; q < Q; q++) {
-              var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
-              if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
-              if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
+          // até "dobras por semana" dias, cada um vizinho de uma folga (antes ou depois, conforme a equipe)
+          var sw = P.semanas[w], tem = 0, feitas = 0;
+          for (d = sw.ini; d <= sw.fim; d++) if (ST[i * D + d] === C_T) tem++;
+          for (var vez = 0; vez < P.dobrasSem; vez++) {
+            var best = -1, bs = -1e9;
+            for (d = sw.ini; d <= sw.fim; d++) {
+              if (ST[i * D + d] !== C_T || TU[i * D + d] === eq.dobra) continue;
+              var viz = antes ? d + 1 : d - 1;
+              if (viz < 0 || viz >= D) continue;
+              var sv = ST[i * D + viz];
+              if (sv !== C_F && sv !== C_FA && sv !== C_FX && sv !== C_CF) continue;
+              var sc = 0;
+              for (q = 0; q < Q; q++) {
+                var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
+                if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
+                if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
+              }
+              if (sc > bs) { bs = sc; best = d; }
             }
-            if (sc > bs) { bs = sc; best = d; }
-          }
-          if (best >= 0) {
-            TU[i * D + best] = eq.dobra;
+            if (best < 0) break;
+            TU[i * D + best] = eq.dobra; feitas++;
             for (q = 0; q < Q; q++) { if (tn.cob[q]) cnt[best * Q + q]--; if (td.cob[q]) cnt[best * Q + q]++; }
-          } else if (tem >= 4) dobraFalta++;
+          }
+          if (tem >= 4 && feitas < P.dobrasSem) dobraFalta += P.dobrasSem - feitas;
         }
       }
     }
@@ -502,19 +507,35 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var od2 = outD[d];
       if (od2.tipo === 'FECHADO') continue;
       var base = od2.quadro.map(function (z) { return z.n; });
+      od2.auto = {}; od2.vagas = {};
       if (!P.semExtra[d]) {
+        // 1) vagas calculadas: o que falta no quadro, equipe por equipe
         P.eqK.forEach(function (k) {
           var tn = P.turnos[(P.equipes[k] || {}).normal]; if (!tn || !P.pessoas.some(function (x) { return x.equipe === k; })) return;
+          od2.auto[k] = 0;
           if (P.exTurnos && P.exTurnos.indexOf((P.equipes[k] || {}).normal) < 0) return;   // turno em que o extra não entra
           var precisa = 0;
           for (q = 0; q < Q; q++) if (tn.cob[q]) precisa = Math.max(precisa, od2.quadro[q].req - od2.quadro[q].n);
           if (P.exMax != null) precisa = Math.min(precisa, Math.max(0, P.exMax - od2.extrasTotal));   // teto de extras no dia
-          if (precisa > 0) { od2.extras[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
-          // horário do extra trocado à mão (grade.extras['equipe|n|dia'] = turno): a cobertura passa a ser a do turno escolhido
-          for (var ne = 1; ne <= precisa; ne++) {
-            var to = P.turnos[exTroca[k + '|' + ne + '|' + P.dias[d]]];
-            if (to && to !== tn) for (q = 0; q < Q; q++) { if (tn.cob[q]) od2.quadro[q].n--; if (to.cob[q]) od2.quadro[q].n++; }
+          if (precisa > 0) { od2.auto[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
+        });
+        // 2) ajustes feitos à mão (grade.extras['equipe|n|dia']): '-' tira a vaga calculada; um turno troca o horário
+        //    da vaga ou cria uma vaga onde o cálculo não pedia. A cobertura do quadro acompanha.
+        od2.extrasTotal = 0;
+        Object.keys(od2.auto).forEach(function (k) {
+          var normal = (P.equipes[k] || {}).normal, tn = P.turnos[normal], pre = k + '|', suf = '|' + P.dias[d], maxN = od2.auto[k];
+          Object.keys(exTroca).forEach(function (ch) { if (ch.indexOf(pre) === 0 && ch.slice(-suf.length) === suf) { var nn = +ch.slice(pre.length, ch.length - suf.length); if (nn > maxN && P.turnos[exTroca[ch]]) maxN = nn; } });
+          var lista = [];
+          for (var ne = 1; ne <= maxN; ne++) {
+            var ov = exTroca[pre + ne + suf], auto = ne <= od2.auto[k], val = auto ? normal : null;
+            if (ov === '-') val = null; else if (ov && P.turnos[ov]) val = ov;
+            if (auto) for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n--;        // desfaz a vaga calculada…
+            if (val) { var tv = P.turnos[val]; for (q = 0; q < Q; q++) if (tv.cob[q]) od2.quadro[q].n++; }   // …e conta a que ficou
+            lista.push(val);
           }
+          while (lista.length && !lista[lista.length - 1]) lista.pop();
+          od2.vagas[k] = lista;
+          od2.extras[k] = lista.filter(Boolean).length; od2.extrasTotal += od2.extras[k];
         });
       }
       for (q = 0; q < Q; q++) {

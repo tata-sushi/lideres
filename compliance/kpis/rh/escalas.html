@@ -681,6 +681,11 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-lista-item small { display: block; font-family: 'DM Mono', monospace; font-size: 9px; color: var(--muted); text-transform: uppercase; }
 .el-rg { display: flex; flex-direction: column; gap: 12px; }
 .el-rg-sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.el-rg-sec-cab { display: flex; align-items: center; gap: 8px; }
+.el-rg-seta { background: none; border: none; padding: 2px; cursor: pointer; color: var(--carbon); display: inline-flex; }
+.el-rg-seta svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.el-rg-sec.fechada .el-rg-seta svg { transform: rotate(-90deg); }
+.el-rg-sec.fechada > *:not(.el-rg-sec-cab) { display: none !important; }
 .el-rg-sec h4 { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--carbon); font-weight: 500; }
 .el-rg-sec > p { font-size: 12px; color: var(--mid); }
 .el-rg-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -697,6 +702,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-rg-rot { align-items: flex-end; }
 /* computador: a legenda dos campos aparece só na primeira linha de cada lista (no celular a linha quebra, então fica em todas) */
 @media (min-width: 1000px) { .el-rg-linha + .el-rg-linha .esc-uni-label { display: none; } }
+.el-rg-alt { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin-top: 2px; padding: 10px 12px; background: var(--bg); border: 1px dashed var(--border); border-radius: var(--radius); }
+.el-rg-linha + .el-rg-linha .el-rg-alt .esc-uni-label { display: block; }
 .el-rg-par--dobra { flex: 1 1 190px; min-width: 170px; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
@@ -760,6 +767,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
     <div class="el-acoes">
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
+      <button class="btn btn--primary" id="rg-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="rgSalvar()" style="display:none">Salvar regra</button>
       <button class="btn-link" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
       <span class="results-count" id="el-status" style="margin-left:auto"></span>
     </div>
@@ -1826,7 +1834,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=15"></script>
+<script src="escala-motor.js?v=17"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2682,22 +2690,21 @@ function elabRender(){
   var tolSem = ((R.jornada || {}).tolerancia == null ? 1 : +R.jornada.tolerancia), metaSem = +(R.jornada || {}).semanal || 42;
   // linhas de extra da equipe, como no Excel: "Extra 1", "Extra 2"… com o horário nos dias em que a vaga é necessária
   function linhasExtra(k){
-    var max = 0; av.dias.forEach(function(d){ if ((d.extras[k] || 0) > max) max = d.extras[k]; });
-    if (!max) return;
+    // uma linha por vaga usada no período, mais uma linha livre para você incluir um extra onde o cálculo não pediu
+    var max = 0; av.dias.forEach(function(d){ var n = ((d.vagas || {})[k] || []).length; if (n > max) max = n; });
     var nomeEq = (av.equipes.filter(function(e){ return e.chave === k; })[0] || {}).nome || k;
-    var t = turnos[((R.equipes || {})[k] || {}).normal] || {}, mc = t.marc || [];
-    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'">Extras</td></tr>'; }
-    for (var n = 1; n <= max; n++) {
+    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'">Extras — toque numa célula para incluir, tirar ou trocar o horário</td></tr>'; }
+    var trava = EL.status === 'publicada' ? ' disabled' : '';
+    for (var n = 1; n <= max + 1; n++) {
       var tot = 0;
       h += '<tr><td class="el-nome">Extra '+n+'<small>'+esc(nomeEq)+'</small></td>';
       av.dias.forEach(function(d){
-        var c = '';
+        var c = '', v = ((d.vagas || {})[k] || [])[n - 1], abre = ' onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+trava;
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
-        else if ((d.extras[k] || 0) >= n) { tot++;
-          var tx = turnos[(EL.grade.extras || {})[k + '|' + n + '|' + d.dia]] || t;
-          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+' (toque para trocar o horário)" onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
-        else c = '<span class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia"><span>Não</span><span>necessário</span></span>';
+        else if (v) { tot++; var tx = turnos[v] || {};
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
+        else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
         h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
       });
       h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
@@ -2787,9 +2794,11 @@ function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.re
 // trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
 function elabAbrirExtra(k, n, d){
   if (!elPode() || EL.status === 'publicada') return;
-  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, atual = (EL.grade.extras || {})[k + '|' + n + '|' + d] || eq.normal;
-  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal };
-  document.getElementById('el-cel-valor').innerHTML = Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
+  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, dia = (EL.av.dias.filter(function(x){ return x.dia === d; })[0]) || {};
+  var auto = n <= ((dia.auto || {})[k] || 0), atual = ((dia.vagas || {})[k] || [])[n - 1] || '-';
+  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal, auto: auto };
+  document.getElementById('el-cel-valor').innerHTML = '<option value="-"'+(atual === '-' ? ' selected' : '')+'>Não necessário (sem extra neste dia)</option>'
+    + Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
     return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
@@ -2801,7 +2810,8 @@ function elabSalvarCel(){
   if (EL.cel.extra) {
     EL.grade.extras = EL.grade.extras || {};
     var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
-    if (v === EL.cel.padrao) delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    // vaga calculada: padrão = nada a guardar; "não necessário" = tirar. Vaga livre: "não necessário" = nada; horário = incluir
+    if (EL.cel.auto ? v === EL.cel.padrao : v === '-') delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
     elabFecharCel();
     var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
     elabRender();
@@ -2877,6 +2887,8 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    Mostra e edita os parâmetros que o motor usa. Salvar é só para admin da
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
+var RG_SEC = {};   // seções da regra que estão abertas (pelo título)
+function rgSecToggle(b){ var s = b.closest('.el-rg-sec'); if (!s) return; var t = s.getAttribute('data-sec'); RG_SEC[t] = !RG_SEC[t]; s.classList.toggle('fechada', !RG_SEC[t]); }
 // subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
 var RG_SUBS = [];
 // Nada escondido: quando a regra não tem um parâmetro, o gerador usaria um valor próprio.
@@ -2898,7 +2910,7 @@ function rgEqDeTurno(p, tk){ var ks = Object.keys(p.equipes || {}); for (var i =
 // (ex.: "Manhã dobra"); senão qualquer outro turno de dobra.
 function rgNormEquipes(p, quando, subs, dobraDe){
   var turnos = p.turnos || {}, velhas = p.equipes || {}, eqs = {}, todas = subs || rgSubsTodas(p), novoSubs = {};
-  Object.keys(turnos).forEach(function(tk){
+  rgTurnosEq(p).forEach(function(tk){
     var k = rgEqDeTurno({ equipes: velhas }, tk) || tk; while (eqs[k]) k += '_2';
     var ant = velhas[k] || {}, t = turnos[tk], nome = t.nome || tk;
     var q = quando ? (quando[tk] || '') : (ant.dobra ? (ant.dobra_quando || 'antes_folga') : ''), dobra = '';
@@ -2938,6 +2950,26 @@ function rgMarcDe(t){
 }
 function rgVinc(pessoas){ var v = {}; (pessoas || []).forEach(function(x){ if (x.equipe) v[String(x.matricula)] = { e: x.equipe, s: x.subequipe || '' }; }); return v; }
 // marcações de uma linha de turno: só os períodos com entrada e saída preenchidas
+function rgTurnosEq(p){ return Object.keys((p && p.turnos) || {}).filter(function(k){ return !p.turnos[k].alt; }); }
+function rgMarcAlt(l){
+  var out = [];
+  for (var n = 0; n < 3; n++) { var e = l.querySelector('[data-c="ae'+n+'"]'), sd = l.querySelector('[data-c="as'+n+'"]'); if (e && sd && e.value && sd.value) out.push([e.value, sd.value]); }
+  return out;
+}
+function rgHorasAlt(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horasAlt"]'); if (h) h.textContent = rgHorasTxt(rgMarcAlt(l)); }
+// Regras antigas tinham o horário da dobra como uma equipe à parte (ex.: "Manhã dobra"). Aqui ele vira o horário
+// alternativo da equipe dona. Se houver gente apontada nessa equipe, ou se duas equipes usarem o mesmo, é feita uma cópia.
+function rgNormAlt(p, vinc){
+  var usado = {}; Object.keys(vinc || {}).forEach(function(m){ usado[vinc[m].e] = 1; });
+  var dono = {};
+  Object.keys(p.equipes || {}).forEach(function(k){
+    var e = p.equipes[k], x = e.dobra, tn = p.turnos[e.normal]; if (!x || !p.turnos[x] || !tn || tn.alt) return;
+    if (p.turnos[x].alt && p.turnos[x].de === e.normal) return;
+    var eqX = rgEqDeTurno(p, x);
+    if (!p.turnos[x].alt && !usado[eqX] && !dono[x]) { dono[x] = 1; p.turnos[x].alt = true; p.turnos[x].de = e.normal; p.turnos[x].dobra = true; if (eqX) delete p.equipes[eqX]; }
+    else { var nk = e.normal + '__alt'; p.turnos[nk] = { nome: (tn.nome || e.normal) + ' (DOBRA)', marc: JSON.parse(JSON.stringify(p.turnos[x].marc || [])), dobra: true, alt: true, de: e.normal }; e.dobra = nk; }
+  });
+}
 function rgMarcLinha(l){
   var out = [];
   for (var n = 0; n < 3; n++) { var e = l.querySelector('[data-c="e'+n+'"]'), sd = l.querySelector('[data-c="s'+n+'"]'); if (e && sd && e.value && sd.value) out.push([e.value, sd.value]); }
@@ -2958,7 +2990,7 @@ function rgHorasTxt(m){
 function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
-  if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; return; }
+  if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; var b0 = document.getElementById('rg-salvar'); if (b0) b0.style.display = 'none'; return; }
   var fechado = !!(RG && RG.id && RG.fechado);
   showLoading();
   TP().rpc('escala_elab_regra_abrir', { p_regra_id: +document.getElementById('el-regra').value }).then(function(r){
@@ -2967,7 +2999,7 @@ function elabAbrirRegras(auto){
     var d = r.data;
     RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
            vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
-    rgNormParams(RG.p); rgNormEquipes(RG.p);
+    rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p);
     rgRender();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -2985,6 +3017,7 @@ function elabNovaRegra(){
     if (r.error) { hideLoading(); erroRPC(r.error); return; }
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
+    RG_SEC['Departamento'] = true; RG_SEC['Subequipes e pessoas'] = true;   // em regra nova, o que precisa ser preenchido já vem aberto
     RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
     rgNormParams(RG.p); rgNormEquipes(RG.p);
     rgCarregaPessoasDepto();
@@ -3034,17 +3067,18 @@ function rgRender(){
     return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="text" inputmode="numeric" placeholder="00:00" id="'+id+'" value="'+rgHoraTxt(v)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value))"'+dis+'></div>'; }
   function cp(rot, campo, estreito){ return '<div class="el-rg-cp'+(estreito ? ' el-rg-cp--n' : '')+'"><span class="esc-uni-label">'+rot+'</span>'+campo+'</div>'; }
   function num(id, rot, v, passo){ return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="number" step="'+(passo || 1)+'" id="'+id+'" value="'+(v == null ? '' : v)+'"'+dis+'></div>'; }
-  function sec(t, sub){ return '<div class="el-rg-sec"><h4>'+t+'</h4>'+(sub ? '<p>'+sub+'</p>' : ''); }
+  // cada seção tem uma setinha para recolher; todas começam recolhidas e o estado se mantém enquanto a página está aberta
+  function sec(t, sub){ var ab = !!RG_SEC[t];
+    return '<div class="el-rg-sec'+(ab ? '' : ' fechada')+'" data-sec="'+esc(t)+'"><div class="el-rg-sec-cab"><button type="button" class="el-rg-seta" onclick="rgSecToggle(this)" title="Abrir ou recolher" aria-label="Abrir ou recolher '+esc(t)+'"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button><h4>'+t+'</h4></div>'+(sub ? '<p>'+sub+'</p>' : ''); }
   function rm(fn, i){ return RG.edita ? '<button class="btn-icon btn-icon--danger" onclick="'+fn+'('+i+')" title="Remover" aria-label="Remover"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' : ''; }
   function add(fn, rot){ return RG.edita ? '<button class="btn-link" onclick="'+fn+'()">+ '+rot+'</button>' : ''; }
-  var tk = Object.keys(p.turnos || {}), ek = Object.keys(p.equipes || {});
+  var tk = rgTurnosEq(p), ek = Object.keys(p.equipes || {});   // horários de dobra (alt) não são equipes: aparecem embaixo da equipe dona
   function optT(sel, vazio){ return (vazio ? '<option value="">— não tem —</option>' : '') + tk.map(function(k){ return '<option value="'+esc(k)+'"'+(k === sel ? ' selected' : '')+'>'+esc(p.turnos[k].nome || k)+'</option>'; }).join(''); }
   function optP(sel){ return '<option value="">—</option>' + RG.pessoas.map(function(x){ return '<option value="'+esc(x.matricula)+'"'+(String(x.matricula) === String(sel) ? ' selected' : '')+'>'+esc(x.nome)+'</option>'; }).join(''); }
 
   var cab = '<div class="el-aviso" style="margin-bottom:0"><span style="display:flex;align-items:center;gap:10px">'
     + '<button class="btn-icon" onclick="rgToggle()" title="Recolher ou abrir a regra" aria-label="Recolher ou abrir a regra"><svg id="rg-seta" viewBox="0 0 24 24" style="transition:transform .15s'+(RG.fechado ? ';transform:rotate(-90deg)' : '')+'"><polyline points="6 9 12 15 18 9"/></svg></button>'
     + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span></span><span class="el-acoes">'
-    + (RG.edita ? '<button class="btn btn--primary btn--sm" id="rg-salvar" onclick="rgSalvar()">Salvar regra</button>' : '')
     + (!RG.id && EL.regras.length ? '<button class="btn-link" onclick="elabAbrirRegras(true)">Cancelar</button>' : '') + '</span></div>';
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
@@ -3066,7 +3100,7 @@ function rgRender(){
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
-  h += sec('Parâmetros de equipe', 'Dê um nome à equipe e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é dessa equipe faz dobra e se ela cai antes ou depois da folga.');
+  h += sec('Parâmetros de equipe', 'Dê um nome à equipe e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é dessa equipe faz dobra e se ela cai antes ou depois da folga; quando tem, aparece logo abaixo o horário que a equipe faz no dia da dobra.');
   tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '', eqT = p.equipes[rgEqDeTurno(p, k)] || {}, qd = eqT.dobra ? (eqT.dobra_quando || 'antes_folga') : '';
     for (var n = 0; n < 3; n++) {
       var par = m[n] || ['', ''];
@@ -3078,9 +3112,12 @@ function rgRender(){
       + rm('rgRemTurno', i)+'</div></div>'
       + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando" onchange="rgColher();rgRender()"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
       + '</div>'
-      + (qd ? '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">No dia da dobra faz o horário de</span><select class="esc-select" data-c="dobraT" onchange="rgColher();rgRender()"'+dis+'><option value="">— escolha —</option>'
-          + tk.filter(function(o){ return o !== k; }).map(function(o){ return '<option value="'+esc(o)+'"'+(eqT.dobra === o ? ' selected' : '')+'>'+esc(p.turnos[o].nome || o)+' ('+rgHorasTxt(p.turnos[o].marc)+')</option>'; }).join('')+'</select>'
-          + (eqT.dobra && p.turnos[eqT.dobra] ? '' : '<span class="el-rg-nota">Sem horário escolhido, a dobra não tem efeito.</span>')+'</div>' : '')
+      + (qd ? (function(){ var ta = p.turnos[eqT.dobra] || {}, ma = ta.marc || [], ca = '';
+          for (var n2 = 0; n2 < 3; n2++) { var pa = ma[n2] || ['', ''];
+            ca += '<div class="el-rg-par"><span class="esc-uni-label">'+(n2 + 1)+'º período</span><div><input class="el-input" type="time" data-c="ae'+n2+'" title="Entrada" aria-label="Entrada do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[0])+'" onchange="rgHorasAlt(this)"'+dis+'>'
+              + '<input class="el-input" type="time" data-c="as'+n2+'" title="Saída" aria-label="Saída do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[1])+'" onchange="rgHorasAlt(this)"'+dis+'></div></div>'; }
+          return '<div class="el-rg-alt"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Horário no dia da dobra</span><span class="el-rg-nota">Horário alternativo que quem é desta equipe faz no dia da dobra.</span></div>' + ca
+            + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horasAlt">'+rgHorasTxt(ma)+'</b></div></div></div>'; })() : '')
       + '</div>'; });
   h += add('rgAddTurno', 'equipe') + '</div>';
 
@@ -3158,6 +3195,7 @@ function rgRender(){
     + '<li><b>Dobra:</b> só no dia anterior ou seguinte a uma folga (conforme o turno), até o limite de dobras por semana, no dia em que mais ajuda o quadro.</li>'
     + '<li><b>Quando não dá para cumprir tudo, a ordem é:</b> primeiro nunca quebrar máximo de dias seguidos, máximo de folgas seguidas e descanso entre jornadas; depois folgas juntas na subequipe, pessoas que não folgam juntas e furo no quadro em dia sem extras; por último folga casada, preferências (alta, média, baixa), dobra da semana e quantidade de extras.</li>'
     + '</ol></div>';
+  var bsr = document.getElementById('rg-salvar'); if (bsr) bsr.style.display = RG.edita ? '' : 'none';   // só quem pode alterar a regra vê o botão
   document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + h + '</div>';
   elabChips(); elabLimites();
 }
@@ -3176,19 +3214,26 @@ function rgColher(){
   var turnos = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){
     var k = l.getAttribute('data-k') || rgSlug(c(l, 'nome')); while (turnos[k]) k += '_2';
-    var t = { nome: String(c(l, 'nome')).trim().toUpperCase() || k, marc: rgMarcLinha(l) }; if ((p.turnos[k] || {}).dobra || /dobra/i.test(t.nome)) t.dobra = true; turnos[k] = t;
+    var t = { nome: String(c(l, 'nome')).trim().toUpperCase() || k, marc: rgMarcLinha(l) }; turnos[k] = t;
+  });
+  // cada equipe com dobra tem, na própria linha, o horário alternativo do dia da dobra (guardado como um horário "alt")
+  var quando = {}, dobraDe = {}, velhosT = p.turnos || {}, velhasE = p.equipes || {};
+  [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){
+    var kk = l.getAttribute('data-k'), q = c(l, 'quando'); quando[kk] = q; dobraDe[kk] = '';
+    if (!q || !turnos[kk]) return;
+    var ant = (velhasE[rgEqDeTurno({ equipes: velhasE }, kk)] || {}).dobra, ak = (ant && velhosT[ant] && velhosT[ant].alt) ? ant : kk + '__alt';
+    var temCampos = !!l.querySelector('[data-c="ae0"]');
+    // ao ligar a dobra, o horário alternativo começa igual ao da equipe, para você só ajustar
+    turnos[ak] = { nome: turnos[kk].nome + ' (DOBRA)', marc: temCampos ? rgMarcAlt(l) : JSON.parse(JSON.stringify(turnos[kk].marc)), dobra: true, alt: true, de: kk };
+    dobraDe[kk] = ak;
   });
   p.turnos = turnos;
-  // cada turno é uma equipe (escala); a dobra da semana vem do seletor da linha do turno
-  var quando = {}, dobraDe = {};
-  [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ var kk = l.getAttribute('data-k'); quando[kk] = c(l, 'quando');
-    var sd = l.querySelector('[data-c="dobraT"]'); if (sd) dobraDe[kk] = sd.value; });
   rgNormEquipes(p, quando, null, dobraDe);
   // horário usado como dobra de alguma equipe conta como dobra na conferência
   Object.keys(p.equipes).forEach(function(kk){ var dd = p.equipes[kk].dobra; if (dd && p.turnos[dd]) p.turnos[dd].dobra = true; });
   var exMax = parseInt(g('rg-ex-max'), 10), exTs = [].slice.call(document.querySelectorAll('.rg-ex-t:checked')).map(function(x){ return x.value; }).filter(function(k){ return !!turnos[k]; });
   p.extras = Object.assign({}, p.extras, { usa: g('rg-ex-usa') !== '0', max_dia: isNaN(exMax) ? null : exMax,
-    turnos: exTs.length === Object.keys(turnos).length ? [] : exTs,
+    turnos: exTs.length === rgTurnosEq(p).length ? [] : exTs,
     notas: [].map.call(document.querySelectorAll('.rg-ex-nota [data-c="texto"]'), function(x){ return x.value.trim(); }) });
   p.quadro = [].map.call(document.querySelectorAll('.rg-quadro'), function(l, i){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
@@ -3206,7 +3251,7 @@ function rgColher(){
 }
 function rgMuda(fn){ if (!RG || !RG.edita) return; rgColher(); fn(RG.p); rgNormEquipes(RG.p); rgRender(); }
 function rgAddTurno(){ rgMuda(function(p){ var k = 'turno_' + (Object.keys(p.turnos).length + 1); while (p.turnos[k]) k += '_2'; p.turnos[k] = { nome: 'NOVA EQUIPE', marc: [] }; }); }
-function rgRemTurno(i){ rgMuda(function(p){ delete p.turnos[Object.keys(p.turnos)[i]]; }); }
+function rgRemTurno(i){ rgMuda(function(p){ var k = rgTurnosEq(p)[i]; Object.keys(p.turnos).forEach(function(x){ if (x === k || (p.turnos[x].alt && p.turnos[x].de === k)) delete p.turnos[x]; }); }); }
 function rgAddEquipe(){ rgMuda(function(p){ var k = 'E' + (Object.keys(p.equipes).length + 1); while (p.equipes[k]) k += '2'; p.equipes[k] = { nome: 'Nova equipe', normal: Object.keys(p.turnos)[0] || '', dobra: '', dobra_quando: 'antes_folga' }; }); }
 function rgRemEquipe(i){ rgMuda(function(p){ var k = Object.keys(p.equipes)[i]; delete p.equipes[k]; if (p.subequipes) delete p.subequipes[k]; }); }
 // texto de uma preferência (as antigas, em formato fixo, ganham um texto equivalente)
