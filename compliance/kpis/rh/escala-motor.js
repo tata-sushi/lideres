@@ -184,7 +184,9 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     }
     function candidatos(i, w, fx) {
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && !p.bchFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      // o banco de horas (BCH) NÃO tira o dia da lista: as folgas da semana são escolhidas como se ele não existisse
+      // e o BCH entra depois, só nos dias que sobraram como trabalho
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -479,7 +481,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       });
       // BCH não substitui folga: se o dia pedido já era folga (ou a pessoa está fora), o BCH não é lançado e a conferência avisa
       if (x.tipo === 'bch_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
-        var y9 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y9 && y9.s !== 'BH') al('aviso', 'BCH pedido para este dia não foi lançado: o dia já é ' + (y9.s === 'T' ? 'de trabalho' : 'folga ou ausência'), x.matricula, dd);
+        var y9 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y9 && y9.s !== 'BH') al(y9.s === 'T' ? 'aviso' : 'info', y9.s === 'T' ? 'BCH pedido para este dia, mas a pessoa está escalada para trabalhar' : 'BCH não lançado neste dia: já é folga ou ausência (a folga da semana vem primeiro)', x.matricula, dd);
       });
       if (x.tipo === 'trabalha_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
         var y8 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y8 && (y8.s === 'F' || y8.s === 'CF')) al('aviso', 'Está de folga num dia em que deveria trabalhar', x.matricula, dd);
