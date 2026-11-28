@@ -680,6 +680,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-alertas h4 { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--mid); margin-bottom: 8px; font-weight: 500; }
 .el-alertas li { list-style: none; font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; gap: 8px; }
 .el-alertas li:last-child { border-bottom: none; }
+.el-alertas .el-niv { min-width: 78px; text-align: center; box-sizing: border-box; }
 .el-niv { font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .5px; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; align-self: center; }
 .el-niv.erro { background: var(--red-bg); color: var(--red); } .el-niv.aviso { background: #FFF4D6; color: #7A5A00; } .el-niv.info { background: var(--bg); color: var(--mid); }
 .el-lista-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
@@ -775,7 +776,6 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
       <button class="btn btn--primary" id="rg-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="rgSalvar()" style="display:none">Salvar regra</button>
-      <button class="btn-link" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
       <span class="results-count" id="el-status" style="margin-left:auto"></span>
     </div>
   </div>
@@ -2452,7 +2452,7 @@ function elabInit(){
 function elabVazio(){
   var c = document.getElementById('el-content');
   c.innerHTML = EL.regras.length
-    ? '<div class="esc-empty-state"><p>Escolha o período e toque em Gerar escala</p></div>'
+    ? ''
     : '<div class="esc-empty-state"><p>Nenhuma regra de escala disponível para você</p>' + (ST.admin ? '<p style="margin-top:14px"><button class="btn btn--primary" onclick="elabNovaRegra()">Criar regra</button></p>' : '') + '</div>';
 }
 function elabTrocouRegra(){ EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); elabAbrirRegras(true); }
@@ -2654,12 +2654,13 @@ function elabGerar(){
       EL.ia = { chave: chave, modelo: res.data.modelo || null, itens: (res.data.itens || []).map(function(it){ it.usar = !!it.entendido; return it; }) };
       setBtnLoading(btn, false, 'Gerar escala');
       if (!EL.ia.itens.length) { elabMontaCtx(EL.bruto, params); elabGerarAgora(); return; }
-      elabIaPainel(); elStatus('Confira as particularidades e confirme para gerar');
+      elabIaPainel(); elStatus('');
     }, function(e){ EL.ia = null; elabMontaCtx(EL.bruto, params); toast('A leitura por IA falhou. A escala será gerada sem ela.'); elabGerarAgora(); });
   }, function(e){ setBtnLoading(btn, false, 'Gerar escala'); erroRPC(e); });
 }
 function elabGerarAgora(){
   if (!EL.bruto || !elPode()) return;
+  EL.diasTipo = {};   // as marcações de tipo do dia são da escala anterior: uma escala nova começa sem elas
   var params = elabParams(), btn = document.getElementById('el-btn-gerar');
   elabMontaCtx(EL.bruto, params);           // reaplica as escolhas do painel da IA (marcar / desmarcar)
   setBtnLoading(btn, true, 'Gerando');
@@ -2854,12 +2855,8 @@ function elabSalvarCel(){
     EL.diasTipo = EL.diasTipo || {}; if (v) EL.diasTipo[dd] = v; else delete EL.diasTipo[dd];
     elabFecharCel(); elabEstadoSalvar();
     if (v === era) return;
-    if (v === 'X' || era === 'X') {      // abrir ou fechar a loja muda quem trabalha no dia: precisa gerar de novo
-      if (confirm('Abrir ou fechar a loja neste dia muda a escala das pessoas. Gerar a escala de novo agora? (os ajustes feitos à mão na grade serão refeitos)')) elabGerarAgora();
-      else elStatus('Tipo do dia alterado — gere a escala de novo para aplicar');
-      return;
-    }
-    // normal ↔ forte só muda o necessário do quadro: a conferência é refeita na hora, sem mexer na escala
+    // marcar o dia (normal, forte, fechado) só registra o que foi o dia e refaz a conferência: a escala criada não muda.
+    // Para a loja fechada entrar no cálculo, ela precisa estar nas particularidades do período antes de gerar.
     var g0 = EL.grade; elabMontaCtx(EL.bruto, elabParams()); EL.grade = g0;
     var scd = document.querySelector('.el-scroll'), xd = scd ? scd.scrollLeft : 0, yd = scd ? scd.scrollTop : 0;
     elabRender();
@@ -3067,7 +3064,7 @@ function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySele
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
   if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; var b0 = document.getElementById('rg-salvar'); if (b0) b0.style.display = 'none'; return; }
-  var fechado = !!(RG && RG.id && RG.fechado);
+  var fechado = RG && RG.id ? !!RG.fechado : true;   // ao abrir a página, a regra vem recolhida
   showLoading();
   TP().rpc('escala_elab_regra_abrir', { p_regra_id: +document.getElementById('el-regra').value }).then(function(r){
     hideLoading();
