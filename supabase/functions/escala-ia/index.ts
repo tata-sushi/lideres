@@ -34,6 +34,7 @@ TIPOS DE RESTRIÇÃO (use exatamente estes nomes e campos):
 - {"tipo":"folga_data","matricula":"…","datas":["AAAA-MM-DD"]}     pessoa precisa folgar nessas datas
 - {"tipo":"trabalha_data","matricula":"…","datas":["AAAA-MM-DD"]}  pessoa não pode folgar nessas datas
 - {"tipo":"bch_data","matricula":"…","datas":["AAAA-MM-DD"]}        pessoa tira o dia por banco de horas (BCH) nessas datas
+- {"tipo":"desligado_apos","matricula":"…","data":"AAAA-MM-DD"}       pessoa trabalha só até essa data (desligamento, fim de contrato); depois fica fora da escala
 - {"tipo":"nao_coincidir_folga","matriculas":["…","…"]}      essas pessoas não folgam no mesmo dia
 - {"tipo":"fechado","datas":["AAAA-MM-DD"],"conta_folga":true|false}  loja fechada nessas datas (conta_folga só se o texto disser que o dia fechado vale como folga)
 - {"tipo":"sem_extras","de":"AAAA-MM-DD","ate":"AAAA-MM-DD"}  intervalo em que não se pode contar com extras
@@ -146,6 +147,8 @@ Deno.serve(async (req) => {
           const ds = (Array.isArray(x.datas) ? x.datas : []).filter(dataOk)
           return mats.has(m) && ds.length ? { tipo: x.tipo, matricula: m, datas: [...new Set(ds)].sort() } : null
         }
+        case 'desligado_apos':
+          return mats.has(m) && dataOk(x.data) ? { tipo: x.tipo, matricula: m, data: x.data } : null
         case 'nao_coincidir_folga': {
           const ms = [...new Set((Array.isArray(x.matriculas) ? x.matriculas : []).map(String).filter((k: string) => mats.has(k)))]
           return ms.length >= 2 ? { tipo: x.tipo, matriculas: ms, prioridade: it.prioridade || 'alta' } : null
