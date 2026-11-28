@@ -675,10 +675,6 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-tab tr.el-pe td { height: 26px; font-size: 10px; }
 .el-tab tr.el-pe .el-nome { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .5px; text-transform: uppercase; color: var(--mid); }
 .el-alertas { margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
-.el-pils { display: flex; flex-wrap: wrap; gap: 6px; }
-.el-pil { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .3px; text-transform: uppercase; color: var(--mid); background: var(--bg); border: 1px solid var(--border); border-radius: 20px; padding: 4px 10px; }
-.el-pil b { color: var(--carbon); font-weight: 500; font-size: 11px; }
-.el-pil.ruim { background: var(--red-bg); border-color: #FECACA; color: var(--red); } .el-pil.ruim b { color: var(--red); }
 .el-alertas h4 { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--mid); margin-bottom: 8px; font-weight: 500; }
 .el-alertas li { list-style: none; font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; gap: 8px; }
 .el-alertas li:last-child { border-bottom: none; }
@@ -2702,8 +2698,6 @@ function elabRender(){
   var av = EL.av = EscalaMotor.avaliar(EL.ctx, EL.grade), R = EL.ctx.regra, turnos = R.turnos || {}, fer = (EL.bruto && EL.bruto.feriados) || {};
   var porMat = {}; EL.ctx.pessoas.forEach(function(p){ porMat[String(p.matricula)] = p; });
   var rs = av.resumo, h = '';
-  if (EL.ia && EL.ia.itens && EL.ia.itens.length) { var apl = EL.ia.itens.filter(function(it){ return it.entendido && it.usar !== false; }).length;
-    h += '<div class="el-aviso"><span>Particularidades: '+EL.ia.itens.length+' texto(s) lido(s), '+apl+' aplicado(s)'+(EL.ia.itens.length - apl ? ' e '+(EL.ia.itens.length - apl)+' como lembrete' : '')+'.</span><button class="btn-link" onclick="elabIaRever()">Rever</button></div>'; }
   var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; });
   if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="rgToggle(true)">Definir equipes</button></div>';
 
@@ -2786,11 +2780,25 @@ function elabRender(){
   ((EL.ctx && EL.ctx.notas) || []).forEach(function(n){ if (elabNotaLe(n).tipo === 'lembrete') av.alertas.push({ nivel: 'info', msg: 'Período: ' + n.texto, mat: null, dia: n.data }); });
   var ord = { erro: 0, aviso: 1, info: 2 };
   var als = av.alertas.slice().sort(function(a, b){ return (ord[a.nivel] - ord[b.nivel]) || String(a.dia || '').localeCompare(String(b.dia || '')); });
-  // Conferência: indicadores em pílulas e, embaixo, as informações das regras
-  var pil = function(rot, n, ruim){ return '<span class="el-pil'+(ruim ? ' ruim' : '')+'"><b>'+n+'</b> '+rot+'</span>'; };
-  h += '<div class="el-alertas"><h4>Conferência</h4><div class="el-pils">'
-    + pil('pessoas', av.ordem.length) + pil('diárias de extra', rs.diarias) + pil('dias com extra', rs.diasComExtra)
-    + pil('furos no quadro', rs.furos, rs.furos > 0) + pil('regras quebradas', rs.erros, rs.erros > 0) + pil('avisos', rs.avisos) + '</div>'
+  // Embaixo da grade: particularidades lidas, conferência (uma linha por indicador) e regras
+  h += '<div class="el-alertas">';
+  if (EL.ia && EL.ia.itens && EL.ia.itens.length) {
+    var iaIt = EL.ia.itens, apl = iaIt.filter(function(it){ return it.entendido && it.usar !== false; }).length;
+    var iaRot = { pessoa: 'Preferência', periodo: 'Período', extras: 'Extras' };
+    h += '<h4>Particularidades ('+iaIt.length+') <button class="btn-link" style="margin-left:8px" onclick="elabIaRever()">Rever</button></h4>'
+      + '<ul><li><span class="el-niv info">Leitura</span><span>'+iaIt.length+' texto(s) lido(s), '+apl+' aplicado(s)'+(iaIt.length - apl ? ' e '+(iaIt.length - apl)+' como lembrete' : '')+'</span></li>'
+      + iaIt.map(function(it){
+        var ok = it.entendido && it.usar !== false;
+        var quem = it.origem === 'pessoa' ? (porMat[it.matricula] ? porMat[it.matricula].nome : '') : it.origem === 'periodo' && it.data ? ddmm(elD(it.data)) : '';
+        return '<li><span class="el-niv '+(ok ? 'info' : 'aviso')+'">'+(iaRot[it.origem] || 'Texto')+'</span><span>'+(quem ? '<b>'+esc(quem)+'</b> · ' : '')+'“'+esc(it.texto || '')+'”'
+          + (it.resumo ? ' <span style="color:var(--mid)">'+(ok ? '→ ' : 'Lembrete: ')+esc(it.resumo)+'</span>' : '')+'</span></li>';
+      }).join('') + '</ul>';
+  }
+  var lin = function(rot, n, txt, ruim){ return '<li><span class="el-niv '+(ruim ? 'erro' : 'info')+'">'+rot+'</span><span><b>'+n+'</b> '+txt+'</span></li>'; };
+  h += '<h4'+(EL.ia && EL.ia.itens && EL.ia.itens.length ? ' style="margin-top:14px"' : '')+'>Conferência</h4><ul>'
+    + lin('Headcount', av.ordem.length, av.ordem.length === 1 ? 'pessoa' : 'pessoas') + lin('Extras', rs.diarias, rs.diarias === 1 ? 'diária de extra' : 'diárias de extra')
+    + lin('Extras', rs.diasComExtra, rs.diasComExtra === 1 ? 'dia com extra' : 'dias com extra') + lin('Furos', rs.furos, rs.furos === 1 ? 'furo no quadro' : 'furos no quadro', rs.furos > 0)
+    + lin('Regras', rs.erros, rs.erros === 1 ? 'regra quebrada' : 'regras quebradas', rs.erros > 0) + lin('Avisos', rs.avisos, rs.avisos === 1 ? 'aviso' : 'avisos') + '</ul>'
     + '<h4 style="margin-top:14px">Regras ('+als.length+')</h4>';
   if (!als.length) h += '<p style="font-size:12px;color:var(--mid)">Nenhuma regra quebrada.</p>';
   else {
