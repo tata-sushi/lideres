@@ -2860,9 +2860,21 @@ function elabSalvarCel(){
     EL.diasTipo = EL.diasTipo || {}; if (v) EL.diasTipo[dd] = v; else delete EL.diasTipo[dd];
     elabFecharCel(); elabEstadoSalvar();
     if (v === era) return;
-    // marcar o dia (normal, forte, fechado) só registra o que foi o dia e refaz a conferência: a escala criada não muda.
-    // Para a loja fechada entrar no cálculo, ela precisa estar nas particularidades do período antes de gerar.
-    var g0 = EL.grade; elabMontaCtx(EL.bruto, elabParams()); EL.grade = g0;
+    // Trocar o tipo do dia mexe só naquele dia, sem refazer a escala dos outros dias:
+    //  · loja fechada: quem estava trabalhando nesse dia passa a "Fechado" (folgas, compensações, férias etc. ficam);
+    //    o que estava antes fica guardado para voltar se o dia for reaberto;
+    //  · reabrir (sair de "loja fechada"): devolve o que cada pessoa tinha no dia;
+    //  · normal ↔ forte: só muda o necessário do quadro.
+    var g0 = EL.grade;
+    if (g0 && v === 'X' && era !== 'X') {
+      g0.antesFx = g0.antesFx || {}; g0.antesFx[dd] = {};
+      Object.keys(g0.cel || {}).forEach(function(m){ var x = g0.cel[m][dd]; if (x && x.s === 'T') { g0.antesFx[dd][m] = x; g0.cel[m][dd] = { s: 'FX' }; } });
+    } else if (g0 && era === 'X' && v !== 'X') {
+      var ant = (g0.antesFx || {})[dd] || {};
+      Object.keys(ant).forEach(function(m){ if (g0.cel[m] && g0.cel[m][dd] && g0.cel[m][dd].s === 'FX') g0.cel[m][dd] = ant[m]; });
+      if (g0.antesFx) delete g0.antesFx[dd];
+    }
+    elabMontaCtx(EL.bruto, elabParams()); EL.grade = g0;
     var scd = document.querySelector('.el-scroll'), xd = scd ? scd.scrollLeft : 0, yd = scd ? scd.scrollTop : 0;
     elabRender();
     scd = document.querySelector('.el-scroll'); if (scd) { scd.scrollLeft = xd; scd.scrollTop = yd; }
@@ -2894,7 +2906,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {} } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2935,7 +2947,7 @@ function elabAbrir(id){
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga, dias_tipo: pr.dias_tipo || {} }).then(function(){
-      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
