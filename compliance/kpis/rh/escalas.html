@@ -667,6 +667,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.NA, .el-cel.DL { background: repeating-linear-gradient(45deg, #F4F4F4, #F4F4F4 4px, #E9E9E9 4px, #E9E9E9 8px); color: var(--muted); }
 .el-tab td.tot { font-size: 10px; padding: 0 6px; }
 .el-tab td.ruim, .el-tab td.tot.ruim { background: var(--red-bg); color: var(--red); font-weight: 500; }
+.el-tab td.sobra { background: #FFF4D6; color: #7A5A00; font-weight: 500; }
+.el-tab td.extra { background: #FFF9E8; color: #7A5A00; }
 .el-tab tr.el-pe td { height: 26px; font-size: 10px; }
 .el-tab tr.el-pe .el-nome { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .5px; text-transform: uppercase; color: var(--mid); }
 .el-alertas { margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
@@ -1823,7 +1825,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=14"></script>
+<script src="escala-motor.js?v=15"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2681,7 +2683,9 @@ function elabRender(){
       av.dias.forEach(function(d){
         var c = '';
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
-        else if ((d.extras[k] || 0) >= n) { tot++; c = '<span class="el-cel el-extra" title="Vaga de extra — '+esc(t.nome || '')+'">'+elabMarcHtml(mc)+'</span>'; }
+        else if ((d.extras[k] || 0) >= n) { tot++;
+          var tx = turnos[(EL.grade.extras || {})[k + '|' + n + '|' + d.dia]] || t;
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+' (toque para trocar o horário)" onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
         else c = '<span class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia"><span>Não</span><span>necessário</span></span>';
         h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
@@ -2709,20 +2713,26 @@ function elabRender(){
   if (eqAtual !== null) linhasExtra(eqAtual);
 
   // rodapé: quadro por horário, extras e folgas por dia
-  function pe(rot, fn){
+  // linhas de conferência: vermelho = abaixo do necessário, âmbar = acima; o último bloco soma o período
+  function pe(rot, fn, total){
     h += '<tr class="el-pe"><td class="el-nome">'+esc(rot)+'</td>';
-    av.dias.forEach(function(d){ var v = fn(d); h += '<td class="'+(d.dow === 0 ? 'dom ' : '')+(v && v.ruim ? 'ruim' : '')+'">'+(v ? v.t : '')+'</td>'; });
-    h += '<td colspan="'+(av.semanas.length + 3)+'" class="dom"></td></tr>';
+    var soma = 0;
+    av.dias.forEach(function(d){ var v = fn(d); if (v && typeof v.n === 'number') soma += v.n;
+      h += '<td class="'+(d.dow === 0 ? 'dom ' : '')+(v && v.cls ? v.cls : '')+'"'+(v && v.dica ? ' title="'+esc(v.dica)+'"' : '')+'>'+(v ? v.t : '')+'</td>'; });
+    h += '<td colspan="'+(av.semanas.length)+'" class="dom"></td><td class="tot" title="Total do período">'+(total ? soma : '')+'</td><td colspan="2"></td></tr>';
   }
-  h += '<tr class="el-grupo"><td colspan="'+ncol+'">Conferência do dia (fixos + extras / necessário)</td></tr>';
+  h += '<tr class="el-grupo"><td colspan="'+ncol+'">Conferência do dia (fixos + extras / necessário) — vermelho: falta gente · amarelo: sobra gente</td></tr>';
   av.quadro.forEach(function(q, k){
-    pe(q.rotulo, function(d){ if (d.tipo === 'FECHADO') return null; var z = d.quadro[k]; return { t: z.n + '/' + z.req, ruim: z.falta > 0 }; });
+    pe(q.rotulo, function(d){ if (d.tipo === 'FECHADO') return null; var z = d.quadro[k], dif = z.n - z.req;
+      return { t: z.n + '/' + z.req, cls: dif < 0 ? 'ruim' : dif > 0 ? 'sobra' : '', dica: dif < 0 ? 'Faltam ' + (-dif) : dif > 0 ? 'Sobram ' + dif : 'Bate com o necessário' }; });
   });
   av.equipes.forEach(function(e){
-    pe('Extras ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.semExtra ? '–' : (d.extras[e.chave] || 0) }; });
+    pe('Extras ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; var n = d.extras[e.chave] || 0; return { t: d.semExtra ? '–' : n, n: n, cls: n > 0 ? 'extra' : '', dica: n > 0 ? n + ' extra(s) neste dia' : '' }; }, true);
   });
+  pe('Total de extras no dia', function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.semExtra ? '–' : d.extrasTotal, n: d.extrasTotal, cls: d.extrasTotal > 0 ? 'extra' : '' }; }, true);
+  var umF = !!((R.folgas || {}).um_de_folga_por_dia);
   av.equipes.forEach(function(e){
-    pe('Folgas ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.folga[e.chave] || 0 }; });
+    pe('Folgas ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; var n = d.folga[e.chave] || 0; return { t: n, cls: umF && n === 0 && d.trab[e.chave] ? 'ruim' : '', dica: umF && n === 0 ? 'Ninguém de folga nesta equipe' : '' }; });
   });
   h += '</tbody></table></div>';
 
@@ -2765,9 +2775,30 @@ function elabAbrirCel(b){
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
+// trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
+function elabAbrirExtra(k, n, d){
+  if (!elPode() || EL.status === 'publicada') return;
+  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, atual = (EL.grade.extras || {})[k + '|' + n + '|' + d] || eq.normal;
+  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal };
+  document.getElementById('el-cel-valor').innerHTML = Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
+    return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
+  var dt = elD(d);
+  document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
+  document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
+}
 function elabSalvarCel(){
   if (!EL.cel || !elPode()) return;
   var v = document.getElementById('el-cel-valor').value;
+  if (EL.cel.extra) {
+    EL.grade.extras = EL.grade.extras || {};
+    var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
+    if (v === EL.cel.padrao) delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    elabFecharCel();
+    var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
+    elabRender();
+    sc0 = document.querySelector('.el-scroll'); if (sc0) { sc0.scrollLeft = x0; sc0.scrollTop = y0; }
+    elStatus('Alterações não salvas'); return;
+  }
   var linha = EL.grade.cel[EL.cel.m] = EL.grade.cel[EL.cel.m] || {};
   linha[EL.cel.d] = v.indexOf('T:') === 0 ? { s: 'T', t: v.slice(2) } : { s: v };
   elabFecharCel();
@@ -2783,7 +2814,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2825,7 +2856,7 @@ function elabAbrir(id){
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga }).then(function(){
-      EL.grade = { cel: (e.grade && e.grade.cel) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
     });
