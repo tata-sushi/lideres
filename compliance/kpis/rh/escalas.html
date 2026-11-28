@@ -649,6 +649,9 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-tab thead th.fech { background: var(--red); color: #fff; }
 .el-tab .el-nome { position: sticky; left: 0; z-index: 2; text-align: left; padding: 4px 10px; min-width: 150px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; font-family: 'DM Sans', sans-serif; font-size: 12px; color: var(--text); border-right: 2px solid var(--carbon); }
 .el-tab thead .el-nome { z-index: 4; background: var(--carbon); color: #fff; font-family: 'DM Mono', monospace; font-size: 10px; }
+.el-nm { display: flex; gap: 6px; align-items: baseline; }
+.el-nm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.el-nm > b { flex-shrink: 0; font-weight: 500; color: var(--mid); }
 .el-nome small { display: block; font-family: 'DM Mono', monospace; font-size: 8px; letter-spacing: .5px; color: var(--muted); text-transform: uppercase; }
 .el-tab .dom { border-left: 2px solid var(--carbon); }
 .el-tab tr.el-grupo td { background: var(--bg); text-align: left; padding: 4px 10px; height: 24px; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; color: var(--mid); position: sticky; left: 0; }
@@ -686,6 +689,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-rg-seta svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
 .el-rg-sec.fechada .el-rg-seta svg { transform: rotate(-90deg); }
 .el-rg-sec.fechada > *:not(.el-rg-sec-cab) { display: none !important; }
+.el-rg-bloco { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+.el-rg-bloco > h4 { font-size: 11px; }
 .el-rg-sec h4 { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--carbon); font-weight: 500; }
 .el-rg-sec > p { font-size: 12px; color: var(--mid); }
 .el-rg-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -1834,7 +1839,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=19"></script>
+<script src="escala-motor.js?v=20"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2510,7 +2515,28 @@ function elabAddNota(){
   d.value = ''; t.value = ''; elabChips(); elabPerMudou();
 }
 function elabRemNota(i){ EL.notas.splice(i, 1); elabChips(); elabPerMudou(); }
-function elabPerMudou(){ if (EL.grade) elStatus('Opções do período alteradas — gere a escala de novo'); }
+function elabPerMudou(){ if (EL.grade) elStatus('Opções do período alteradas — gere a escala de novo'); elabEstadoSalvar(); }
+// O que está sendo elaborado (período, particularidades do período, folga de aniversário) fica guardado no banco,
+// por pessoa e por regra, para não se perder ao recarregar a página. Salva sozinho, pouco depois de cada mudança.
+function elabEstadoSalvar(){
+  var rid = +document.getElementById('el-regra').value; if (!rid || !EL.estadoDe || EL.estadoDe !== rid) return;
+  clearTimeout(EL._tEstado);
+  EL._tEstado = setTimeout(function(){
+    TP().rpc('escala_elab_estado_set', { p_regra_id: rid, p_params: { inicio: EL.inicio, fim: EL.fim, aniv_folga: EL.anivFolga !== false,
+      notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) } }).then(function(){}, function(){});
+  }, 700);
+}
+function elabEstadoCarregar(rid, depois){
+  if (EL.estadoDe === rid) { depois(); return; }
+  TP().rpc('escala_elab_estado_get', { p_regra_id: rid }).then(function(r){
+    var e = (!r.error && r.data) || null;
+    EL.notas = e && Array.isArray(e.notas) ? e.notas.filter(function(n){ return n && n.data && n.texto; }).map(function(n){ return { data: n.data, texto: n.texto }; }) : [];
+    EL.anivFolga = e ? e.aniv_folga !== false : true;
+    // o período guardado só volta se ainda não passou; senão fica o padrão (próximo domingo)
+    if (e && e.inicio && e.fim && e.fim >= isoLocal(new Date())) { EL.inicio = e.inicio; EL.fim = e.fim; }
+    EL.ia = null; EL.estadoDe = rid; depois();
+  }, function(){ EL.estadoDe = rid; depois(); });
+}
 function elabChips(){
   var ed = document.getElementById('el-notas');
   if (ed) ed.innerHTML = EL.notas.length ? EL.notas.map(function(n, i){
@@ -2714,15 +2740,15 @@ function elabRender(){
   av.ordem.forEach(function(m){
     var p = porMat[m] || {}, r = av.pessoas[m], linha = (EL.grade.cel || {})[m] || {};
     var g = (av.equipes.filter(function(e){ return e.chave === p.equipe; })[0] || {}).nome || p.equipe;   // grupo só por equipe
-    var ini = p.subequipe ? '(' + String(p.subequipe).trim().charAt(0).toUpperCase() + ') ' : '';          // inicial da subequipe antes do nome
+    var ini = p.subequipe ? '(' + String(p.subequipe).trim().charAt(0).toUpperCase() + ')' : '';          // inicial da subequipe depois do nome
     if (g !== grupo) { grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'">'+esc(g)+'</td></tr>'; }
-    h += '<tr><td class="el-nome" title="'+esc(p.nome + (p.subequipe ? ' — ' + p.subequipe : ''))+'">'+esc(ini + p.nome)+'</td>';
+    h += '<tr><td class="el-nome" title="'+esc(p.nome + (p.subequipe ? ' — ' + p.subequipe : ''))+'"><span class="el-nm"><span>'+esc(p.nome)+'</span>'+(ini ? '<b>'+esc(ini)+'</b>' : '')+'</span></td>';
     av.dias.forEach(function(d){ h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     r.semanas.forEach(function(hs, k){
       var s = av.semanas[k], cheia = (elD(s.fim) - elD(s.ini)) / 86400000 === 6;
       // vermelho só quando as horas não foram compensadas de uma semana para a outra; amarelo = semana fora da jornada, a compensar
-      var fora = cheia && Math.abs(hs - metaSem) > tolSem + 1e-9, ruim = !!(r.semRuim && r.semRuim[k]), sd = r.saldo ? r.saldo[k] : null;
-      h += '<td class="tot'+(k === 0 ? ' dom' : '')+(ruim ? ' ruim' : fora ? ' sobra' : '')+'"'+(sd != null ? ' title="Saldo acumulado: '+(sd > 0 ? '+' : '')+EscalaMotor.fmtH(sd)+'"' : '')+'>'+EscalaMotor.fmtH(hs)+'</td>';
+      var mSem = r.metaSem ? r.metaSem[k] : metaSem, fora = cheia && Math.abs(hs - mSem) > tolSem + 1e-9, ruim = !!(r.semRuim && r.semRuim[k]), sd = r.saldo ? r.saldo[k] : null;
+      h += '<td class="tot'+(k === 0 ? ' dom' : '')+(ruim ? ' ruim' : fora ? ' sobra' : '')+'"'+(sd != null ? ' title="Meta da semana: '+EscalaMotor.fmtH(mSem)+' · saldo acumulado: '+(sd > 0 ? '+' : '')+EscalaMotor.fmtH(sd)+'"' : '')+'>'+EscalaMotor.fmtH(hs)+'</td>';
     });
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length + 1e-9 ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
        + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
@@ -2877,6 +2903,7 @@ function elabAbrir(id){
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga }).then(function(){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
+      EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
     });
   }).then(null, function(e){ hideLoading(); erroRPC(e); });
@@ -2888,6 +2915,21 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    Mostra e edita os parâmetros que o motor usa. Salvar é só para admin da
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
+// Seções que ficam DENTRO de outra (como blocos com subtítulo): filha → mãe
+var RG_DENTRO = [['Subequipes e pessoas', 'Parâmetros de equipe'], ['Quadro de pessoas por hora', 'Parâmetros de equipe'], ['Particularidades da equipe', 'Parâmetros de equipe'],
+                 ['Particularidades do período', 'Parâmetros de período'], ['Regras fixas da escala', 'Parâmetros de jornada']];
+function rgAninhar(html){
+  var t = document.createElement('div'); t.innerHTML = html;
+  var por = {}; [].forEach.call(t.children, function(x){ por[x.getAttribute('data-sec')] = x; });
+  RG_DENTRO.forEach(function(par){
+    var f = por[par[0]], m = por[par[1]]; if (!f || !m) return;
+    var b = document.createElement('div'); b.className = 'el-rg-bloco'; b.setAttribute('data-bloco', par[0]);
+    var tit = document.createElement('h4'); tit.textContent = par[0]; b.appendChild(tit);
+    [].slice.call(f.children).forEach(function(c){ if (!c.classList.contains('el-rg-sec-cab')) b.appendChild(c); });
+    m.appendChild(b); f.parentNode.removeChild(f);
+  });
+  return t.innerHTML;
+}
 var RG_SEC = {};   // seções da regra que estão abertas (pelo título)
 function rgSecToggle(b){ var s = b.closest('.el-rg-sec'); if (!s) return; var t = s.getAttribute('data-sec'); RG_SEC[t] = !RG_SEC[t]; s.classList.toggle('fechada', !RG_SEC[t]); }
 // subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
@@ -3002,7 +3044,7 @@ function elabAbrirRegras(auto){
     RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
            vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
     // se a regra tiver algum dado inesperado, a tela avisa em vez de ficar em branco
-    try { rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p); rgRender(); }
+    try { rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p); elabEstadoCarregar(d.id, function(){ try { rgRender(); elabChips(); } catch (e2) { document.getElementById('el-regra-box').innerHTML = '<div class="el-aviso"><span>Não foi possível abrir a regra deste departamento (' + esc(e2 && e2.message || e2) + '). Avise o suporte.</span></div>'; } }); }
     catch (e) { document.getElementById('el-regra-box').innerHTML = '<div class="el-aviso"><span>Não foi possível abrir a regra deste departamento (' + esc(e && e.message || e) + '). Avise o suporte.</span></div>'; }
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -3020,7 +3062,7 @@ function elabNovaRegra(){
     if (r.error) { hideLoading(); erroRPC(r.error); return; }
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
-    RG_SEC['Departamento'] = true; RG_SEC['Subequipes e pessoas'] = true;   // em regra nova, o que precisa ser preenchido já vem aberto
+    RG_SEC['Departamento'] = true; RG_SEC['Parâmetros de equipe'] = true;   // em regra nova, o que precisa ser preenchido já vem aberto
     RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
     rgNormParams(RG.p); rgNormEquipes(RG.p);
     rgCarregaPessoasDepto();
@@ -3200,7 +3242,7 @@ function rgRender(){
     + '<li><b>Quando não dá para cumprir tudo, a ordem é:</b> primeiro nunca quebrar máximo de dias seguidos, máximo de folgas seguidas e descanso entre jornadas; depois folgas juntas na subequipe, pessoas que não folgam juntas e furo no quadro em dia sem extras; por último folga casada, preferências (alta, média, baixa), dobra da semana e quantidade de extras.</li>'
     + '</ol></div>';
   var bsr = document.getElementById('rg-salvar'); if (bsr) bsr.style.display = RG.edita ? '' : 'none';   // só quem pode alterar a regra vê o botão
-  document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + h + '</div>';
+  document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + rgAninhar(h) + '</div>';
   elabChips(); elabLimites();
 }
 
