@@ -667,6 +667,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.NA, .el-cel.DL { background: repeating-linear-gradient(45deg, #F4F4F4, #F4F4F4 4px, #E9E9E9 4px, #E9E9E9 8px); color: var(--muted); }
 .el-tab td.tot { font-size: 10px; padding: 0 6px; }
 .el-tab td.ruim, .el-tab td.tot.ruim { background: var(--red-bg); color: var(--red); font-weight: 500; }
+.el-tab td.sobra { background: #FFF4D6; color: #7A5A00; font-weight: 500; }
+.el-tab td.extra { background: #FFF9E8; color: #7A5A00; }
 .el-tab tr.el-pe td { height: 26px; font-size: 10px; }
 .el-tab tr.el-pe .el-nome { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .5px; text-transform: uppercase; color: var(--mid); }
 .el-alertas { margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
@@ -749,8 +751,6 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   <div class="el-bar">
     <div class="el-campos">
       <div class="esc-uni"><span class="esc-uni-label">Regra (unidade / departamento)</span><select class="esc-select" id="el-regra" onchange="elabTrocouRegra()"></select></div>
-      <div class="esc-uni"><span class="esc-uni-label">Início (domingo)</span><input class="el-input" type="date" id="el-inicio" onchange="elabAjustaInicio()"></div>
-      <div class="esc-uni"><span class="esc-uni-label">Término (sábado)</span><input class="el-input" type="date" id="el-fim" onchange="elabAjustaFim()"></div>
     </div>
     <div class="el-chips" id="el-per-resumo"></div>
     <div class="el-acoes">
@@ -1808,6 +1808,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
       <button class="drawer-sam-btn" data-botao-id="governanca-app-escala::cadastrar-horario" style="margin-bottom:8px;" onclick="closeDrawer(); abrirCadastroHorario();">Cadastrar horário</button>
       <button class="drawer-sam-btn" data-botao-id="governanca-app-escala::imprimir-escala" onclick="closeDrawer(); abrirModalImprimir();">Imprimir escala</button>
       <button class="drawer-sam-btn" data-botao-id="governanca-app-escala::cartao-ponto" style="margin-top:8px;" onclick="closeDrawer(); abrirModalCartaoPonto();">Enviar Cartão de Ponto</button>
+      <button class="drawer-sam-btn" data-botao-id="governanca-app-escala::elaborar-escala" style="margin-top:8px;" onclick="closeDrawer(); elabNovaRegraMenu();">Nova regra de escala</button>
     </div>
   </div>
   <div class="drawer-footer">
@@ -1822,7 +1823,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=14"></script>
+<script src="escala-motor.js?v=15"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2418,8 +2419,7 @@ function elabInit(){
   if (EL.pronto) return;
   EL.pronto = true;
   var ini = inicioSemana(1);
-  document.getElementById('el-inicio').value = isoLocal(ini);
-  document.getElementById('el-fim').value = isoLocal(addDias(ini, 34));
+  EL.inicio = isoLocal(ini); EL.fim = isoLocal(addDias(ini, 34));
   elabLimites();
   document.getElementById('el-content').innerHTML = '<div class="esc-empty-state"><p>Carregando regras…</p></div>';
   TP().rpc('escala_elab_regras').then(function(r){
@@ -2427,7 +2427,8 @@ function elabInit(){
     EL.regras = r.data || [];
     var sel = document.getElementById('el-regra');
     sel.innerHTML = EL.regras.map(function(x){ return '<option value="'+x.id+'">'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('');
-    elabVazio(); elabAbrirRegras(true);
+    EL.carregou = true; elabVazio();
+    if (EL.aposInit) { var f = EL.aposInit; EL.aposInit = null; f(); } else elabAbrirRegras(true);
   }, function(e){ EL.pronto = false; erroRPC(e); });
 }
 function elabVazio(){
@@ -2437,29 +2438,38 @@ function elabVazio(){
     : '<div class="esc-empty-state"><p>Nenhuma regra de escala disponível para você</p>' + (ST.admin ? '<p style="margin-top:14px"><button class="btn btn--primary" onclick="elabNovaRegra()">Criar regra</button></p>' : '') + '</div>';
 }
 function elabTrocouRegra(){ EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); elabAbrirRegras(true); }
+// Início e término ficam na regra (seção Parâmetros de período), que é redesenhada a cada mudança;
+// por isso o valor mora em EL.inicio / EL.fim e os campos só espelham.
+function elabPerSinc(){
+  var i = document.getElementById('el-inicio'), f = document.getElementById('el-fim');
+  if (i) i.value = EL.inicio || ''; if (f) f.value = EL.fim || '';
+  elabLimites(); elabChips();
+}
 function elabAjustaInicio(){
-  var i = document.getElementById('el-inicio'), f = document.getElementById('el-fim'); if (!i.value) return;
-  var d = elD(i.value); if (d.getDay() !== 0) { d = addDias(d, -d.getDay()); i.value = isoLocal(d); }
-  var n = f.value ? Math.round((elD(f.value) - d) / 86400000) : -1;
-  if (n < 0 || n > 34) f.value = isoLocal(addDias(d, 34));
-  elabLimites();
+  var i = document.getElementById('el-inicio'); if (!i || !i.value) return;
+  var d = elD(i.value); if (d.getDay() !== 0) d = addDias(d, -d.getDay());
+  EL.inicio = isoLocal(d);
+  var n = EL.fim ? Math.round((elD(EL.fim) - d) / 86400000) : -1;
+  if (n < 0 || n > 34) EL.fim = isoLocal(addDias(d, 34));
+  elabPerSinc(); elabPerMudou();
 }
 // o calendário do término (e o das particularidades do período) só oferece as datas dentro dos 35 dias
 function elabLimites(){
-  var i = document.getElementById('el-inicio'), f = document.getElementById('el-fim'); if (!i || !f || !i.value) return;
-  var ini = elD(i.value); f.min = isoLocal(ini); f.max = isoLocal(addDias(ini, 34));
-  var nd = document.getElementById('el-nota-data'); if (nd) { nd.min = i.value; nd.max = f.value || f.max; }
+  if (!EL.inicio) return;
+  var f = document.getElementById('el-fim'), ini = elD(EL.inicio), max = isoLocal(addDias(ini, 34));
+  if (f) { f.min = EL.inicio; f.max = max; }
+  var nd = document.getElementById('el-nota-data'); if (nd) { nd.min = EL.inicio; nd.max = EL.fim || max; }
 }
 function elabAjustaFim(){
-  var i = document.getElementById('el-inicio'), f = document.getElementById('el-fim'); if (!f.value || !i.value) return;
-  var ini = elD(i.value), d = elD(f.value);
+  var f = document.getElementById('el-fim'); if (!f || !f.value || !EL.inicio) return;
+  var ini = elD(EL.inicio), d = elD(f.value);
   if (d.getDay() !== 6) d = addDias(d, 6 - d.getDay());
   if (d < ini) d = addDias(ini, 6);
   if (Math.round((d - ini) / 86400000) > 34) d = addDias(ini, 34);
-  f.value = isoLocal(d); elabLimites();
+  EL.fim = isoLocal(d); elabPerSinc(); elabPerMudou();
 }
 function elabPeriodo(){
-  var a = document.getElementById('el-inicio').value, b = document.getElementById('el-fim').value;
+  var a = EL.inicio, b = EL.fim;
   if (!a || !b) { toast('Informe o início e o término do período.'); return null; }
   var n = Math.round((elD(b) - elD(a)) / 86400000);
   if (n < 0 || n > 34) { toast('O período da escala vai de 1 a 35 dias.'); return null; }
@@ -2497,7 +2507,7 @@ function elabChips(){
       + '<button class="btn-icon btn-icon--danger" onclick="elabRemNota('+i+')" title="Remover" aria-label="Remover"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>';
   }).join('') : '<p style="font-size:12px;color:var(--muted)">Nenhuma particularidade neste período.</p>';
   var r = document.getElementById('el-per-resumo');
-  if (r) r.innerHTML = EL.notas.map(function(n){ return '<span class="el-chip" style="padding-right:10px" title="'+esc(n.texto)+'">'+ddmm(elD(n.data))+' · '+esc(elabNotaRot(n))+'</span>'; }).join('');
+  if (r) r.innerHTML = (EL.inicio && EL.fim ? '<span class="el-chip" style="padding-right:10px">Período: '+ddmm(elD(EL.inicio))+' a '+ddmm(elD(EL.fim))+'</span>' : '') + EL.notas.map(function(n){ return '<span class="el-chip" style="padding-right:10px" title="'+esc(n.texto)+'">'+ddmm(elD(n.data))+' · '+esc(elabNotaRot(n))+'</span>'; }).join('');
 }
 // folga de aniversário no dia: escolha de quem monta a escala, guardada no rascunho
 function elabAnivSet(){ EL.anivFolga = (document.getElementById('el-aniv') || {}).value !== '0'; elabPerMudou(); }
@@ -2679,7 +2689,9 @@ function elabRender(){
       av.dias.forEach(function(d){
         var c = '';
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
-        else if ((d.extras[k] || 0) >= n) { tot++; c = '<span class="el-cel el-extra" title="Vaga de extra — '+esc(t.nome || '')+'">'+elabMarcHtml(mc)+'</span>'; }
+        else if ((d.extras[k] || 0) >= n) { tot++;
+          var tx = turnos[(EL.grade.extras || {})[k + '|' + n + '|' + d.dia]] || t;
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+' (toque para trocar o horário)" onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
         else c = '<span class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia"><span>Não</span><span>necessário</span></span>';
         h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
@@ -2707,20 +2719,26 @@ function elabRender(){
   if (eqAtual !== null) linhasExtra(eqAtual);
 
   // rodapé: quadro por horário, extras e folgas por dia
-  function pe(rot, fn){
+  // linhas de conferência: vermelho = abaixo do necessário, âmbar = acima; o último bloco soma o período
+  function pe(rot, fn, total){
     h += '<tr class="el-pe"><td class="el-nome">'+esc(rot)+'</td>';
-    av.dias.forEach(function(d){ var v = fn(d); h += '<td class="'+(d.dow === 0 ? 'dom ' : '')+(v && v.ruim ? 'ruim' : '')+'">'+(v ? v.t : '')+'</td>'; });
-    h += '<td colspan="'+(av.semanas.length + 3)+'" class="dom"></td></tr>';
+    var soma = 0;
+    av.dias.forEach(function(d){ var v = fn(d); if (v && typeof v.n === 'number') soma += v.n;
+      h += '<td class="'+(d.dow === 0 ? 'dom ' : '')+(v && v.cls ? v.cls : '')+'"'+(v && v.dica ? ' title="'+esc(v.dica)+'"' : '')+'>'+(v ? v.t : '')+'</td>'; });
+    h += '<td colspan="'+(av.semanas.length)+'" class="dom"></td><td class="tot" title="Total do período">'+(total ? soma : '')+'</td><td colspan="2"></td></tr>';
   }
-  h += '<tr class="el-grupo"><td colspan="'+ncol+'">Conferência do dia (fixos + extras / necessário)</td></tr>';
+  h += '<tr class="el-grupo"><td colspan="'+ncol+'">Conferência do dia (fixos + extras / necessário) — vermelho: falta gente · amarelo: sobra gente</td></tr>';
   av.quadro.forEach(function(q, k){
-    pe(q.rotulo, function(d){ if (d.tipo === 'FECHADO') return null; var z = d.quadro[k]; return { t: z.n + '/' + z.req, ruim: z.falta > 0 }; });
+    pe(q.rotulo, function(d){ if (d.tipo === 'FECHADO') return null; var z = d.quadro[k], dif = z.n - z.req;
+      return { t: z.n + '/' + z.req, cls: dif < 0 ? 'ruim' : dif > 0 ? 'sobra' : '', dica: dif < 0 ? 'Faltam ' + (-dif) : dif > 0 ? 'Sobram ' + dif : 'Bate com o necessário' }; });
   });
   av.equipes.forEach(function(e){
-    pe('Extras ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.semExtra ? '–' : (d.extras[e.chave] || 0) }; });
+    pe('Extras ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; var n = d.extras[e.chave] || 0; return { t: d.semExtra ? '–' : n, n: n, cls: n > 0 ? 'extra' : '', dica: n > 0 ? n + ' extra(s) neste dia' : '' }; }, true);
   });
+  pe('Total de extras no dia', function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.semExtra ? '–' : d.extrasTotal, n: d.extrasTotal, cls: d.extrasTotal > 0 ? 'extra' : '' }; }, true);
+  var umF = !!((R.folgas || {}).um_de_folga_por_dia);
   av.equipes.forEach(function(e){
-    pe('Folgas ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; return { t: d.folga[e.chave] || 0 }; });
+    pe('Folgas ' + e.nome, function(d){ if (d.tipo === 'FECHADO') return null; var n = d.folga[e.chave] || 0; return { t: n, cls: umF && n === 0 && d.trab[e.chave] ? 'ruim' : '', dica: umF && n === 0 ? 'Ninguém de folga nesta equipe' : '' }; });
   });
   h += '</tbody></table></div>';
 
@@ -2763,9 +2781,30 @@ function elabAbrirCel(b){
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
+// trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
+function elabAbrirExtra(k, n, d){
+  if (!elPode() || EL.status === 'publicada') return;
+  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, atual = (EL.grade.extras || {})[k + '|' + n + '|' + d] || eq.normal;
+  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal };
+  document.getElementById('el-cel-valor').innerHTML = Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
+    return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
+  var dt = elD(d);
+  document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
+  document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
+}
 function elabSalvarCel(){
   if (!EL.cel || !elPode()) return;
   var v = document.getElementById('el-cel-valor').value;
+  if (EL.cel.extra) {
+    EL.grade.extras = EL.grade.extras || {};
+    var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
+    if (v === EL.cel.padrao) delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    elabFecharCel();
+    var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
+    elabRender();
+    sc0 = document.querySelector('.el-scroll'); if (sc0) { sc0.scrollLeft = x0; sc0.scrollTop = y0; }
+    elStatus('Alterações não salvas'); return;
+  }
   var linha = EL.grade.cel[EL.cel.m] = EL.grade.cel[EL.cel.m] || {};
   linha[EL.cel.d] = v.indexOf('T:') === 0 ? { s: 'T', t: v.slice(2) } : { s: v };
   elabFecharCel();
@@ -2781,7 +2820,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2814,8 +2853,7 @@ function elabAbrir(id){
     if (r.error) throw r.error;
     var e = r.data, pr = e.params || {};
     document.getElementById('el-regra').value = e.regra_id;
-    document.getElementById('el-inicio').value = e.inicio;
-    document.getElementById('el-fim').value = e.fim; elabLimites();
+    EL.inicio = e.inicio; EL.fim = e.fim; elabPerSinc();
     // rascunho antigo (sem as notas): reconstrói a partir dos dias fechados / sem extras gravados
     EL.ia = pr.ia || null; EL.anivFolga = pr.aniv_folga !== false;
     var sa = document.getElementById('el-aniv'); if (sa) sa.value = EL.anivFolga ? '1' : '0';
@@ -2823,7 +2861,7 @@ function elabAbrir(id){
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga }).then(function(){
-      EL.grade = { cel: (e.grade && e.grade.cel) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
     });
@@ -2927,6 +2965,13 @@ function elabAbrirRegras(auto){
     rgRender();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
+// "Nova regra de escala" do menu lateral: abre a aba Elaboração e o formulário de regra nova
+function elabNovaRegraMenu(){
+  if (!elPode()) return;
+  if (!ST.admin) { toast('Só o administrador da escala cria regras.'); return; }
+  if (ST.tab !== 'elaboracao') setTab('elaboracao');
+  if (EL.carregou) elabNovaRegra(); else EL.aposInit = elabNovaRegra;
+}
 function elabNovaRegra(){
   if (!elPode()) return;
   showLoading();
@@ -2994,7 +3039,6 @@ function rgRender(){
     + '<button class="btn-icon" onclick="rgToggle()" title="Recolher ou abrir a regra" aria-label="Recolher ou abrir a regra"><svg id="rg-seta" viewBox="0 0 24 24" style="transition:transform .15s'+(RG.fechado ? ';transform:rotate(-90deg)' : '')+'"><polyline points="6 9 12 15 18 9"/></svg></button>'
     + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span></span><span class="el-acoes">'
     + (RG.edita ? '<button class="btn btn--primary btn--sm" id="rg-salvar" onclick="rgSalvar()">Salvar regra</button>' : '')
-    + (RG.edita && RG.id ? '<button class="btn-link" onclick="elabNovaRegra()">Nova regra</button>' : '')
     + (!RG.id && EL.regras.length ? '<button class="btn-link" onclick="elabAbrirRegras(true)">Cancelar</button>' : '') + '</span></div>';
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
@@ -3010,6 +3054,9 @@ function rgRender(){
     + '<li>Folgas compensatórias e banco de horas são alocados depois, sempre em dias que seriam de trabalho.</li>'
     + '<li>A folga de aniversário é a única que se sobrepõe à folga da semana, e aparece identificada na escala ("Aniv."). Quem monta a escala decide, no campo acima, se quer usar essa função neste período; se não usar, a folga da semana pode cair em outro dia.</li>'
     + '</ul></div>';
+  h += sec('Parâmetros de período', 'Período da escala que você está elaborando, de até 35 dias. Vale para esta elaboração e fica guardado no rascunho.')
+    + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Início (domingo)</span><input class="el-input" type="date" id="el-inicio" value="'+esc(EL.inicio || '')+'" onchange="elabAjustaInicio()"></div>'
+    + '<div class="esc-uni"><span class="esc-uni-label">Término (sábado)</span><input class="el-input" type="date" id="el-fim" value="'+esc(EL.fim || '')+'" onchange="elabAjustaFim()"></div></div></div>';
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 

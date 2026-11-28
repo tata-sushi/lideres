@@ -382,7 +382,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
   /* ── Conferência: lê uma grade (gerada ou editada à mão) e devolve os números ── */
   function avaliar(ctx, grade) {
     var P = preparar(ctx), D = P.D, Q = P.quadro.length, S = P.semanas.length;
-    var cel = (grade && grade.cel) || {}, alertas = [];
+    var cel = (grade && grade.cel) || {}, alertas = [], exTroca = (grade && grade.extras) || {};
     function al(nivel, msg, mat, dia) { alertas.push({ nivel: nivel, msg: msg, mat: mat || null, dia: dia || null }); }
     function c(mat, d) { var l = cel[mat]; return (l && l[P.dias[d]]) || null; }
 
@@ -510,6 +510,11 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           for (q = 0; q < Q; q++) if (tn.cob[q]) precisa = Math.max(precisa, od2.quadro[q].req - od2.quadro[q].n);
           if (P.exMax != null) precisa = Math.min(precisa, Math.max(0, P.exMax - od2.extrasTotal));   // teto de extras no dia
           if (precisa > 0) { od2.extras[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
+          // horário do extra trocado à mão (grade.extras['equipe|n|dia'] = turno): a cobertura passa a ser a do turno escolhido
+          for (var ne = 1; ne <= precisa; ne++) {
+            var to = P.turnos[exTroca[k + '|' + ne + '|' + P.dias[d]]];
+            if (to && to !== tn) for (q = 0; q < Q; q++) { if (tn.cob[q]) od2.quadro[q].n--; if (to.cob[q]) od2.quadro[q].n++; }
+          }
         });
       }
       for (q = 0; q < Q; q++) {
