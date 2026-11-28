@@ -103,17 +103,36 @@ Deno.serve(async (req) => {
       }).join('\n'),
     ].join('\n')
 
-    const modelo = Deno.env.get('ESCALA_LLM_MODEL') || Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
-    const r = await fetch(Deno.env.get('ESCALA_LLM_API_URL') || Deno.env.get('LLM_API_URL')!, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${Deno.env.get('ESCALA_LLM_API_KEY') || Deno.env.get('LLM_API_KEY')!}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Escala' },
-      body: JSON.stringify({ model: modelo, temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] }),
-    })
-    if (!r.ok) return json({ error: 'A IA não respondeu (' + r.status + '). Tente de novo.' }, 502)
+    // Modelo da escala: Claude Opus 5.5 pelo OpenRouter (ESCALA_LLM_MODEL troca sem mexer no código).
+    // Se o provedor recusar o modelo, tenta de novo com o modelo do cardápio para a leitura não parar.
+    const preferido = Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
+    const reserva = Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
+    const chamar = (modelo: string) => {
+      const corpo: any = { model: modelo, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] }
+      // os modelos atuais da Anthropic não aceitam temperature; nos demais, 0 deixa a leitura estável
+      if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
+      return fetch(Deno.env.get('ESCALA_LLM_API_URL') || Deno.env.get('LLM_API_URL')!, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${Deno.env.get('ESCALA_LLM_API_KEY') || Deno.env.get('LLM_API_KEY')!}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Escala' },
+        body: JSON.stringify(corpo),
+      })
+    }
+    let modelo = preferido
+    let r = await chamar(modelo)
+    if (!r.ok && reserva !== preferido) {
+      console.log(`escala-ia: modelo ${preferido} recusado (${r.status}): ${(await r.text()).slice(0, 300)} — tentando ${reserva}`)
+      modelo = reserva
+      r = await chamar(modelo)
+    }
+    if (!r.ok) { console.log(`escala-ia: falhou com ${modelo} (${r.status})`); return json({ error: 'A IA não respondeu (' + r.status + '). Tente de novo.' }, 502) }
     const out = await r.json()
+    console.log(`escala-ia: respondeu ${out.model || modelo}, ${itens.length} item(ns)`)
     let parsed: any
-    try { parsed = JSON.parse(String(out.choices?.[0]?.message?.content ?? '').replace(/^```json\s*|\s*```$/g, '').trim()) }
-    catch { return json({ error: 'A IA devolveu uma resposta que não deu para ler. Tente de novo.' }, 502) }
+    try {
+      const txt = String(out.choices?.[0]?.message?.content ?? '')
+      const a = txt.indexOf('{'), b = txt.lastIndexOf('}')
+      parsed = JSON.parse(a >= 0 && b > a ? txt.slice(a, b + 1) : txt)
+    } catch { return json({ error: 'A IA devolveu uma resposta que não deu para ler. Tente de novo.' }, 502) }
 
     // nada do que a IA devolve é aplicado sem conferir: tipos conhecidos, pessoas da lista, datas do período
     const dataOk = (d: any) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= inicio && d <= fim
