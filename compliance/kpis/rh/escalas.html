@@ -681,6 +681,13 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-rg-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .el-rg-linha > .el-input, .el-rg-linha > .esc-select { flex: 1 1 130px; width: auto; min-width: 0; }
 .el-rg-linha > input[type="number"] { flex: 0 1 84px; }
+.el-rg-par { display: flex; flex-direction: column; gap: 4px; flex: 0 1 auto; }
+.el-rg-par > div { display: flex; gap: 6px; align-items: center; }
+.el-rg-par .el-input[type="time"] { width: 112px; }
+.el-rg-par--nome { flex: 1 1 180px; min-width: 150px; }
+.el-rg-par--fim > div { height: 38px; gap: 12px; }
+.el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
+.el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
 .el-rg-chk, .el-rg-dias label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mid); }
 .el-rg-dias { display: flex; flex-wrap: wrap; gap: 14px; }
 .el-rg .btn-link { align-self: flex-start; }
@@ -2702,6 +2709,17 @@ function rgMarcDe(t){
   return out;
 }
 function rgVinc(pessoas){ var v = {}; (pessoas || []).forEach(function(x){ if (x.equipe) v[String(x.matricula)] = { e: x.equipe, s: x.subequipe || '' }; }); return v; }
+// marcações de uma linha de turno: só os períodos com entrada e saída preenchidas
+function rgMarcLinha(l){
+  var out = [];
+  for (var n = 0; n < 3; n++) { var e = l.querySelector('[data-c="e'+n+'"]'), sd = l.querySelector('[data-c="s'+n+'"]'); if (e && sd && e.value && sd.value) out.push([e.value, sd.value]); }
+  return out;
+}
+function rgHorasTxt(m){
+  var t = 0; (m || []).forEach(function(x){ var a = _mins(x[0]), b = _mins(x[1]); if (a == null || b == null) return; if (b <= a) b += 1440; t += b - a; });
+  return t ? Math.floor(t / 60) + 'h' + pad(t % 60) : '—';
+}
+function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
   if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; return; }
@@ -2782,18 +2800,24 @@ function rgRender(){
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
 
-  h += sec('Jornada') + '<div class="el-campos">' + num('rg-j-sem', 'Horas por semana', J.semanal) + num('rg-j-tol', 'Tolerância (horas)', J.tolerancia, 0.5)
+  h += sec('Parâmetros de jornada') + '<div class="el-campos">' + num('rg-j-sem', 'Horas por semana', J.semanal) + num('rg-j-tol', 'Tolerância (horas)', J.tolerancia, 0.5)
     + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos) + num('rg-j-fer', 'Horas do feriado / comp.', J.feriado_horas, 0.1) + num('rg-dobras', 'Dobras por semana', p.dobras_semana) + '</div></div>';
-  h += sec('Folgas') + '<div class="el-campos">' + num('rg-f-sem', 'Folgas por semana', F.por_semana) + num('rg-f-dom', 'Domingo: 1 a cada (semanas)', F.domingo_cada)
+  h += sec('Parâmetros de folgas') + '<div class="el-campos">' + num('rg-f-sem', 'Folgas por semana', F.por_semana) + num('rg-f-dom', 'Domingo: 1 a cada (semanas)', F.domingo_cada)
     + num('rg-f-seg', 'Máx. folgas seguidas', F.max_seguidas) + num('rg-f-cas', 'Folga casada a cada (dias)', F.casada_janela) + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub)
     + '<div class="esc-uni"><span class="esc-uni-label">Loja fechada conta como folga</span><select class="esc-select" id="rg-f-fx"'+dis+'><option value="0">Não</option><option value="1"'+(F.fechado_conta_folga ? ' selected' : '')+'>Sim</option></select></div></div></div>';
-  h += sec('Dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
+  h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
-  h += sec('Turnos', 'Horários no formato 08:30-11:00, 12:00-17:00 (separe os períodos por vírgula).');
-  tk.forEach(function(k, i){ var t = p.turnos[k];
-    h += '<div class="el-rg-linha rg-turno" data-k="'+esc(k)+'"><input class="el-input" data-c="nome" placeholder="Nome" value="'+esc(t.nome || k)+'"'+dis+'><input class="el-input" data-c="marc" placeholder="08:30-11:00, 12:00-17:00" value="'+esc(rgMarcTxt(t.marc))+'"'+dis+'>'
-      + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div>'; });
+  h += sec('Parâmetros de turno', 'Dê um nome ao turno e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado.');
+  tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '';
+    for (var n = 0; n < 3; n++) {
+      var par = m[n] || ['', ''];
+      cps += '<div class="el-rg-par"><span class="esc-uni-label">'+(n + 1)+'º período</span><div><input class="el-input" type="time" data-c="e'+n+'" title="Entrada" aria-label="Entrada do '+(n + 1)+'º período" value="'+esc(par[0])+'" onchange="rgHorasTurno(this)"'+dis+'>'
+        + '<input class="el-input" type="time" data-c="s'+n+'" title="Saída" aria-label="Saída do '+(n + 1)+'º período" value="'+esc(par[1])+'" onchange="rgHorasTurno(this)"'+dis+'></div></div>';
+    }
+    h += '<div class="el-rg-linha rg-turno" data-k="'+esc(k)+'"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Nome do turno</span><input class="el-input" data-c="nome" placeholder="Nome" value="'+esc(t.nome || k)+'" onchange="rgColher();rgRender()"'+dis+'></div>' + cps
+      + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horas">'+rgHorasTxt(m)+'</b>'
+      + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div></div></div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
   h += sec('Equipes', 'Cada equipe (escala) tem um turno normal e, se houver, um turno de dobra. Subequipes próprias da equipe separadas por vírgula; Preparação, Salão, Delivery, Limpeza e Pia já aparecem para todas.');
@@ -2854,7 +2878,7 @@ function rgColher(){
   var turnos = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){
     var k = l.getAttribute('data-k') || rgSlug(c(l, 'nome')); while (turnos[k]) k += '_2';
-    var t = { nome: String(c(l, 'nome')).trim() || k, marc: rgMarcDe(c(l, 'marc')) }; if (c(l, 'dobra')) t.dobra = true; turnos[k] = t;
+    var t = { nome: String(c(l, 'nome')).trim() || k, marc: rgMarcLinha(l) }; if (c(l, 'dobra')) t.dobra = true; turnos[k] = t;
   });
   p.turnos = turnos;
   var eqs = {}, subs = {};
@@ -2890,7 +2914,7 @@ function rgSalvar(){
   rgColher();
   var p = RG.p, tk = Object.keys(p.turnos), ek = Object.keys(p.equipes), erro = '';
   if (!tk.length) erro = 'Cadastre pelo menos um turno.';
-  tk.forEach(function(k){ if (!p.turnos[k].marc.length) erro = erro || 'Turno "' + p.turnos[k].nome + '": informe os horários (ex.: 08:30-11:00, 12:00-17:00).'; });
+  tk.forEach(function(k){ if (!p.turnos[k].marc.length) erro = erro || 'Turno "' + p.turnos[k].nome + '": preencha a entrada e a saída de pelo menos um período.'; });
   if (!ek.length) erro = erro || 'Cadastre pelo menos uma equipe.';
   ek.forEach(function(k){ var e = p.equipes[k];
     if (!p.turnos[e.normal]) erro = erro || 'Equipe "' + e.nome + '": escolha o turno normal.';
