@@ -193,7 +193,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     // particularidades em índices
     var prefDow = [], naoCoinc = [];
     P.part.forEach(function (x) {
-      if (x.tipo === 'folga_dia_semana' && P.pIdx[x.matricula] != null) prefDow.push({ i: P.pIdx[x.matricula], dow: +x.dow, peso: x.prioridade === 'alta' ? 200 : 60 });
+      if (x.tipo === 'folga_dia_semana' && P.pIdx[x.matricula] != null) prefDow.push({ i: P.pIdx[x.matricula], dow: +x.dow, peso: x.prioridade === 'alta' ? 200 : x.prioridade === 'baixa' ? 20 : 60 });
       if (x.tipo === 'nao_coincidir_folga') {
         var ms = (x.matriculas || []).map(function (m) { return P.pIdx[m]; }).filter(function (v) { return v != null; });
         if (ms.length > 1) naoCoinc.push(ms);
@@ -448,6 +448,8 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         var ms = (x.matriculas || []).filter(function (m) { return porMat[m]; });
         for (var d4 = 0; d4 < D; d4++) if (!P.fechado[d4] && ms.filter(function (m) { return off(m, d4); }).length > 1) al('erro', 'Folgas coincidindo: ' + ms.map(function (m) { return porMat[m].nome.split(' ')[0]; }).join(' e '), null, P.dias[d4]);
       }
+      // preferência escrita em texto livre: o motor não interpreta, só lembra na conferência
+      if (x.tipo === 'texto' && porMat[x.matricula] && x.texto) al('info', 'Preferência (prioridade ' + (x.prioridade === 'alta' ? 'alta' : x.prioridade === 'baixa' ? 'baixa' : 'média') + '): ' + x.texto, x.matricula, null);
       if (x.tipo === 'folga_dia_semana' && porMat[x.matricula]) {
         for (var d5 = 0; d5 < D; d5++) { var y = c(x.matricula, d5); if (P.dow[d5] === +x.dow && y && y.s === 'T') al('info', 'Preferência de folga não atendida', x.matricula, P.dias[d5]); }
       }
