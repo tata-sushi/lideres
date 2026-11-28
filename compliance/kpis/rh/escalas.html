@@ -690,6 +690,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-rg-cp { display: flex; flex-direction: column; gap: 4px; flex: 1 1 150px; min-width: 0; }
 .el-rg-cp--n { flex: 0 1 150px; }
 .el-rg-rot { align-items: flex-end; }
+/* computador: a legenda dos campos aparece só na primeira linha de cada lista (no celular a linha quebra, então fica em todas) */
+@media (min-width: 1000px) { .el-rg-linha + .el-rg-linha .esc-uni-label { display: none; } }
 .el-rg-par--dobra { flex: 1 1 190px; min-width: 170px; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
@@ -1814,7 +1816,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=3"></script>
+<script src="escala-motor.js?v=5"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2865,8 +2867,11 @@ function rgRender(){
       + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select></div></div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'A escala de cada pessoa é um dos turnos cadastrados acima. Aqui você cadastra só os nomes das subequipes, se houver (separe por vírgula).');
-  h += '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Subequipes</span><input class="el-input" id="rg-subs" onchange="rgColher();rgRender()" placeholder="Ex.: Preparação, Salão" value="'+esc(rgSubsTodas(p).join(', '))+'"'+dis+'></div></div>';
+  h += sec('Equipes', 'A escala de cada pessoa é um dos turnos cadastrados acima. Aqui você cadastra os nomes das subequipes, se houver: escreva o nome e toque em Adicionar, uma de cada vez.');
+  if (RG.edita) h += '<div class="el-rg-linha el-rg-rot" style="border-bottom:none;padding-bottom:0">' + cp('Nome da subequipe', '<input class="el-input" id="rg-sub-novo" placeholder="Ex.: Preparação" onkeydown="if(event.key===\'Enter\'){event.preventDefault();rgAddSub();}">')
+    + '<button class="btn btn--primary btn--sm" style="height:38px" onclick="rgAddSub()">Adicionar</button></div>';
+  var sbs = rgSubsTodas(p);
+  h += '<div class="el-chips">' + (sbs.length ? sbs.map(function(x, i){ return '<span class="el-chip"'+(RG.edita ? '' : ' style="padding-right:10px"')+'>'+esc(x)+(RG.edita ? '<button onclick="rgRemSub('+i+')" aria-label="Remover">×</button>' : '')+'</span>'; }).join('') : '<span style="font-size:12px;color:var(--muted)">Nenhuma subequipe cadastrada.</span>') + '</div>';
   h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (turno) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
   if (RG.pessoas.length) h += '<div class="el-eq-cab"><span class="esc-uni-label">Colaborador</span><span class="esc-uni-label">Escala (turno)</span><span class="esc-uni-label">Subequipe</span></div>';
@@ -2887,17 +2892,18 @@ function rgRender(){
       + cp('Máximo (dia forte)', '<input class="el-input" type="number" data-c="max" value="'+(q.max == null ? '' : q.max)+'"'+dis+'>', true) + rm('rgRemQuadro', i)+'</div>'; });
   h += add('rgAddQuadro', 'horário') + '</div>';
 
+  var casAt = F.casada_janela == null ? 15 : (+F.casada_janela || 0);
   h += sec('Particularidades da equipe') + '<div class="el-campos">' + num('rg-dobras', 'Dobras por semana', p.dobras_semana) + num('rg-f-seg', 'Máx. folgas seguidas', F.max_seguidas)
-    + num('rg-f-cas', 'Folga casada a cada (dias)', F.casada_janela) + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub) + '</div>'
-    + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'A operação tem prioridade: são atendidas quando o quadro permite.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
+    + '<div class="esc-uni"><span class="esc-uni-label">Folgas casadas</span><select class="esc-select" id="rg-f-cas"'+dis+'>'
+      + [[7, 'Toda semana'], [15, 'A cada 15 dias'], [30, 'Uma vez por mês'], [0, 'Sem folgas casadas']].concat([7, 15, 30, 0].indexOf(casAt) < 0 ? [[casAt, 'A cada ' + casAt + ' dias']] : [])
+          .map(function(o){ return '<option value="'+o[0]+'"'+(o[0] === casAt ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>' + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub) + '</div>'
+    + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'Escolha o colaborador, a prioridade e escreva a preferência. A operação tem prioridade: elas aparecem na conferência da escala para você considerar ao ajustar.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
   if (RG.id) {
     (p.particularidades || []).forEach(function(x, i){
-      var ms = x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []) : [x.matricula];
-      h += '<div class="el-rg-linha el-rg-rot rg-part">' + cp('Tipo', '<select class="esc-select" data-c="tipo" onchange="rgColher();rgRender()"'+dis+'><option value="folga_dia_semana">Folga fixa no dia da semana</option><option value="nao_coincidir_folga"'+(x.tipo === 'nao_coincidir_folga' ? ' selected' : '')+'>Não folgar no mesmo dia</option></select>')
-        + cp('Colaborador', '<select class="esc-select" data-c="p1"'+dis+'>'+optP(ms[0])+'</select>')
-        + (x.tipo === 'nao_coincidir_folga' ? cp('Com quem', '<select class="esc-select" data-c="p2"'+dis+'>'+optP(ms[1])+'</select>')
-           : cp('Dia da semana', '<select class="esc-select" data-c="dow"'+dis+'>'+EL_DOW.map(function(n, d){ return '<option value="'+d+'"'+(+x.dow === d ? ' selected' : '')+'>'+n+'</option>'; }).join('')+'</select>'))
-        + cp('Prioridade', '<select class="esc-select" data-c="pri"'+dis+'><option value="media">Média</option><option value="alta"'+(x.prioridade === 'alta' ? ' selected' : '')+'>Alta</option></select>')+rm('rgRemPart', i)+'</div>'; });
+      var m1 = x.tipo === 'nao_coincidir_folga' ? (x.matriculas || [])[0] : x.matricula;
+      h += '<div class="el-rg-linha el-rg-rot rg-part">' + cp('Colaborador', '<select class="esc-select" data-c="p1"'+dis+'>'+optP(m1)+'</select>')
+        + cp('Prioridade', '<select class="esc-select" data-c="pri"'+dis+'>'+[['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta']].map(function(o){ return '<option value="'+o[0]+'"'+((x.prioridade || 'media') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select>', true)
+        + '<div class="el-rg-cp" style="flex:3 1 320px"><span class="esc-uni-label">Preferência</span><input class="el-input" data-c="texto" maxlength="200" placeholder="Escreva a preferência. Ex.: folgar às terças para buscar o filho na escola" value="'+esc(rgPartTxt(x))+'"'+dis+'></div>'+rm('rgRemPart', i)+'</div>'; });
     h += add('rgAddPart', 'particularidade');
   }
   h += '</div>';
@@ -2919,7 +2925,7 @@ function rgColher(){
   p.jornada = Object.assign({}, p.jornada, { semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4) });
   ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = rgHoraDe(g(kv[1])); if (v == null) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
   p.dobras_semana = n('rg-dobras', 0);
-  p.folgas = Object.assign({}, p.folgas, { por_semana: n('rg-f-sem', 2), domingo_cada: n('rg-f-dom', 4), max_seguidas: n('rg-f-seg', 2), casada_janela: n('rg-f-cas', 15), max_sub: n('rg-f-sub', 2) });
+  p.folgas = Object.assign({}, p.folgas, { por_semana: n('rg-f-sem', 2), domingo_cada: n('rg-f-dom', 4), max_seguidas: n('rg-f-seg', 2), casada_janela: (function(){ var v = parseInt(g('rg-f-cas'), 10); return isNaN(v) ? 15 : v; })(), max_sub: n('rg-f-sub', 2) });
   p.dias_fortes = [].slice.call(document.querySelectorAll('.rg-forte:checked')).map(function(c){ return +c.value; });
   function c(l, k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; }
   var turnos = {};
@@ -2931,16 +2937,19 @@ function rgColher(){
   // cada turno é uma equipe (escala); a dobra da semana vem do seletor da linha do turno
   var quando = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ quando[l.getAttribute('data-k')] = c(l, 'quando'); });
-  var se = document.getElementById('rg-subs');
-  rgNormEquipes(p, quando, se ? String(se.value).split(',').map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean) : null);
+  rgNormEquipes(p, quando);
   p.quadro = [].map.call(document.querySelectorAll('.rg-quadro'), function(l, i){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
     return { id: 'q' + i, rotulo: String(c(l, 'rotulo')).trim() || ((modo === 'sai_apos' ? 'Sai após ' : 'Às ') + hora), hora: hora, modo: modo, min: +c(l, 'min') || 0, max: +c(l, 'max') || 0 };
   }).filter(function(q){ return !!q.hora; });
-  if (RG.id) p.particularidades = [].map.call(document.querySelectorAll('.rg-part'), function(l){
-    var tipo = c(l, 'tipo'), pri = c(l, 'pri');
-    return tipo === 'nao_coincidir_folga' ? { tipo: tipo, prioridade: pri, matriculas: [c(l, 'p1'), c(l, 'p2')].filter(Boolean) }
-                                          : { tipo: tipo, prioridade: pri, matricula: c(l, 'p1'), dow: +c(l, 'dow') || 0 };
+  // preferências em texto livre; as que a regra já tinha em formato que o gerador entende continuam valendo
+  // enquanto o colaborador e o texto não forem alterados
+  var velhas = p.particularidades || [];
+  if (RG.id) p.particularidades = [].map.call(document.querySelectorAll('.rg-part'), function(l, i){
+    var ant = velhas[i] || {}, m = c(l, 'p1'), txt = String(c(l, 'texto')).trim(), pri = c(l, 'pri') || 'media';
+    var mAnt = ant.tipo === 'nao_coincidir_folga' ? (ant.matriculas || [])[0] : ant.matricula;
+    if (ant.tipo && ant.tipo !== 'texto' && String(mAnt) === String(m) && txt === rgPartTxt(ant)) return Object.assign({}, ant, { prioridade: pri });
+    return { tipo: 'texto', prioridade: pri, matricula: m, texto: txt };
   });
 }
 function rgMuda(fn){ if (!RG || !RG.edita) return; rgColher(); fn(RG.p); rgNormEquipes(RG.p); rgRender(); }
@@ -2948,9 +2957,25 @@ function rgAddTurno(){ rgMuda(function(p){ var k = 'turno_' + (Object.keys(p.tur
 function rgRemTurno(i){ rgMuda(function(p){ delete p.turnos[Object.keys(p.turnos)[i]]; }); }
 function rgAddEquipe(){ rgMuda(function(p){ var k = 'E' + (Object.keys(p.equipes).length + 1); while (p.equipes[k]) k += '2'; p.equipes[k] = { nome: 'Nova equipe', normal: Object.keys(p.turnos)[0] || '', dobra: '', dobra_quando: 'antes_folga' }; }); }
 function rgRemEquipe(i){ rgMuda(function(p){ var k = Object.keys(p.equipes)[i]; delete p.equipes[k]; if (p.subequipes) delete p.subequipes[k]; }); }
+// texto de uma preferência (as antigas, em formato fixo, ganham um texto equivalente)
+function rgPartTxt(x){
+  if (!x) return '';
+  if (x.texto != null && x.tipo === 'texto') return x.texto;
+  if (x.obs) return x.obs;
+  if (x.tipo === 'folga_dia_semana') return 'Folga fixa: ' + (['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][+x.dow] || '');
+  if (x.tipo === 'nao_coincidir_folga') { var o = (RG.pessoas || []).filter(function(q){ return String(q.matricula) === String((x.matriculas || [])[1]); })[0]; return 'Não folgar no mesmo dia que ' + (o ? o.nome : 'outro colaborador'); }
+  return x.texto || '';
+}
+function rgAddSub(){
+  var i = document.getElementById('rg-sub-novo'), novos = String(i ? i.value : '').split(',').map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean);
+  if (!novos.length) { toast('Escreva o nome da subequipe.'); return; }
+  rgMuda(function(p){ var l = rgSubsTodas(p); novos.forEach(function(x){ if (l.indexOf(x) < 0) l.push(x); }); rgNormEquipes(p, null, l); });
+  var n = document.getElementById('rg-sub-novo'); if (n) n.focus();
+}
+function rgRemSub(i){ rgMuda(function(p){ var l = rgSubsTodas(p); l.splice(i, 1); rgNormEquipes(p, null, l); }); }
 function rgAddQuadro(){ rgMuda(function(p){ (p.quadro = p.quadro || []).push({ rotulo: '', hora: '12:00', modo: 'presente', min: 1, max: 1 }); }); }
 function rgRemQuadro(i){ rgMuda(function(p){ p.quadro.splice(i, 1); }); }
-function rgAddPart(){ rgMuda(function(p){ (p.particularidades = p.particularidades || []).push({ tipo: 'folga_dia_semana', prioridade: 'media', matricula: '', dow: 1 }); }); }
+function rgAddPart(){ rgMuda(function(p){ (p.particularidades = p.particularidades || []).push({ tipo: 'texto', prioridade: 'media', matricula: '', texto: '' }); }); }
 function rgRemPart(i){ rgMuda(function(p){ p.particularidades.splice(i, 1); }); }
 
 function rgSalvar(){
@@ -2963,7 +2988,9 @@ function rgSalvar(){
   ek.forEach(function(k){ var e = p.equipes[k];
     if (!p.turnos[e.normal]) erro = erro || 'Equipe "' + e.nome + '": escolha o turno normal.';
     if (e.dobra && !p.turnos[e.dobra]) e.dobra = ''; });
-  (p.particularidades || []).forEach(function(x){ if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Particularidade sem pessoa escolhida.'; });
+  (p.particularidades || []).forEach(function(x){
+    if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Preferência sem colaborador escolhido.';
+    if (x.tipo === 'texto' && !x.texto) erro = erro || 'Escreva a preferência do colaborador (ou remova a linha).'; });
   if (erro) { toast(erro); return; }
   var d = RG.id ? null : RG.deptos[RG.dep];
   setBtnLoading('rg-salvar', true, 'Salvando');
