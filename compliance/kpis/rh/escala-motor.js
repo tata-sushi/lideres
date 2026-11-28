@@ -234,8 +234,10 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         }
         // loja fechada entra DEPOIS das folgas: quem já folgava nesse dia fica com a folga (não ganha outra);
         // para os demais o dia vira "Fechado". Compensação e BCH vêm por último, só em dia de trabalho.
+        // compensação de feriado com data marcada entra antes do "Fechado": se a data cair num dia de loja fechada,
+        // a célula mostra a compensação (é nesse dia que a pessoa está compensando), e não "Fechado"
+        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;
         for (d = 0; d < D; d++) if (P.fechado[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_FX;
-        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;   // compensação só entra em dia que seria de trabalho
         for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
         for (d = 0; d < D; d++) if (ST[i * D + d] === C_T) {
