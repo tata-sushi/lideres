@@ -690,6 +690,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-rg-cp { display: flex; flex-direction: column; gap: 4px; flex: 1 1 150px; min-width: 0; }
 .el-rg-cp--n { flex: 0 1 150px; }
 .el-rg-rot { align-items: flex-end; }
+/* computador: a legenda dos campos aparece só na primeira linha de cada lista (no celular a linha quebra, então fica em todas) */
+@media (min-width: 1000px) { .el-rg-linha + .el-rg-linha .esc-uni-label { display: none; } }
 .el-rg-par--dobra { flex: 1 1 190px; min-width: 170px; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
@@ -2865,8 +2867,11 @@ function rgRender(){
       + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select></div></div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'A escala de cada pessoa é um dos turnos cadastrados acima. Aqui você cadastra só os nomes das subequipes, se houver (separe por vírgula).');
-  h += '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Subequipes</span><input class="el-input" id="rg-subs" onchange="rgColher();rgRender()" placeholder="Ex.: Preparação, Salão" value="'+esc(rgSubsTodas(p).join(', '))+'"'+dis+'></div></div>';
+  h += sec('Equipes', 'A escala de cada pessoa é um dos turnos cadastrados acima. Aqui você cadastra os nomes das subequipes, se houver: escreva o nome e toque em Adicionar, uma de cada vez.');
+  if (RG.edita) h += '<div class="el-rg-linha el-rg-rot" style="border-bottom:none;padding-bottom:0">' + cp('Nome da subequipe', '<input class="el-input" id="rg-sub-novo" placeholder="Ex.: Preparação" onkeydown="if(event.key===\'Enter\'){event.preventDefault();rgAddSub();}">')
+    + '<button class="btn btn--primary btn--sm" style="height:38px" onclick="rgAddSub()">Adicionar</button></div>';
+  var sbs = rgSubsTodas(p);
+  h += '<div class="el-chips">' + (sbs.length ? sbs.map(function(x, i){ return '<span class="el-chip"'+(RG.edita ? '' : ' style="padding-right:10px"')+'>'+esc(x)+(RG.edita ? '<button onclick="rgRemSub('+i+')" aria-label="Remover">×</button>' : '')+'</span>'; }).join('') : '<span style="font-size:12px;color:var(--muted)">Nenhuma subequipe cadastrada.</span>') + '</div>';
   h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (turno) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
   if (RG.pessoas.length) h += '<div class="el-eq-cab"><span class="esc-uni-label">Colaborador</span><span class="esc-uni-label">Escala (turno)</span><span class="esc-uni-label">Subequipe</span></div>';
@@ -2931,8 +2936,7 @@ function rgColher(){
   // cada turno é uma equipe (escala); a dobra da semana vem do seletor da linha do turno
   var quando = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ quando[l.getAttribute('data-k')] = c(l, 'quando'); });
-  var se = document.getElementById('rg-subs');
-  rgNormEquipes(p, quando, se ? String(se.value).split(',').map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean) : null);
+  rgNormEquipes(p, quando);
   p.quadro = [].map.call(document.querySelectorAll('.rg-quadro'), function(l, i){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
     return { id: 'q' + i, rotulo: String(c(l, 'rotulo')).trim() || ((modo === 'sai_apos' ? 'Sai após ' : 'Às ') + hora), hora: hora, modo: modo, min: +c(l, 'min') || 0, max: +c(l, 'max') || 0 };
@@ -2948,6 +2952,13 @@ function rgAddTurno(){ rgMuda(function(p){ var k = 'turno_' + (Object.keys(p.tur
 function rgRemTurno(i){ rgMuda(function(p){ delete p.turnos[Object.keys(p.turnos)[i]]; }); }
 function rgAddEquipe(){ rgMuda(function(p){ var k = 'E' + (Object.keys(p.equipes).length + 1); while (p.equipes[k]) k += '2'; p.equipes[k] = { nome: 'Nova equipe', normal: Object.keys(p.turnos)[0] || '', dobra: '', dobra_quando: 'antes_folga' }; }); }
 function rgRemEquipe(i){ rgMuda(function(p){ var k = Object.keys(p.equipes)[i]; delete p.equipes[k]; if (p.subequipes) delete p.subequipes[k]; }); }
+function rgAddSub(){
+  var i = document.getElementById('rg-sub-novo'), novos = String(i ? i.value : '').split(',').map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean);
+  if (!novos.length) { toast('Escreva o nome da subequipe.'); return; }
+  rgMuda(function(p){ var l = rgSubsTodas(p); novos.forEach(function(x){ if (l.indexOf(x) < 0) l.push(x); }); rgNormEquipes(p, null, l); });
+  var n = document.getElementById('rg-sub-novo'); if (n) n.focus();
+}
+function rgRemSub(i){ rgMuda(function(p){ var l = rgSubsTodas(p); l.splice(i, 1); rgNormEquipes(p, null, l); }); }
 function rgAddQuadro(){ rgMuda(function(p){ (p.quadro = p.quadro || []).push({ rotulo: '', hora: '12:00', modo: 'presente', min: 1, max: 1 }); }); }
 function rgRemQuadro(i){ rgMuda(function(p){ p.quadro.splice(i, 1); }); }
 function rgAddPart(){ rgMuda(function(p){ (p.particularidades = p.particularidades || []).push({ tipo: 'folga_dia_semana', prioridade: 'media', matricula: '', dow: 1 }); }); }
