@@ -656,6 +656,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-cel:hover { outline: 2px solid var(--carbon); outline-offset: -2px; }
 .el-cel:disabled { cursor: default; outline: none; }
 .el-cel.dobra { background: var(--carbon); color: var(--citric); }
+span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
+.el-cel.el-extra { background: #FFF4D6; color: #7A5A00; border: 1px dashed #D9B84A; }
 .el-cel.F { background: #EDEDED; color: var(--mid); }
 .el-cel.FA { background: var(--blue-bg); color: var(--blue); }
 .el-cel.CF { background: #FFF4D6; color: #7A5A00; }
@@ -2583,8 +2585,32 @@ function elabRender(){
 
   var ncol = av.dias.length + av.semanas.length + 4, grupo = '';
   var tolSem = ((R.jornada || {}).tolerancia == null ? 1 : +R.jornada.tolerancia), metaSem = +(R.jornada || {}).semanal || 42;
+  // linhas de extra da equipe, como no Excel: "Extra 1", "Extra 2"… com o horário nos dias em que a vaga é necessária
+  function linhasExtra(k){
+    var max = 0; av.dias.forEach(function(d){ if ((d.extras[k] || 0) > max) max = d.extras[k]; });
+    if (!max) return;
+    var nomeEq = (av.equipes.filter(function(e){ return e.chave === k; })[0] || {}).nome || k;
+    var t = turnos[((R.equipes || {})[k] || {}).normal] || {}, mc = t.marc || [], a = mc.length ? mc[0][0] : '', b = mc.length ? mc[mc.length - 1][1] : '';
+    h += '<tr class="el-grupo"><td colspan="'+ncol+'">'+esc(nomeEq)+' · Extras</td></tr>';
+    for (var n = 1; n <= max; n++) {
+      var tot = 0;
+      h += '<tr><td class="el-nome">Extra '+n+'<small>'+esc(nomeEq)+'</small></td>';
+      av.dias.forEach(function(d){
+        var c = '';
+        if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
+        else if ((d.extras[k] || 0) >= n) { tot++; c = '<span class="el-cel el-extra" title="Vaga de extra — '+esc(t.nome || '')+'"><span>'+esc(a)+'</span><span>'+esc(b)+'</span></span>'; }
+        else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras">s/ extra</span>';
+        else c = '<span class="el-cel" style="color:var(--muted)" title="Não necessário">—</span>';
+        h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
+      });
+      h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
+    }
+  }
+  var eqAtual = null;
   av.ordem.forEach(function(m){
     var p = porMat[m] || {}, r = av.pessoas[m], linha = (EL.grade.cel || {})[m] || {};
+    if (eqAtual !== null && p.equipe !== eqAtual) linhasExtra(eqAtual);
+    eqAtual = p.equipe;
     var g = ((av.equipes.filter(function(e){ return e.chave === p.equipe; })[0] || {}).nome || p.equipe) + (p.subequipe ? ' · ' + p.subequipe : '');
     if (g !== grupo) { grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'">'+esc(g)+'</td></tr>'; }
     h += '<tr><td class="el-nome" title="'+esc(p.nome)+'">'+esc(p.nome)+'</td>';
@@ -2597,6 +2623,7 @@ function elabRender(){
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
        + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
   });
+  if (eqAtual !== null) linhasExtra(eqAtual);
 
   // rodapé: quadro por horário, extras e folgas por dia
   function pe(rot, fn){
