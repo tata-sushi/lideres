@@ -216,7 +216,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     });
 
     // monta a grade (códigos inteiros) a partir do estado, escolhendo as dobras
-    var ST = new Int8Array(N * D), TU = new Array(N * D), cnt = new Int16Array(D * Q), dobraFalta = 0, cfRuim = 0;
+    var ST = new Int8Array(N * D), TU = new Array(N * D), cnt = new Int16Array(D * Q), dobraFalta = 0, cfRuim = 0, SD = new Float32Array(N * S);   // SD = saldo de horas ao fim de cada semana
     var C_T = 1, C_F = 2, C_FA = 3, C_CF = 4, C_FX = 5, C_FORA = 6, C_BH = 7;
     function montar() {
       var i, d, w, q, k;
@@ -234,8 +234,10 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         }
         // loja fechada entra DEPOIS das folgas: quem já folgava nesse dia fica com a folga (não ganha outra);
         // para os demais o dia vira "Fechado". Compensação e BCH vêm por último, só em dia de trabalho.
+        // compensação de feriado com data marcada entra antes do "Fechado": se a data cair num dia de loja fechada,
+        // a célula mostra a compensação (é nesse dia que a pessoa está compensando), e não "Fechado"
+        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;
         for (d = 0; d < D; d++) if (P.fechado[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_FX;
-        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;   // compensação só entra em dia que seria de trabalho
         for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
         for (d = 0; d < D; d++) if (ST[i * D + d] === C_T) {
@@ -243,37 +245,56 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           if (tn) for (q = 0; q < Q; q++) if (tn.cob[q]) cnt[d * Q + q]++;
         }
       }
-      if (!P.dobrasSem) return;
+      // Dobras e compensação de horas. A compensação é de uma semana para a outra: quem passa da jornada numa semana
+      // faz menos na seguinte. Por isso o número de dobras de cada semana (de 0 até "dobras por semana") é o que
+      // deixa o saldo de horas mais perto de zero; os dias são os vizinhos de folga que mais ajudam o quadro.
       for (i = 0; i < N; i++) {
         p = P.pessoas[i]; eq = P.equipes[p.equipe];
         var td = P.turnos[eq.dobra]; tn = P.turnos[eq.normal];
-        if (!td || !tn) continue;
-        var antes = eq.dobra_quando !== 'depois_folga';
+        var antes = eq.dobra_quando !== 'depois_folga', saldo = 0;
         for (w = 0; w < S; w++) {
-          // até "dobras por semana" dias, cada um vizinho de uma folga (antes ou depois, conforme a equipe)
-          var sw = P.semanas[w], tem = 0, feitas = 0;
-          for (d = sw.ini; d <= sw.fim; d++) if (ST[i * D + d] === C_T) tem++;
-          for (var vez = 0; vez < P.dobrasSem; vez++) {
-            var best = -1, bs = -1e9;
+          var sw = P.semanas[w], cheia = (sw.fim - sw.ini) === 6, hb = 0;
+          for (d = sw.ini; d <= sw.fim; d++) {
+            var s0 = ST[i * D + d];
+            if (s0 === C_FORA) cheia = false;
+            else if (s0 === C_T || s0 === C_BH) hb += tn ? tn.horas : 0;
+            else if (s0 === C_CF) hb += P.hFer;
+            else if (s0 === C_FX && !P.fxFolga) hb += P.hFx;
+          }
+          var feitas = 0;
+          if (td && tn && P.dobrasSem) {
+            var cand = [];
             for (d = sw.ini; d <= sw.fim; d++) {
-              if (ST[i * D + d] !== C_T || TU[i * D + d] === eq.dobra) continue;
+              if (ST[i * D + d] !== C_T) continue;
               var viz = antes ? d + 1 : d - 1;
               if (viz < 0 || viz >= D) continue;
               var sv = ST[i * D + viz];
-              if (sv !== C_F && sv !== C_FA && sv !== C_FX && sv !== C_CF) continue;
-              var sc = 0;
-              for (q = 0; q < Q; q++) {
-                var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
-                if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
-                if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
-              }
-              if (sc > bs) { bs = sc; best = d; }
+              if (sv === C_F || sv === C_FA || sv === C_FX || sv === C_CF) cand.push(d);
             }
-            if (best < 0) break;
-            TU[i * D + best] = eq.dobra; feitas++;
-            for (q = 0; q < Q; q++) { if (tn.cob[q]) cnt[best * Q + q]--; if (td.cob[q]) cnt[best * Q + q]++; }
+            var kMax = Math.min(P.dobrasSem, cand.length), alvo = kMax, delta = td.horas - tn.horas;
+            if (cheia) {          // quantas dobras fecham melhor a conta (empate: fica com mais dobras)
+              var melhorDev = 1e9;
+              for (k = kMax; k >= 0; k--) { var dev = Math.abs(saldo + hb + k * delta - P.jSem); if (dev < melhorDev - 1e-9) { melhorDev = dev; alvo = k; } }
+            }
+            for (var vez = 0; vez < alvo; vez++) {
+              var best = -1, bs = -1e9;
+              for (k = 0; k < cand.length; k++) {
+                d = cand[k]; if (TU[i * D + d] === eq.dobra) continue;
+                var sc = 0;
+                for (q = 0; q < Q; q++) {
+                  var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
+                  if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
+                  if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
+                }
+                if (sc > bs) { bs = sc; best = d; }
+              }
+              if (best < 0) break;
+              TU[i * D + best] = eq.dobra; feitas++;
+              for (q = 0; q < Q; q++) { if (tn.cob[q]) cnt[best * Q + q]--; if (td.cob[q]) cnt[best * Q + q]++; }
+            }
+            hb += feitas * delta;
           }
-          if (tem >= 4 && feitas < P.dobrasSem) dobraFalta += P.dobrasSem - feitas;
+          if (cheia) { saldo += hb - P.jSem; SD[i * S + w] = saldo; } else { saldo = 0; SD[i * S + w] = NaN; }
         }
       }
     }
@@ -281,6 +302,11 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     function custo() {
       montar();
       var c = dobraFalta * 80 + cfRuim * 500, i, d, q, k;
+      // compensação de uma semana para a outra: saldo que continua fora da tolerância na semana seguinte
+      for (i = 0; i < N; i++) for (var w2 = 1; w2 < S; w2++) {
+        var sa = SD[i * S + w2 - 1], sb = SD[i * S + w2];
+        if (sa === sa && sb === sb && Math.abs(sa) > P.tol && Math.abs(sb) > P.tol && (sa > 0) === (sb > 0)) c += 40 * Math.min(Math.abs(sa), Math.abs(sb));
+      }
       for (i = 0; i < N; i++) {
         var seqT = 0, seqO = 0, base = i * D, ultCasada = -1, temFora = false;
         for (d = 0; d < D; d++) {
@@ -445,6 +471,20 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           if (nf < P.fSem) al('erro', 'Semana ' + (w + 1) + ' com só ' + nf + ' folga(s)', p.mat, P.dias[sw.ini]);
           if (P.dobrasSem && r.dobras[w] > P.dobrasSem) al('aviso', 'Semana ' + (w + 1) + ' com ' + r.dobras[w] + ' dobras', p.mat, P.dias[sw.ini]);
         }
+      }
+      // compensação de uma semana para a outra: saldo acumulado das semanas cheias; a semana fica marcada quando
+      // o saldo já estava fora da tolerância na semana anterior e continua fora (não houve compensação)
+      r.saldo = []; r.semRuim = [];
+      var sal = 0, antFora = false;
+      for (w = 0; w < S; w++) {
+        var sw9 = P.semanas[w], ch9 = (sw9.fim - sw9.ini) === 6;
+        if (ch9) for (d2 = sw9.ini; d2 <= sw9.fim; d2++) { var y9b = c(p.mat, d2); if (!y9b || FORA[y9b.s]) ch9 = false; }
+        if (!ch9) { sal = 0; antFora = false; r.saldo.push(null); r.semRuim.push(false); continue; }
+        var antes9 = sal; sal += r.semanas[w] - P.jSem;
+        var fora9 = Math.abs(sal) > P.tol + 1e-9, ruim9 = fora9 && antFora && (sal > 0) === (antes9 > 0);
+        r.saldo.push(sal); r.semRuim.push(ruim9);
+        if (ruim9) al('aviso', 'Horas da semana ' + w + ' não foram compensadas na semana ' + (w + 1) + ' (saldo ' + (sal > 0 ? '+' : '') + fmtH(sal) + ')', p.mat, P.dias[sw9.ini]);
+        antFora = fora9;
       }
       r.cheio = !p.fora.some(function (v) { return !!v; });
       if (r.cheio && S * 7 === D) {

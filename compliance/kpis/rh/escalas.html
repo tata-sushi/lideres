@@ -1834,7 +1834,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=17"></script>
+<script src="escala-motor.js?v=19"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2720,8 +2720,9 @@ function elabRender(){
     av.dias.forEach(function(d){ h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     r.semanas.forEach(function(hs, k){
       var s = av.semanas[k], cheia = (elD(s.fim) - elD(s.ini)) / 86400000 === 6;
-      var ruim = cheia && r.cheio && Math.abs(hs - metaSem) > tolSem + 1e-9;
-      h += '<td class="tot'+(k === 0 ? ' dom' : '')+(ruim ? ' ruim' : '')+'">'+EscalaMotor.fmtH(hs)+'</td>';
+      // vermelho só quando as horas não foram compensadas de uma semana para a outra; amarelo = semana fora da jornada, a compensar
+      var fora = cheia && Math.abs(hs - metaSem) > tolSem + 1e-9, ruim = !!(r.semRuim && r.semRuim[k]), sd = r.saldo ? r.saldo[k] : null;
+      h += '<td class="tot'+(k === 0 ? ' dom' : '')+(ruim ? ' ruim' : fora ? ' sobra' : '')+'"'+(sd != null ? ' title="Saldo acumulado: '+(sd > 0 ? '+' : '')+EscalaMotor.fmtH(sd)+'"' : '')+'>'+EscalaMotor.fmtH(hs)+'</td>';
     });
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length + 1e-9 ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
        + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
@@ -3092,7 +3093,7 @@ function rgRender(){
     + '<div class="esc-uni"><span class="esc-uni-label">Folga de aniversário no dia</span><select class="esc-select" id="el-aniv" onchange="elabAnivSet()"><option value="1">Sim: substitui uma folga da semana</option><option value="0"'+(EL.anivFolga === false ? ' selected' : '')+'>Não: a folga pode ser em outro dia</option></select></div></div>'
     + '<h4 style="margin-top:10px">Regras fixas</h4><ul class="el-rg-lista">'
     + '<li>As folgas semanais são alocadas primeiro.</li>'
-    + '<li>A loja fechada entra depois das folgas: se a folga da semana de alguém cair no dia fechado, essa é a folga dele e não há outra no lugar; para os demais, o dia aparece como "Fechado".</li>'
+    + '<li>A loja fechada entra depois das folgas: se a folga da semana de alguém cair no dia fechado, essa é a folga dele e não há outra no lugar; para os demais, o dia aparece como "Fechado". Quem tem compensação de feriado marcada para o dia fechado aparece como "Comp.", porque é nesse dia que está compensando.</li>'
     + '<li>Folgas compensatórias e banco de horas são alocados depois, sempre em dias que seriam de trabalho.</li>'
     + '<li>A folga de aniversário é a única que se sobrepõe à folga da semana, e aparece identificada na escala ("Aniv."). Quem monta a escala decide, no campo acima, se quer usar essa função neste período; se não usar, a folga da semana pode cair em outro dia.</li>'
     + '</ul></div>';
@@ -3193,6 +3194,7 @@ function rgRender(){
     + '<li><b>Folgas que contam na semana:</b> folga de aniversário (para quem está elegível) e folga em data pedida contam como uma das folgas da semana.</li>'
     + '<li><b>Semana incompleta:</b> quem tem menos de 6 dias disponíveis na semana (férias, admissão, desligamento) recebe 1 folga a menos; com menos de 3 dias, nenhuma. Semana cortada pelo período recebe folgas na proporção dos dias.</li>'
     + '<li><b>Banco de horas (BCH):</b> marcação manual ou informar em particularidades. O dia vale como descanso, não conta como folga da semana e soma as horas do turno normal da pessoa (elas saem do banco). O BCH não substitui a folga da semana: primeiro são definidas as folgas, como se o banco de horas não existisse, e só depois o BCH é lançado nos dias que sobraram como trabalho. Em um período longo de BCH, as folgas da semana continuam aparecendo no meio dele.</li>'
+    + '<li><b>Compensação de horas:</b> é feita de preferência de uma semana para a outra. Quem passa da jornada numa semana faz menos na seguinte, para as duas semanas fecharem na soma (com 42:00, são 84:00). O gerador ajusta o número de dobras de cada semana para isso: a pessoa pode dobrar uma vez a mais ou a menos, mas a compensação tem que acontecer.</li>'
     + '<li><b>Férias, não admitido e desligado:</b> a pessoa fica fora da escala nesses dias.</li>'
     + '<li><b>Dobra:</b> só no dia anterior ou seguinte a uma folga (conforme o turno), até o limite de dobras por semana, no dia em que mais ajuda o quadro.</li>'
     + '<li><b>Quando não dá para cumprir tudo, a ordem é:</b> primeiro nunca quebrar máximo de dias seguidos, máximo de folgas seguidas e descanso entre jornadas; depois folgas juntas na subequipe, pessoas que não folgam juntas e furo no quadro em dia sem extras; por último folga casada, preferências (alta, média, baixa), dobra da semana e quantidade de extras.</li>'
