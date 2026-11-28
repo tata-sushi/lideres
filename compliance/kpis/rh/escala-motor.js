@@ -64,6 +64,9 @@
     var EX = R.extras || {};
     if (EX.usa === false) for (i = 0; i < D; i++) semExtra[i] = true;
     var fortes = {}; (R.dias_fortes || []).forEach(function (w) { fortes[w] = 1; });
+    // dia forte por data: o padrão vem do dia da semana; ctx.dias_tipo['AAAA-MM-DD'] = 'F' (forte) ou 'N' (normal) troca só aquele dia
+    var forteD = [], dt9 = ctx.dias_tipo || {};
+    for (i = 0; i < D; i++) forteD.push(dt9[dias[i]] === 'F' ? true : dt9[dias[i]] === 'N' ? false : !!fortes[dow[i]]);
 
     // turnos: horas e cobertura de cada ponto do quadro
     var quadro = (R.quadro || []).map(function (q) { return { id: q.id, rotulo: q.rotulo, hora: q.hora, m: mins(q.hora), modo: q.modo || 'presente', min: +q.min || 0, max: +q.max || 0 }; });
@@ -123,7 +126,7 @@
     var J = R.jornada || {}, F = R.folgas || {};
     return {
       R: R, D: D, dias: dias, dow: dow, idx: idx, semanas: semanas, semDe: semDe, domingos: domingos,
-      fechado: fechado, semExtra: semExtra, fortes: fortes, quadro: quadro, turnos: turnos,
+      fechado: fechado, semExtra: semExtra, fortes: fortes, forteD: forteD, quadro: quadro, turnos: turnos,
       equipes: equipes, eqK: eqK, pessoas: pessoas, pIdx: pIdx,
       intraMin: J.intra_min == null ? null : +J.intra_min * 60, intraMax: J.intra_max == null ? null : +J.intra_max * 60,
       interMin: J.inter_min == null ? null : +J.inter_min * 60,
@@ -143,7 +146,7 @@ function descanso(P, ta, tb) {
   if (!a || !b || a.fim == null || b.ini == null) return null;
   return 1440 - a.fim + b.ini;
 }
-function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
+function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
 
   /* ── Geração: distribui as folgas (recozimento simulado) ──────────────────── */
   function gerar(ctx, opt) {
@@ -419,7 +422,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
 
     var outD = [], d, q;
     for (d = 0; d < D; d++) {
-      var o = { dia: P.dias[d], dow: P.dow[d], tipo: P.fechado[d] ? 'FECHADO' : (P.fortes[P.dow[d]] ? 'FORTE' : 'NORMAL'), trab: {}, folga: {}, quadro: [], extras: {}, extrasTotal: 0, semExtra: P.semExtra[d] };
+      var o = { dia: P.dias[d], dow: P.dow[d], tipo: P.fechado[d] ? 'FECHADO' : (P.forteD[d] ? 'FORTE' : 'NORMAL'), trab: {}, folga: {}, quadro: [], extras: {}, extrasTotal: 0, semExtra: P.semExtra[d] };
       P.eqK.forEach(function (k) { o.trab[k] = 0; o.folga[k] = 0; o.extras[k] = 0; });
       for (q = 0; q < Q; q++) o.quadro.push({ n: 0, req: P.fechado[d] ? 0 : req(P, P.quadro[q], d), falta: 0 });
       outD.push(o);
