@@ -184,7 +184,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     }
     function candidatos(i, w, fx) {
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && !p.bchFixo[d] && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && !p.bchFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -230,7 +230,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           var lv = livres[i][w];
           for (k = 0; k < lv.length; k++) if (ST[i * D + lv[k]] === C_T) ST[i * D + lv[k]] = C_F;
         }
-        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] !== C_FORA) ST[i * D + p.compFixo[k]] = C_CF;
+        for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;   // compensação só entra em dia que seria de trabalho
         for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
         for (d = 0; d < D; d++) if (ST[i * D + d] === C_T) {
