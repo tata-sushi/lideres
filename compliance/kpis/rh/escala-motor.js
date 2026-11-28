@@ -119,6 +119,8 @@
     (R.particularidades || []).forEach(function (x) {
       var pe = pessoas[pIdx[x.matricula]]; if (!pe) return;
       if (x.tipo === 'folga_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.folgaFixa[idx[dd]] = 1; });
+      // desligamento combinado: a pessoa trabalha só até a data; depois fica fora da escala
+      if (x.tipo === 'desligado_apos' && idx[x.data] != null) for (var kd = idx[x.data] + 1; kd < D; kd++) if (!pe.fora[kd]) pe.fora[kd] = 'DL';
       if (x.tipo === 'bch_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.bchFixo[idx[dd]] = 1; });   // dia de banco de horas (BCH)
       if (x.tipo === 'trabalha_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.trabFixo[idx[dd]] = 1; });
     });

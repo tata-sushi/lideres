@@ -1843,7 +1843,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=21"></script>
+<script src="escala-motor.js?v=22"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2569,7 +2569,10 @@ function elabMontaCtx(bruto, params){
   EL.bruto = bruto;
   var regra = JSON.parse(JSON.stringify((bruto.regra && bruto.regra.params) || {}));
   if (params.fechado_conta_folga != null) regra.folgas = Object.assign({}, regra.folgas, { fechado_conta_folga: !!params.fechado_conta_folga });
-  EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: bruto.pessoas || [],
+  // novas admissões cadastradas na regra entram como pessoas a partir da data de início
+  var pes = (bruto.pessoas || []).slice();
+  (regra.admissoes || []).forEach(function(a9){ if (a9 && a9.nome && a9.equipe && a9.inicio && a9.inicio <= bruto.fim) pes.push({ matricula: 'adm:' + a9.id, nome: a9.nome + ' (a admitir)', equipe: a9.equipe, subequipe: a9.subequipe || undefined, admissao: a9.inicio }); });
+  EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: pes,
              fechados: (params.fechados || []).slice(), sem_extras: (params.sem_extras || []).slice(), fxFolga: params.fechado_conta_folga, notas: params.notas || [] };
   EL.ctx.anivFolga = params.aniv_folga !== false; EL.ctx.dias_tipo = params.dias_tipo || {};
   if (!EL.ctx.anivFolga) EL.ctx.pessoas = EL.ctx.pessoas.map(function(x){ var y = Object.assign({}, x); delete y.aniv_folga; return y; });
@@ -3228,6 +3231,13 @@ function rgRender(){
       + [[7, 'Toda semana'], [15, 'A cada 15 dias'], [30, 'Uma vez por mês'], [0, 'Sem folgas casadas']].concat([7, 15, 30, 0].indexOf(casAt) < 0 ? [[casAt, 'A cada ' + casAt + ' dias']] : [])
           .map(function(o){ return '<option value="'+o[0]+'"'+(o[0] === casAt ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>' + num('rg-f-sub', 'Máx. folgas juntas na subequipe', F.max_sub)
     + '<div class="esc-uni"><span class="esc-uni-label">Todo dia alguém de folga em cada equipe</span><select class="esc-select" id="rg-f-um"'+dis+'><option value="0">Não</option><option value="1"'+(F.um_de_folga_por_dia ? ' selected' : '')+'>Sim</option></select></div></div>'
+    + '<h4 style="margin-top:10px">Novas admissões</h4><p>Quem vai entrar e ainda não está no cadastro. Entra na escala a partir da data de início, na equipe escolhida; antes disso aparece como não admitido.</p>'
+    + (p.admissoes || []).map(function(a9, i9){
+        return '<div class="el-rg-linha el-rg-rot rg-adm" data-id="'+esc(a9.id || '')+'">' + cp('Nome', '<input class="el-input" data-c="nome" maxlength="80" placeholder="Nome de quem vai entrar" value="'+esc(a9.nome || '')+'"'+dis+'>')
+          + cp('Equipe', '<select class="esc-select" data-c="equipe"'+dis+'><option value="">— equipe —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(a9.equipe === k ? ' selected' : '')+'>'+esc((p.turnos[p.equipes[k].normal] || {}).nome || p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>')
+          + cp('Subequipe', '<select class="esc-select" data-c="sub"'+dis+'><option value="">—</option>'+rgSubsTodas(p).map(function(sb){ return '<option'+(a9.subequipe === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select>')
+          + cp('Início', '<input class="el-input" type="date" data-c="inicio" value="'+esc(a9.inicio || '')+'"'+dis+'>', true) + rm('rgRemAdm', i9) + '</div>'; }).join('')
+    + add('rgAddAdm', 'admissão')
     + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'Escolha o colaborador, a prioridade e escreva a preferência. A operação tem prioridade: elas aparecem na conferência da escala para você considerar ao ajustar.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
   if (RG.id) {
     (p.particularidades || []).forEach(function(x, i){
@@ -3316,6 +3326,9 @@ function rgColher(){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
     return { id: 'q' + i, rotulo: String(c(l, 'rotulo')).trim() || ((modo === 'sai_apos' ? 'Sai após ' : 'Às ') + hora), hora: hora, modo: modo, min: +c(l, 'min') || 0, max: +c(l, 'max') || 0 };
   }).filter(function(q){ return !!q.hora; });
+  p.admissoes = [].map.call(document.querySelectorAll('.rg-adm'), function(l, i){
+    return { id: l.getAttribute('data-id') || ('a' + Date.now().toString(36) + i), nome: String(c(l, 'nome')).trim(), equipe: c(l, 'equipe'), subequipe: c(l, 'sub'), inicio: c(l, 'inicio') };
+  });
   // preferências em texto livre; as que a regra já tinha em formato que o gerador entende continuam valendo
   // enquanto o colaborador e o texto não forem alterados
   var velhas = p.particularidades || [];
@@ -3351,6 +3364,8 @@ function rgAddExNota(){ rgMuda(function(p){ p.extras = p.extras || {}; (p.extras
 function rgRemExNota(i){ rgMuda(function(p){ p.extras.notas.splice(i, 1); }); }
 function rgAddQuadro(){ rgMuda(function(p){ (p.quadro = p.quadro || []).push({ rotulo: '', hora: '12:00', modo: 'presente', min: 1, max: 1 }); }); }
 function rgRemQuadro(i){ rgMuda(function(p){ p.quadro.splice(i, 1); }); }
+function rgAddAdm(){ rgMuda(function(p){ (p.admissoes = p.admissoes || []).push({ id: 'a' + Date.now().toString(36), nome: '', equipe: '', subequipe: '', inicio: '' }); }); }
+function rgRemAdm(i){ rgMuda(function(p){ p.admissoes.splice(i, 1); }); }
 function rgAddPart(){ rgMuda(function(p){ (p.particularidades = p.particularidades || []).push({ tipo: 'texto', prioridade: 'media', matricula: '', texto: '' }); }); }
 function rgRemPart(i){ rgMuda(function(p){ p.particularidades.splice(i, 1); }); }
 
@@ -3365,8 +3380,9 @@ function rgSalvar(){
     if (!p.turnos[e.normal]) erro = erro || 'Equipe "' + e.nome + '": escolha o turno normal.';
     if (e.dobra && !p.turnos[e.dobra]) e.dobra = ''; });
   (p.particularidades || []).forEach(function(x){
-    if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Preferência sem colaborador escolhido.';
+    if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Preferência sem colaborador escolhido. Se é alguém que ainda vai entrar, cadastre em Novas admissões.';
     if (x.tipo === 'texto' && !x.texto) erro = erro || 'Escreva a preferência do colaborador (ou remova a linha).'; });
+  (p.admissoes || []).forEach(function(a9){ if (!a9.nome || !a9.equipe || !a9.inicio) erro = erro || 'Nova admissão: preencha nome, equipe e data de início (ou remova a linha).'; });
   if (erro) { toast(erro); return; }
   if (p.extras && p.extras.notas) p.extras.notas = p.extras.notas.filter(Boolean);
   var d = RG.id ? null : RG.deptos[RG.dep];
