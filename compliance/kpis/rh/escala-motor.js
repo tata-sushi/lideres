@@ -131,7 +131,7 @@
       fSem: F.por_semana == null ? 2 : +F.por_semana, domCada: +F.domingo_cada || 4,
       maxOff: +F.max_seguidas || 2, fxFolga: !!F.fechado_conta_folga,
       hFx: J.fechado_horas == null ? (J.feriado_horas == null ? 8.4 : +J.feriado_horas) : +J.fechado_horas, casada: F.casada_janela == null ? 15 : (+F.casada_janela || 0), maxSub: +F.max_sub || 2,
-      dobrasSem: R.dobras_semana == null ? 1 : +R.dobras_semana,
+      dobrasSem: R.dobras_semana == null ? 1 : +R.dobras_semana, umDeFolga: !!F.um_de_folga_por_dia,
       exMax: (EX.max_dia == null || EX.max_dia === '') ? null : +EX.max_dia, exTurnos: (EX.turnos && EX.turnos.length) ? EX.turnos : null, exNotas: EX.notas || [],
       part: R.particularidades || []
     };
@@ -300,7 +300,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
             offEq[pp.equipe] = 1;
           }
         }
-        for (k = 0; k < P.eqK.length; k++) if (!offEq[P.eqK[k]]) c += 25;
+        if (P.umDeFolga) for (k = 0; k < P.eqK.length; k++) if (!offEq[P.eqK[k]]) c += 25;
         // quadro por horário: o que falta vira extra (ou furo, se o período não aceita extra)
         for (q = 0; q < Q; q++) {
           var falta = req(P, P.quadro[q], d) - cnt[d * Q + q];
@@ -435,7 +435,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       if (r.cheio && S * 7 === D) {
         var meta = P.jSem * S;
         r.meta = meta; r.dif = r.total - meta;
-        if (Math.abs(r.dif) > P.tol + 1e-9) al('aviso', 'Total do período ' + fmtH(r.total) + ' (meta ' + fmtH(meta) + ')', p.mat, null);
+        if (Math.abs(r.dif) > P.tol * S + 1e-9) al('aviso', 'Total do período ' + fmtH(r.total) + ' (meta ' + fmtH(meta) + ')', p.mat, null);
       }
       outP[p.mat] = r;
     });
@@ -457,7 +457,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var sub = {};
       P.pessoas.forEach(function (p) { if (p.sub && off(p.mat, d)) { var k = p.equipe + '|' + p.sub; sub[k] = (sub[k] || 0) + 1; } });
       Object.keys(sub).forEach(function (k) { if (sub[k] > P.maxSub) al('erro', sub[k] + ' folgas juntas na subequipe ' + k.split('|')[1], null, P.dias[d]); });
-      P.eqK.forEach(function (k) { if (!outD[d].folga[k] && outD[d].trab[k]) al('info', 'Ninguém de folga na equipe ' + ((P.equipes[k] || {}).nome || k), null, P.dias[d]); });
+      if (P.umDeFolga) P.eqK.forEach(function (k) { if (!outD[d].folga[k] && outD[d].trab[k]) al('info', 'Ninguém de folga na equipe ' + ((P.equipes[k] || {}).nome || k), null, P.dias[d]); });
     }
     P.part.forEach(function (x) {
       if (x.tipo === 'nao_coincidir_folga') {
