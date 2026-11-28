@@ -4,8 +4,8 @@
 // texto. Cada item volta com um resumo do que foi entendido, para o líder confirmar na tela.
 //
 // Provedor OpenAI-compatible (o mesmo do gerar-cardapio). Secrets:
-//   LLM_API_URL, LLM_API_KEY   — já usados pelo gerar-cardapio
-//   ESCALA_LLM_MODEL           — opcional; modelo só da escala (senão usa LLM_MODEL)
+//   ESCALA_LLM_API_KEY, ESCALA_LLM_API_URL, ESCALA_LLM_MODEL — chave, endereço e modelo só da escala
+//   (cada um é opcional: o que faltar cai no do gerar-cardapio — LLM_API_KEY, LLM_API_URL, LLM_MODEL)
 //
 // POST { regra_id, inicio, fim, notas: [{ data, texto }] }
 // Acesso: o contexto é lido com o login de quem chama (tata_plus.escala_elab_contexto confere
@@ -104,9 +104,9 @@ Deno.serve(async (req) => {
     ].join('\n')
 
     const modelo = Deno.env.get('ESCALA_LLM_MODEL') || Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
-    const r = await fetch(Deno.env.get('LLM_API_URL')!, {
+    const r = await fetch(Deno.env.get('ESCALA_LLM_API_URL') || Deno.env.get('LLM_API_URL')!, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${Deno.env.get('LLM_API_KEY')!}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Escala' },
+      headers: { Authorization: `Bearer ${Deno.env.get('ESCALA_LLM_API_KEY') || Deno.env.get('LLM_API_KEY')!}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Escala' },
       body: JSON.stringify({ model: modelo, temperature: 0, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] }),
     })
     if (!r.ok) return json({ error: 'A IA não respondeu (' + r.status + '). Tente de novo.' }, 502)
