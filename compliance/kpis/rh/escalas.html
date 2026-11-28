@@ -2515,7 +2515,28 @@ function elabAddNota(){
   d.value = ''; t.value = ''; elabChips(); elabPerMudou();
 }
 function elabRemNota(i){ EL.notas.splice(i, 1); elabChips(); elabPerMudou(); }
-function elabPerMudou(){ if (EL.grade) elStatus('Opções do período alteradas — gere a escala de novo'); }
+function elabPerMudou(){ if (EL.grade) elStatus('Opções do período alteradas — gere a escala de novo'); elabEstadoSalvar(); }
+// O que está sendo elaborado (período, particularidades do período, folga de aniversário) fica guardado no banco,
+// por pessoa e por regra, para não se perder ao recarregar a página. Salva sozinho, pouco depois de cada mudança.
+function elabEstadoSalvar(){
+  var rid = +document.getElementById('el-regra').value; if (!rid || !EL.estadoDe || EL.estadoDe !== rid) return;
+  clearTimeout(EL._tEstado);
+  EL._tEstado = setTimeout(function(){
+    TP().rpc('escala_elab_estado_set', { p_regra_id: rid, p_params: { inicio: EL.inicio, fim: EL.fim, aniv_folga: EL.anivFolga !== false,
+      notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) } }).then(function(){}, function(){});
+  }, 700);
+}
+function elabEstadoCarregar(rid, depois){
+  if (EL.estadoDe === rid) { depois(); return; }
+  TP().rpc('escala_elab_estado_get', { p_regra_id: rid }).then(function(r){
+    var e = (!r.error && r.data) || null;
+    EL.notas = e && Array.isArray(e.notas) ? e.notas.filter(function(n){ return n && n.data && n.texto; }).map(function(n){ return { data: n.data, texto: n.texto }; }) : [];
+    EL.anivFolga = e ? e.aniv_folga !== false : true;
+    // o período guardado só volta se ainda não passou; senão fica o padrão (próximo domingo)
+    if (e && e.inicio && e.fim && e.fim >= isoLocal(new Date())) { EL.inicio = e.inicio; EL.fim = e.fim; }
+    EL.ia = null; EL.estadoDe = rid; depois();
+  }, function(){ EL.estadoDe = rid; depois(); });
+}
 function elabChips(){
   var ed = document.getElementById('el-notas');
   if (ed) ed.innerHTML = EL.notas.length ? EL.notas.map(function(n, i){
@@ -2882,6 +2903,7 @@ function elabAbrir(id){
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga }).then(function(){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
+      EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
     });
   }).then(null, function(e){ hideLoading(); erroRPC(e); });
@@ -3022,7 +3044,7 @@ function elabAbrirRegras(auto){
     RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
            vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
     // se a regra tiver algum dado inesperado, a tela avisa em vez de ficar em branco
-    try { rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p); rgRender(); }
+    try { rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p); elabEstadoCarregar(d.id, function(){ try { rgRender(); elabChips(); } catch (e2) { document.getElementById('el-regra-box').innerHTML = '<div class="el-aviso"><span>Não foi possível abrir a regra deste departamento (' + esc(e2 && e2.message || e2) + '). Avise o suporte.</span></div>'; } }); }
     catch (e) { document.getElementById('el-regra-box').innerHTML = '<div class="el-aviso"><span>Não foi possível abrir a regra deste departamento (' + esc(e && e.message || e) + '). Avise o suporte.</span></div>'; }
   }, function(e){ hideLoading(); erroRPC(e); });
 }
