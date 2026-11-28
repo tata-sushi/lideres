@@ -16,7 +16,7 @@
   'use strict';
 
   var DIA_MS = 86400000;
-  var OFF = { F: 1, FA: 1, CF: 1, FX: 1 };          // dia de descanso (quebra sequência de trabalho)
+  var OFF = { F: 1, FA: 1, CF: 1, FX: 1, BH: 1 };          // dia de descanso (quebra sequência de trabalho)
   var FORA = { FE: 1, NA: 1, DL: 1 };               // fora da escala (não conta como folga)
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -407,6 +407,9 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         } else if (FORA[x.s]) { seqT = 0; seqO = 0; ultCasada = d2; }
         else {
           if (x.s === 'CF') { r.semanas[w2] += P.hFer; r.total += P.hFer; }
+          else if (x.s === 'BH') {   // banco de horas (BCH): o dia sai do banco, então soma as horas do turno normal da pessoa
+            var tb = P.turnos[(P.equipes[p.equipe] || {}).normal], hb = tb ? tb.horas : 0; r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
+          }
           else if (x.s === 'FX' && !P.fxFolga) { r.semanas[w2] += P.hFx; r.total += P.hFx; }
           else r.folgas++;
           if (x.s !== 'FX') od.folga[p.equipe]++;
@@ -451,7 +454,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
 
     // particularidades e subequipes
     var porMat = {}; P.pessoas.forEach(function (p) { porMat[p.mat] = p; });
-    function off(mat, d3) { var x = c(mat, d3); return !!(x && (x.s === 'F' || x.s === 'FA' || x.s === 'CF')); }
+    function off(mat, d3) { var x = c(mat, d3); return !!(x && (x.s === 'F' || x.s === 'FA' || x.s === 'CF' || x.s === 'BH')); }
     for (d = 0; d < D; d++) {
       if (P.fechado[d]) continue;
       var sub = {};
