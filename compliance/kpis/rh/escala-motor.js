@@ -76,7 +76,12 @@
         });
         cob.push(c);
       });
-      turnos[k] = { chave: k, nome: t.nome || k, marc: t.marc || [], horas: h, cob: cob, dobra: !!t.dobra };
+      // início e fim do dia de trabalho e os intervalos entre os períodos (em minutos)
+      var seq = [], base = 0, ant = -1;
+      (t.marc || []).forEach(function (p) { var a = mins(p[0]) + base; if (ant >= 0 && a < ant) { a += 1440; base += 1440; } var b = mins(p[1]) + base; if (b <= a) { b += 1440; base += 1440; } seq.push([a, b]); ant = b; });
+      var gaps = []; for (var gi = 1; gi < seq.length; gi++) gaps.push(seq[gi][0] - seq[gi - 1][1]);
+      turnos[k] = { chave: k, nome: t.nome || k, marc: t.marc || [], horas: h, cob: cob, dobra: !!t.dobra,
+                    ini: seq.length ? seq[0][0] : null, fim: seq.length ? seq[seq.length - 1][1] : null, gaps: gaps };
     });
     var equipes = R.equipes || {};
     var eqK = Object.keys(equipes);
@@ -110,6 +115,8 @@
       R: R, D: D, dias: dias, dow: dow, idx: idx, semanas: semanas, semDe: semDe, domingos: domingos,
       fechado: fechado, semExtra: semExtra, fortes: fortes, quadro: quadro, turnos: turnos,
       equipes: equipes, eqK: eqK, pessoas: pessoas, pIdx: pIdx,
+      intraMin: J.intra_min == null ? null : +J.intra_min * 60, intraMax: J.intra_max == null ? null : +J.intra_max * 60,
+      interMin: J.inter_min == null ? null : +J.inter_min * 60,
       jSem: +J.semanal || 42, jMes: +J.mensal || 210, tol: J.tolerancia == null ? 1 : +J.tolerancia,
       maxTrab: +J.max_dias_seguidos || 5, hFer: J.feriado_horas == null ? 8.4 : +J.feriado_horas,
       fSem: F.por_semana == null ? 2 : +F.por_semana, domCada: +F.domingo_cada || 4,
@@ -119,7 +126,13 @@
       part: R.particularidades || []
     };
   }
-  function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
+  // descanso (min) entre o fim do turno de um dia e o início do turno do dia seguinte
+function descanso(P, ta, tb) {
+  var a = P.turnos[ta], b = P.turnos[tb];
+  if (!a || !b || a.fim == null || b.ini == null) return null;
+  return 1440 - a.fim + b.ini;
+}
+function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
 
   /* ── Geração: distribui as folgas (recozimento simulado) ──────────────────── */
   function gerar(ctx, opt) {
@@ -248,7 +261,8 @@
         var seqT = 0, seqO = 0, base = i * D, ultCasada = -1, temFora = false;
         for (d = 0; d < D; d++) {
           var s = ST[base + d];
-          if (s === C_T) { seqT++; if (seqT > P.maxTrab) c += 1000; seqO = 0; }
+          if (s === C_T) { seqT++; if (seqT > P.maxTrab) c += 1000; seqO = 0;
+            if (P.interMin != null && d > 0 && ST[base + d - 1] === C_T) { var ds = descanso(P, TU[base + d - 1], TU[base + d]); if (ds != null && ds < P.interMin) c += 1000; } }
           else if (s === C_FORA) { seqT = 0; seqO = 0; temFora = true; ultCasada = d; }
           else { seqO++; seqT = 0; if (seqO > P.maxOff) c += 1000; if (seqO >= 2) ultCasada = d; }
           // folga casada: nenhuma janela de N dias sem 2 folgas seguidas
@@ -350,19 +364,22 @@
       outD.push(o);
     }
 
-    var outP = {};
+    var outP = {}, usados = {};
     P.pessoas.forEach(function (p) {
       var r = { semanas: [], total: 0, dias: 0, folgas: 0, domingos: [], seqMax: 0, dobras: [] };
       for (var w = 0; w < S; w++) { r.semanas.push(0); r.dobras.push(0); }
-      var seqT = 0, seqO = 0, ultCasada = -1, casadaFalhou = false;
+      var seqT = 0, seqO = 0, ultCasada = -1, casadaFalhou = false, antT = null, proxT = null;
       for (var d2 = 0; d2 < D; d2++) {
+        antT = proxT; proxT = null;
         var x = c(p.mat, d2) || { s: p.fora[d2] || 'T' }, w2 = P.semDe[d2], od = outD[d2];
         if (x.s === 'T') {
           var t = P.turnos[x.t] || P.turnos[P.equipes[p.equipe].normal];
-          var h = t ? t.horas : 0;
+          var h = t ? t.horas : 0; proxT = t ? t.chave : null;
           r.semanas[w2] += h; r.total += h; r.dias++; od.trab[p.equipe]++;
           if (t) { for (var q2 = 0; q2 < Q; q2++) if (t.cob[q2]) od.quadro[q2].n++; if (t.dobra) r.dobras[w2]++; }
           seqT++; seqO = 0; if (seqT > r.seqMax) r.seqMax = seqT;
+          if (P.interMin != null && antT) { var ds = descanso(P, antT, t ? t.chave : x.t); if (ds != null && ds < P.interMin) al('erro', 'Só ' + fmtH(ds / 60) + ' de descanso desde o dia anterior (mínimo ' + fmtH(P.interMin / 60) + ')', p.mat, P.dias[d2]); }
+          if (t) usados[t.chave] = 1;
           if (seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
         } else if (FORA[x.s]) { seqT = 0; seqO = 0; ultCasada = d2; }
         else {
@@ -393,6 +410,15 @@
         if (Math.abs(r.dif) > P.tol + 1e-9) al('aviso', 'Total do período ' + fmtH(r.total) + ' (meta ' + fmtH(meta) + ')', p.mat, null);
       }
       outP[p.mat] = r;
+    });
+
+    // intervalo dentro da jornada: confere cada turno usado na escala
+    Object.keys(usados).forEach(function (k) {
+      var t = P.turnos[k];
+      (t.gaps || []).forEach(function (g) {
+        if (P.intraMin != null && g < P.intraMin) al('erro', 'Turno ' + t.nome + ': intervalo de ' + fmtH(g / 60) + ' (mínimo ' + fmtH(P.intraMin / 60) + ')', null, null);
+        if (P.intraMax != null && g > P.intraMax) al('aviso', 'Turno ' + t.nome + ': intervalo de ' + fmtH(g / 60) + ' (máximo ' + fmtH(P.intraMax / 60) + ')', null, null);
+      });
     });
 
     // particularidades e subequipes
