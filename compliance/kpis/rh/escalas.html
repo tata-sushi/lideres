@@ -686,6 +686,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-rg-par .el-input[type="time"] { width: 112px; }
 .el-rg-par--nome { flex: 1 1 180px; min-width: 150px; }
 .el-rg-par--fim > div { height: 38px; gap: 12px; }
+.el-rg-par--dobra { flex: 1 1 190px; min-width: 170px; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
 .el-rg-chk, .el-rg-dias label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mid); }
@@ -1809,7 +1810,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=2"></script>
+<script src="escala-motor.js?v=3"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2693,6 +2694,28 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
 var RG = null;
 // subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
 var RG_SUBS = [];
+function rgSubsTodas(p){ var out = []; Object.keys(p.subequipes || {}).forEach(function(k){ (p.subequipes[k] || []).forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); }); return out; }
+function rgEqDeTurno(p, tk){ var ks = Object.keys(p.equipes || {}); for (var i = 0; i < ks.length; i++) if (p.equipes[ks[i]].normal === tk) return ks[i]; return null; }
+// Uma equipe por turno (a chave antiga é mantida para não perder quem já está apontado).
+// quando[turno] = '' | antes_folga | depois_folga (sem o mapa, vale o que a regra já tinha).
+// O turno de dobra da equipe: o que a regra já tinha; senão o turno "dobra" com o nome do turno
+// (ex.: "Manhã dobra"); senão qualquer outro turno de dobra.
+function rgNormEquipes(p, quando, subs){
+  var turnos = p.turnos || {}, velhas = p.equipes || {}, eqs = {}, todas = subs || rgSubsTodas(p), novoSubs = {};
+  Object.keys(turnos).forEach(function(tk){
+    var k = rgEqDeTurno({ equipes: velhas }, tk) || tk; while (eqs[k]) k += '_2';
+    var ant = velhas[k] || {}, t = turnos[tk], nome = t.nome || tk;
+    var q = quando ? (quando[tk] || '') : (ant.dobra ? (ant.dobra_quando || 'antes_folga') : ''), dobra = '';
+    if (q) {
+      if (ant.dobra && ant.dobra !== tk && turnos[ant.dobra]) dobra = ant.dobra;
+      var outros = Object.keys(turnos).filter(function(x){ return x !== tk && (turnos[x].dobra || /dobra/i.test(turnos[x].nome || '')); });
+      if (!dobra) dobra = outros.filter(function(x){ return String(turnos[x].nome || '').toLowerCase().indexOf(String(nome).toLowerCase()) >= 0; })[0] || outros[0] || '';
+    }
+    eqs[k] = { nome: nome, normal: tk, dobra: dobra, dobra_quando: q || ant.dobra_quando || 'antes_folga' };
+    novoSubs[k] = todas.slice();
+  });
+  p.equipes = eqs; p.subequipes = novoSubs;
+}
 function rgSubsDe(p, k){ var out = ((p.subequipes || {})[k] || []).slice(); RG_SUBS.forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); return out; }
 var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4, intra_min: 1, intra_max: 2, inter_min: 11 },
   folgas: { por_semana: 2, domingo_cada: 4, max_seguidas: 2, casada_janela: 15, max_sub: 2, fechado_conta_folga: false },
@@ -2745,6 +2768,7 @@ function elabAbrirRegras(auto){
     var d = r.data;
     RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
            vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
+    rgNormEquipes(RG.p);
     rgRender();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -2756,6 +2780,7 @@ function elabNovaRegra(){
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
     RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
+    rgNormEquipes(RG.p);
     rgCarregaPessoasDepto();
   }, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -2822,8 +2847,8 @@ function rgRender(){
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
-  h += sec('Parâmetros de turno', 'Dê um nome ao turno e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado.');
-  tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '';
+  h += sec('Parâmetros de turno', 'Dê um nome ao turno e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é desse turno faz dobra e se ela cai antes ou depois da folga.');
+  tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '', eqT = p.equipes[rgEqDeTurno(p, k)] || {}, qd = eqT.dobra ? (eqT.dobra_quando || 'antes_folga') : '';
     for (var n = 0; n < 3; n++) {
       var par = m[n] || ['', ''];
       cps += '<div class="el-rg-par"><span class="esc-uni-label">'+(n + 1)+'º período</span><div><input class="el-input" type="time" data-c="e'+n+'" title="Entrada" aria-label="Entrada do '+(n + 1)+'º período" value="'+esc(par[0])+'" onchange="rgHorasTurno(this)"'+dis+'>'
@@ -2831,17 +2856,13 @@ function rgRender(){
     }
     h += '<div class="el-rg-linha rg-turno" data-k="'+esc(k)+'"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Nome do turno</span><input class="el-input" data-c="nome" placeholder="Nome" value="'+esc(t.nome || k)+'" onchange="rgColher();rgRender()"'+dis+'></div>' + cps
       + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horas">'+rgHorasTxt(m)+'</b>'
-      + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div></div></div>'; });
+      + rm('rgRemTurno', i)+'</div></div>'
+      + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select></div></div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'Cada equipe é um turno: escolha o turno, quando cai a dobra (se houver) e escreva as subequipes separadas por vírgula.');
-  ek.forEach(function(k, i){ var e = p.equipes[k];
-    h += '<div class="el-rg-linha rg-equipe" data-k="'+esc(k)+'">'
-      + '<select class="esc-select" data-c="normal" onchange="rgColher();rgRender()"'+dis+'>'+optT(e.normal)+'</select>'
-      + '<select class="esc-select" data-c="quando"'+dis+'><option value="antes_folga">Dobra antes da folga</option><option value="depois_folga"'+(e.dobra_quando === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
-      + '<input class="el-input" data-c="subs" onchange="rgColher();rgRender()" placeholder="Subequipes" value="'+esc(((p.subequipes || {})[k] || []).join(', '))+'"'+dis+'>'+rm('rgRemEquipe', i)+'</div>'; });
-  h += add('rgAddEquipe', 'equipe');
-  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (equipe) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
+  h += sec('Equipes', 'A escala de cada pessoa é um dos turnos cadastrados acima. Aqui você cadastra só os nomes das subequipes, se houver (separe por vírgula).');
+  h += '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Subequipes</span><input class="el-input" id="rg-subs" onchange="rgColher();rgRender()" placeholder="Ex.: Preparação, Salão" value="'+esc(rgSubsTodas(p).join(', '))+'"'+dis+'></div></div>';
+  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (turno) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
   RG.pessoas.forEach(function(x){
     var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e];
@@ -2896,22 +2917,14 @@ function rgColher(){
   var turnos = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){
     var k = l.getAttribute('data-k') || rgSlug(c(l, 'nome')); while (turnos[k]) k += '_2';
-    var t = { nome: String(c(l, 'nome')).trim() || k, marc: rgMarcLinha(l) }; if (c(l, 'dobra')) t.dobra = true; turnos[k] = t;
+    var t = { nome: String(c(l, 'nome')).trim() || k, marc: rgMarcLinha(l) }; if ((p.turnos[k] || {}).dobra || /dobra/i.test(t.nome)) t.dobra = true; turnos[k] = t;
   });
   p.turnos = turnos;
-  var eqs = {}, subs = {};
-  [].forEach.call(document.querySelectorAll('.rg-equipe'), function(l){
-    // a equipe leva o nome do turno; o turno de dobra não é escolhido na tela: fica o que a regra já tinha
-    // ou, se não tinha, o turno marcado como "dobra" cujo nome contém o nome do turno (ex.: "Manhã dobra")
-    var k = l.getAttribute('data-k'), normal = c(l, 'normal'), tn = turnos[normal] || {}, nome = tn.nome || normal;
-    if (!k) { k = (rgSlug(nome).slice(0, 1) || 'e').toUpperCase(); while (eqs[k]) k += '2'; }
-    var ant = (p.equipes || {})[k] || {}, dobra = (ant.normal === normal && ant.dobra && turnos[ant.dobra]) ? ant.dobra : '';
-    if (!dobra && nome) Object.keys(turnos).forEach(function(tk2){ var t2 = turnos[tk2];
-      if (!dobra && tk2 !== normal && t2.dobra && String(t2.nome || '').toLowerCase().indexOf(String(nome).toLowerCase()) >= 0) dobra = tk2; });
-    eqs[k] = { nome: nome || k, normal: normal, dobra: dobra, dobra_quando: c(l, 'quando') || 'antes_folga' };
-    subs[k] = String(c(l, 'subs')).split(',').map(function(s){ return s.trim().toUpperCase(); }).filter(Boolean);
-  });
-  p.equipes = eqs; p.subequipes = subs;
+  // cada turno é uma equipe (escala); a dobra da semana vem do seletor da linha do turno
+  var quando = {};
+  [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ quando[l.getAttribute('data-k')] = c(l, 'quando'); });
+  var se = document.getElementById('rg-subs');
+  rgNormEquipes(p, quando, se ? String(se.value).split(',').map(function(x){ return x.trim().toUpperCase(); }).filter(Boolean) : null);
   p.quadro = [].map.call(document.querySelectorAll('.rg-quadro'), function(l, i){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
     return { id: 'q' + i, rotulo: String(c(l, 'rotulo')).trim() || ((modo === 'sai_apos' ? 'Sai após ' : 'Às ') + hora), hora: hora, modo: modo, min: +c(l, 'min') || 0, max: +c(l, 'max') || 0 };
@@ -2922,7 +2935,7 @@ function rgColher(){
                                           : { tipo: tipo, prioridade: pri, matricula: c(l, 'p1'), dow: +c(l, 'dow') || 0 };
   });
 }
-function rgMuda(fn){ if (!RG || !RG.edita) return; rgColher(); fn(RG.p); rgRender(); }
+function rgMuda(fn){ if (!RG || !RG.edita) return; rgColher(); fn(RG.p); rgNormEquipes(RG.p); rgRender(); }
 function rgAddTurno(){ rgMuda(function(p){ var k = 'turno_' + (Object.keys(p.turnos).length + 1); while (p.turnos[k]) k += '_2'; p.turnos[k] = { nome: 'Novo turno', marc: [] }; }); }
 function rgRemTurno(i){ rgMuda(function(p){ delete p.turnos[Object.keys(p.turnos)[i]]; }); }
 function rgAddEquipe(){ rgMuda(function(p){ var k = 'E' + (Object.keys(p.equipes).length + 1); while (p.equipes[k]) k += '2'; p.equipes[k] = { nome: 'Nova equipe', normal: Object.keys(p.turnos)[0] || '', dobra: '', dobra_quando: 'antes_folga' }; }); }

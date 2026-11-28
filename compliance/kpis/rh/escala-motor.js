@@ -449,7 +449,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var base = od2.quadro.map(function (z) { return z.n; });
       if (!P.semExtra[d]) {
         P.eqK.forEach(function (k) {
-          var tn = P.turnos[(P.equipes[k] || {}).normal]; if (!tn) return;
+          var tn = P.turnos[(P.equipes[k] || {}).normal]; if (!tn || !P.pessoas.some(function (x) { return x.equipe === k; })) return;
           var precisa = 0;
           for (q = 0; q < Q; q++) if (tn.cob[q]) precisa = Math.max(precisa, od2.quadro[q].req - od2.quadro[q].n);
           if (precisa > 0) { od2.extras[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
@@ -472,7 +472,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       semanas: P.semanas.map(function (s, k) { return { n: k + 1, ini: P.dias[s.ini], fim: P.dias[s.fim] }; }),
       domingos: P.domingos.map(function (x) { return P.dias[x]; }),
       quadro: P.quadro, ordem: P.pessoas.map(function (p) { return p.mat; }),
-      equipes: P.eqK.map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
+      equipes: P.eqK.filter(function (k) { return P.pessoas.some(function (x) { return x.equipe === k; }); }).map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
     };
   }
 
