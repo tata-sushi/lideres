@@ -696,6 +696,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
 .el-rg-chk, .el-rg-dias label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mid); }
+.el-rg-lista { margin: 0 0 4px 18px; font-size: 12px; color: var(--mid); line-height: 1.6; }
 .el-rg-dias { display: flex; flex-wrap: wrap; gap: 14px 22px; justify-content: center; padding: 4px 0; }
 .el-rg .btn-link { align-self: flex-start; }
 /* modal de lista (rascunhos / equipes): mais baixo e com o cabeçalho sempre à vista */
@@ -1816,7 +1817,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=5"></script>
+<script src="escala-motor.js?v=6"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2920,6 +2921,21 @@ function rgRender(){
   h += add('rgAddQuadro', 'horário') + '</div>';
 
   var casAt = F.casada_janela == null ? 15 : (+F.casada_janela || 0);
+  var EXr = p.extras || {}, exT = (EXr.turnos && EXr.turnos.length) ? EXr.turnos : tk;
+  h += sec('Parâmetros de extras', 'Como o gerador trata os extras:')
+    + '<ul class="el-rg-lista"><li>O extra entra só nos dias em que os fixos não fecham o Quadro de pessoas por hora; onde sobra gente, não entra.</li>'
+    + '<li>Ele faz o turno normal em que falta gente, nunca a dobra.</li>'
+    + '<li>Não segue folgas nem horas semanais: é contado por diária.</li>'
+    + '<li>Aparece na escala como quantidade de vagas por dia, não como uma linha com nome.</li>'
+    + '<li>Nos dias marcados como "sem extras" nas Particularidades do período, a falta aparece como furo no quadro.</li></ul>'
+    + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Usa extras</span><select class="esc-select" id="rg-ex-usa"'+dis+'><option value="1">Sim</option><option value="0"'+(EXr.usa === false ? ' selected' : '')+'>Não</option></select></div>'
+    + num('rg-ex-max', 'Máximo de extras por dia (vazio = sem limite)', EXr.max_dia) + '</div>'
+    + '<h4 style="margin-top:10px">Turnos em que o extra pode entrar</h4><div class="el-rg-dias" style="justify-content:flex-start">'
+    + tk.map(function(k){ return '<label><input type="checkbox" class="rg-ex-t" value="'+esc(k)+'"'+(exT.indexOf(k) >= 0 ? ' checked' : '')+dis+'> '+esc(p.turnos[k].nome || k)+'</label>'; }).join('') + '</div>'
+    + '<h4 style="margin-top:10px">Particularidades dos extras</h4><p>Texto livre. Aparecem na conferência da escala como lembrete.</p>';
+  (EXr.notas || []).forEach(function(t, i){
+    h += '<div class="el-rg-linha rg-ex-nota"><input class="el-input" data-c="texto" maxlength="200" placeholder="Ex.: extra do jantar só entra a partir das 18:00" value="'+esc(t)+'"'+dis+'>'+rm('rgRemExNota', i)+'</div>'; });
+  h += add('rgAddExNota', 'particularidade') + '</div>';
   h += sec('Particularidades da equipe') + '<div class="el-campos">' + num('rg-dobras', 'Dobras por semana', p.dobras_semana) + num('rg-f-seg', 'Máx. folgas seguidas', F.max_seguidas)
     + '<div class="esc-uni"><span class="esc-uni-label">Folgas casadas</span><select class="esc-select" id="rg-f-cas"'+dis+'>'
       + [[7, 'Toda semana'], [15, 'A cada 15 dias'], [30, 'Uma vez por mês'], [0, 'Sem folgas casadas']].concat([7, 15, 30, 0].indexOf(casAt) < 0 ? [[casAt, 'A cada ' + casAt + ' dias']] : [])
@@ -2964,6 +2980,10 @@ function rgColher(){
   var quando = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){ quando[l.getAttribute('data-k')] = c(l, 'quando'); });
   rgNormEquipes(p, quando);
+  var exMax = parseInt(g('rg-ex-max'), 10), exTs = [].slice.call(document.querySelectorAll('.rg-ex-t:checked')).map(function(x){ return x.value; }).filter(function(k){ return !!turnos[k]; });
+  p.extras = Object.assign({}, p.extras, { usa: g('rg-ex-usa') !== '0', max_dia: isNaN(exMax) ? null : exMax,
+    turnos: exTs.length === Object.keys(turnos).length ? [] : exTs,
+    notas: [].map.call(document.querySelectorAll('.rg-ex-nota [data-c="texto"]'), function(x){ return x.value.trim(); }) });
   p.quadro = [].map.call(document.querySelectorAll('.rg-quadro'), function(l, i){
     var hora = c(l, 'hora'), modo = c(l, 'modo');
     return { id: 'q' + i, rotulo: String(c(l, 'rotulo')).trim() || ((modo === 'sai_apos' ? 'Sai após ' : 'Às ') + hora), hora: hora, modo: modo, min: +c(l, 'min') || 0, max: +c(l, 'max') || 0 };
@@ -2999,6 +3019,8 @@ function rgAddSub(){
   var n = document.getElementById('rg-sub-novo'); if (n) n.focus();
 }
 function rgRemSub(i){ rgMuda(function(p){ var l = rgSubsTodas(p); l.splice(i, 1); rgNormEquipes(p, null, l); }); }
+function rgAddExNota(){ rgMuda(function(p){ p.extras = p.extras || {}; (p.extras.notas = p.extras.notas || []).push(''); }); }
+function rgRemExNota(i){ rgMuda(function(p){ p.extras.notas.splice(i, 1); }); }
 function rgAddQuadro(){ rgMuda(function(p){ (p.quadro = p.quadro || []).push({ rotulo: '', hora: '12:00', modo: 'presente', min: 1, max: 1 }); }); }
 function rgRemQuadro(i){ rgMuda(function(p){ p.quadro.splice(i, 1); }); }
 function rgAddPart(){ rgMuda(function(p){ (p.particularidades = p.particularidades || []).push({ tipo: 'texto', prioridade: 'media', matricula: '', texto: '' }); }); }
@@ -3018,6 +3040,7 @@ function rgSalvar(){
     if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Preferência sem colaborador escolhido.';
     if (x.tipo === 'texto' && !x.texto) erro = erro || 'Escreva a preferência do colaborador (ou remova a linha).'; });
   if (erro) { toast(erro); return; }
+  if (p.extras && p.extras.notas) p.extras.notas = p.extras.notas.filter(Boolean);
   var d = RG.id ? null : RG.deptos[RG.dep];
   setBtnLoading('rg-salvar', true, 'Salvando');
   TP().rpc('escala_elab_regra_salvar', { p_id: RG.id, p_unidade: d ? d.unidade : null, p_departamento: d ? d.departamento : null, p_params: p }).then(function(r){
