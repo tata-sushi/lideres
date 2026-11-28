@@ -121,7 +121,7 @@
       maxTrab: +J.max_dias_seguidos || 5, hFer: J.feriado_horas == null ? 8.4 : +J.feriado_horas,
       fSem: F.por_semana == null ? 2 : +F.por_semana, domCada: +F.domingo_cada || 4,
       maxOff: +F.max_seguidas || 2, fxFolga: !!F.fechado_conta_folga,
-      hFx: J.fechado_horas == null ? (J.feriado_horas == null ? 8.4 : +J.feriado_horas) : +J.fechado_horas, casada: +F.casada_janela || 15, maxSub: +F.max_sub || 2,
+      hFx: J.fechado_horas == null ? (J.feriado_horas == null ? 8.4 : +J.feriado_horas) : +J.fechado_horas, casada: F.casada_janela == null ? 15 : (+F.casada_janela || 0), maxSub: +F.max_sub || 2,
       dobrasSem: R.dobras_semana == null ? 1 : +R.dobras_semana,
       part: R.particularidades || []
     };
@@ -266,8 +266,15 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           else if (s === C_FORA) { seqT = 0; seqO = 0; temFora = true; ultCasada = d; }
           else { seqO++; seqT = 0; if (seqO > P.maxOff) c += 1000; if (seqO >= 2) ultCasada = d; }
           // folga casada: nenhuma janela de N dias sem 2 folgas seguidas
-          if (d >= P.casada - 1 && ultCasada < d - P.casada + 2) c += 150;
+          if (P.casada > 7 && d >= P.casada - 1 && ultCasada < d - P.casada + 2) c += 150;
         }
+      }
+      // folga casada toda semana: cada semana cheia precisa de 2 folgas seguidas
+      if (P.casada > 0 && P.casada <= 7) for (i = 0; i < N; i++) for (var w = 0; w < S; w++) {
+        var sw = P.semanas[w]; if (sw.fim - sw.ini !== 6) continue;
+        var par = false, fora = false;
+        for (d = sw.ini; d <= sw.fim; d++) { var a = ST[i * D + d]; if (a === C_FORA) fora = true; if (d > sw.ini && a !== C_T && a !== C_FORA) { var b = ST[i * D + d - 1]; if (b !== C_T && b !== C_FORA) par = true; } }
+        if (!par && !fora) c += 150;
       }
       // subequipe: folgas simultâneas
       for (d = 0; d < D; d++) {
@@ -391,12 +398,17 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           seqO++; seqT = 0; if (seqO >= 2) ultCasada = d2;
           if (seqO === P.maxOff + 1) al('erro', 'Mais de ' + P.maxOff + ' folgas seguidas', p.mat, P.dias[d2]);
         }
-        if (d2 >= P.casada - 1 && ultCasada < d2 - P.casada + 2 && !casadaFalhou) { casadaFalhou = true; al('erro', 'Sem folga casada em ' + P.casada + ' dias', p.mat, P.dias[d2]); }
+        if (P.casada > 7 && d2 >= P.casada - 1 && ultCasada < d2 - P.casada + 2 && !casadaFalhou) { casadaFalhou = true; al('erro', 'Sem folga casada em ' + P.casada + ' dias', p.mat, P.dias[d2]); }
       }
       // folgas por semana e jornada
       for (w = 0; w < S; w++) {
         var sw = P.semanas[w], nf = 0, nd = 0, cheia = (sw.fim - sw.ini) === 6;
         for (d2 = sw.ini; d2 <= sw.fim; d2++) { var y = c(p.mat, d2); if (y && (y.s === 'F' || y.s === 'FA' || (y.s === 'FX' && P.fxFolga))) nf++; if (y && !FORA[y.s]) nd++; }
+        if (cheia && nd === 7 && P.casada > 0 && P.casada <= 7) {
+          var par = false;
+          for (d2 = sw.ini + 1; d2 <= sw.fim; d2++) { var y1 = c(p.mat, d2), y0 = c(p.mat, d2 - 1); if (y1 && y0 && OFF[y1.s] && OFF[y0.s]) par = true; }
+          if (!par) al('erro', 'Semana ' + (w + 1) + ' sem folga casada', p.mat, P.dias[sw.ini]);
+        }
         if (cheia && nd === 7) {
           if (nf > P.fSem) al('aviso', 'Semana ' + (w + 1) + ' com ' + nf + ' folgas', p.mat, P.dias[sw.ini]);
           if (nf < P.fSem) al('erro', 'Semana ' + (w + 1) + ' com só ' + nf + ' folga(s)', p.mat, P.dias[sw.ini]);
