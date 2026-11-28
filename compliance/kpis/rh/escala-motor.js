@@ -60,6 +60,9 @@
     (ctx.sem_extras || []).forEach(function (f) {
       for (var k = 0; k < D; k++) if (dias[k] >= f.de && dias[k] <= f.ate) semExtra[k] = true;
     });
+    // extras da regra: se a regra não usa extras, todo dia é "sem extras"
+    var EX = R.extras || {};
+    if (EX.usa === false) for (i = 0; i < D; i++) semExtra[i] = true;
     var fortes = {}; (R.dias_fortes || []).forEach(function (w) { fortes[w] = 1; });
 
     // turnos: horas e cobertura de cada ponto do quadro
@@ -123,6 +126,7 @@
       maxOff: +F.max_seguidas || 2, fxFolga: !!F.fechado_conta_folga,
       hFx: J.fechado_horas == null ? (J.feriado_horas == null ? 8.4 : +J.feriado_horas) : +J.fechado_horas, casada: F.casada_janela == null ? 15 : (+F.casada_janela || 0), maxSub: +F.max_sub || 2,
       dobrasSem: R.dobras_semana == null ? 1 : +R.dobras_semana,
+      exMax: (EX.max_dia == null || EX.max_dia === '') ? null : +EX.max_dia, exTurnos: (EX.turnos && EX.turnos.length) ? EX.turnos : null, exNotas: EX.notas || [],
       part: R.particularidades || []
     };
   }
@@ -455,6 +459,8 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       }
     });
 
+    P.exNotas.forEach(function (t) { if (t) al('info', 'Extras: ' + t, null, null); });
+
     // extras: quantas vagas faltam por equipe em cada dia para fechar o quadro
     var resumo = { diarias: 0, diasComExtra: 0, maxNoDia: 0, furos: 0, seqMax: 0 };
     for (d = 0; d < D; d++) {
@@ -464,8 +470,10 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       if (!P.semExtra[d]) {
         P.eqK.forEach(function (k) {
           var tn = P.turnos[(P.equipes[k] || {}).normal]; if (!tn || !P.pessoas.some(function (x) { return x.equipe === k; })) return;
+          if (P.exTurnos && P.exTurnos.indexOf((P.equipes[k] || {}).normal) < 0) return;   // turno em que o extra não entra
           var precisa = 0;
           for (q = 0; q < Q; q++) if (tn.cob[q]) precisa = Math.max(precisa, od2.quadro[q].req - od2.quadro[q].n);
+          if (P.exMax != null) precisa = Math.min(precisa, Math.max(0, P.exMax - od2.extrasTotal));   // teto de extras no dia
           if (precisa > 0) { od2.extras[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
         });
       }
