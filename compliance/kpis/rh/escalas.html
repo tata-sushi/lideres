@@ -2647,7 +2647,8 @@ function elabCelHtml(p, dia, x, turnos){
   if (!x) return '<button class="el-cel"'+at+'></button>';
   if (x.s === 'T') {
     var t = turnos[x.t] || {}, m = t.marc || [];
-    return '<button class="el-cel'+(t.dobra ? ' dobra' : '')+'" title="'+esc(t.nome || x.t)+'"'+at+'>'+elabMarcHtml(m)+'</button>';
+    var hab = ((EL.ctx.regra.equipes || {})[p.equipe] || {}).normal, fora = !!hab && x.t !== hab;   // carbon/citric só quando sai do horário habitual da pessoa
+    return '<button class="el-cel'+(fora ? ' dobra' : '')+'" title="'+esc((t.nome || x.t) + (fora ? ' — fora do horário habitual' : ''))+'"'+at+'>'+elabMarcHtml(m)+'</button>';
   }
   return '<button class="el-cel '+x.s+'" title="'+esc(EL_NOME[x.s] || x.s)+'"'+at+'>'+esc(EL_ROT[x.s] || x.s)+'</button>';
 }
@@ -2685,7 +2686,7 @@ function elabRender(){
     if (!max) return;
     var nomeEq = (av.equipes.filter(function(e){ return e.chave === k; })[0] || {}).nome || k;
     var t = turnos[((R.equipes || {})[k] || {}).normal] || {}, mc = t.marc || [];
-    h += '<tr class="el-grupo"><td colspan="'+ncol+'">'+esc(nomeEq)+' · Extras</td></tr>';
+    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'">Extras</td></tr>'; }
     for (var n = 1; n <= max; n++) {
       var tot = 0;
       h += '<tr><td class="el-nome">Extra '+n+'<small>'+esc(nomeEq)+'</small></td>';
@@ -2702,14 +2703,13 @@ function elabRender(){
       h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
     }
   }
-  var eqAtual = null;
+  var extrasCab = false;
   av.ordem.forEach(function(m){
     var p = porMat[m] || {}, r = av.pessoas[m], linha = (EL.grade.cel || {})[m] || {};
-    if (eqAtual !== null && p.equipe !== eqAtual) linhasExtra(eqAtual);
-    eqAtual = p.equipe;
-    var g = ((av.equipes.filter(function(e){ return e.chave === p.equipe; })[0] || {}).nome || p.equipe) + (p.subequipe ? ' · ' + p.subequipe : '');
+    var g = (av.equipes.filter(function(e){ return e.chave === p.equipe; })[0] || {}).nome || p.equipe;   // grupo só por equipe
+    var ini = p.subequipe ? '(' + String(p.subequipe).trim().charAt(0).toUpperCase() + ') ' : '';          // inicial da subequipe antes do nome
     if (g !== grupo) { grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'">'+esc(g)+'</td></tr>'; }
-    h += '<tr><td class="el-nome" title="'+esc(p.nome)+'">'+esc(p.nome)+'</td>';
+    h += '<tr><td class="el-nome" title="'+esc(p.nome + (p.subequipe ? ' — ' + p.subequipe : ''))+'">'+esc(ini + p.nome)+'</td>';
     av.dias.forEach(function(d){ h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     r.semanas.forEach(function(hs, k){
       var s = av.semanas[k], cheia = (elD(s.fim) - elD(s.ini)) / 86400000 === 6;
@@ -2719,7 +2719,7 @@ function elabRender(){
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length + 1e-9 ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
        + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
   });
-  if (eqAtual !== null) linhasExtra(eqAtual);
+  av.equipes.forEach(function(e){ linhasExtra(e.chave); });   // os extras vêm depois de toda a equipe
 
   // rodapé: quadro por horário, extras e folgas por dia
   // linhas de conferência: vermelho = abaixo do necessário, âmbar = acima; o último bloco soma o período
