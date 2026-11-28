@@ -427,8 +427,8 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
 
     var outP = {}, usados = {};
     P.pessoas.forEach(function (p) {
-      var r = { semanas: [], total: 0, dias: 0, folgas: 0, domingos: [], seqMax: 0, dobras: [] };
-      for (var w = 0; w < S; w++) { r.semanas.push(0); r.dobras.push(0); }
+      var r = { semanas: [], total: 0, dias: 0, folgas: 0, domingos: [], seqMax: 0, dobras: [], comp: [] };
+      for (var w = 0; w < S; w++) { r.semanas.push(0); r.dobras.push(0); r.comp.push(0); }
       var seqT = 0, seqO = 0, ultCasada = -1, casadaFalhou = false, antT = null, proxT = null;
       for (var d2 = 0; d2 < D; d2++) {
         antT = proxT; proxT = null;
@@ -444,7 +444,8 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           if (seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
         } else if (FORA[x.s]) { seqT = 0; seqO = 0; ultCasada = d2; }
         else {
-          if (x.s === 'CF') { r.semanas[w2] += P.hFer; r.total += P.hFer; }
+          // compensação de feriado não é hora trabalhada: não soma na semana; ela abate a meta da semana (r.comp)
+          if (x.s === 'CF') { r.comp[w2] += P.hFer; }
           else if (x.s === 'BH') {   // banco de horas (BCH): o dia sai do banco, então soma as horas do turno normal da pessoa
             var tb = P.turnos[(P.equipes[p.equipe] || {}).normal], hb = tb ? tb.horas : 0; r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
           }
@@ -480,15 +481,16 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         var sw9 = P.semanas[w], ch9 = (sw9.fim - sw9.ini) === 6;
         if (ch9) for (d2 = sw9.ini; d2 <= sw9.fim; d2++) { var y9b = c(p.mat, d2); if (!y9b || FORA[y9b.s]) ch9 = false; }
         if (!ch9) { sal = 0; antFora = false; r.saldo.push(null); r.semRuim.push(false); continue; }
-        var antes9 = sal; sal += r.semanas[w] - P.jSem;
+        var antes9 = sal; sal += r.semanas[w] + r.comp[w] - P.jSem;
         var fora9 = Math.abs(sal) > P.tol + 1e-9, ruim9 = fora9 && antFora && (sal > 0) === (antes9 > 0);
         r.saldo.push(sal); r.semRuim.push(ruim9);
         if (ruim9) al('aviso', 'Horas da semana ' + w + ' não foram compensadas na semana ' + (w + 1) + ' (saldo ' + (sal > 0 ? '+' : '') + fmtH(sal) + ')', p.mat, P.dias[sw9.ini]);
         antFora = fora9;
       }
+      r.metaSem = r.comp.map(function (h9) { return P.jSem - h9; });   // meta de horas trabalhadas de cada semana
       r.cheio = !p.fora.some(function (v) { return !!v; });
       if (r.cheio && S * 7 === D) {
-        var meta = P.jSem * S;
+        var meta = P.jSem * S - r.comp.reduce(function (a, b) { return a + b; }, 0);
         r.meta = meta; r.dif = r.total - meta;
         if (Math.abs(r.dif) > P.tol * S + 1e-9) al('aviso', 'Total do período ' + fmtH(r.total) + ' (meta ' + fmtH(meta) + ')', p.mat, null);
       }
