@@ -111,11 +111,12 @@
     pessoas.sort(function (a, b) {
       return (eqK.indexOf(a.equipe) - eqK.indexOf(b.equipe)) || a.sub.localeCompare(b.sub) || a.nome.localeCompare(b.nome);
     });
-    var pIdx = {}; pessoas.forEach(function (p, k) { pIdx[p.mat] = k; p.folgaFixa = {}; p.trabFixo = {}; });
+    var pIdx = {}; pessoas.forEach(function (p, k) { pIdx[p.mat] = k; p.folgaFixa = {}; p.trabFixo = {}; p.bchFixo = {}; });
     // datas fixas por pessoa (vêm das particularidades lidas pela IA): folga_data = folga certa no dia; trabalha_data = não pode folgar
     (R.particularidades || []).forEach(function (x) {
       var pe = pessoas[pIdx[x.matricula]]; if (!pe) return;
       if (x.tipo === 'folga_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.folgaFixa[idx[dd]] = 1; });
+      if (x.tipo === 'bch_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.bchFixo[idx[dd]] = 1; });   // dia de banco de horas (BCH)
       if (x.tipo === 'trabalha_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.trabFixo[idx[dd]] = 1; });
     });
 
@@ -183,7 +184,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     }
     function candidatos(i, w, fx) {
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && !p.bchFixo[d] && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -214,7 +215,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
 
     // monta a grade (códigos inteiros) a partir do estado, escolhendo as dobras
     var ST = new Int8Array(N * D), TU = new Array(N * D), cnt = new Int16Array(D * Q), dobraFalta = 0, cfRuim = 0;
-    var C_T = 1, C_F = 2, C_FA = 3, C_CF = 4, C_FX = 5, C_FORA = 6;
+    var C_T = 1, C_F = 2, C_FA = 3, C_CF = 4, C_FX = 5, C_FORA = 6, C_BH = 7;
     function montar() {
       var i, d, w, q, k;
       dobraFalta = 0; cfRuim = 0;
@@ -230,6 +231,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           for (k = 0; k < lv.length; k++) if (ST[i * D + lv[k]] === C_T) ST[i * D + lv[k]] = C_F;
         }
         for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] !== C_FORA) ST[i * D + p.compFixo[k]] = C_CF;
+        for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
         for (d = 0; d < D; d++) if (ST[i * D + d] === C_T) {
           TU[i * D + d] = eq.normal;
@@ -360,7 +362,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     livres = snap.livres; for (i = 0; i < N; i++) { cf[i] = snap.cf[i]; dom[i] = snap.dom[i]; }
     montar();
 
-    var cod = { 2: 'F', 3: 'FA', 4: 'CF', 5: 'FX' }, cel = {};
+    var cod = { 2: 'F', 3: 'FA', 4: 'CF', 5: 'FX', 7: 'BH' }, cel = {};
     for (i = 0; i < N; i++) {
       var linha = {}, pe = P.pessoas[i];
       for (d = 0; d < D; d++) {
