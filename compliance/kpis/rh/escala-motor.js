@@ -502,19 +502,35 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var od2 = outD[d];
       if (od2.tipo === 'FECHADO') continue;
       var base = od2.quadro.map(function (z) { return z.n; });
+      od2.auto = {}; od2.vagas = {};
       if (!P.semExtra[d]) {
+        // 1) vagas calculadas: o que falta no quadro, equipe por equipe
         P.eqK.forEach(function (k) {
           var tn = P.turnos[(P.equipes[k] || {}).normal]; if (!tn || !P.pessoas.some(function (x) { return x.equipe === k; })) return;
+          od2.auto[k] = 0;
           if (P.exTurnos && P.exTurnos.indexOf((P.equipes[k] || {}).normal) < 0) return;   // turno em que o extra não entra
           var precisa = 0;
           for (q = 0; q < Q; q++) if (tn.cob[q]) precisa = Math.max(precisa, od2.quadro[q].req - od2.quadro[q].n);
           if (P.exMax != null) precisa = Math.min(precisa, Math.max(0, P.exMax - od2.extrasTotal));   // teto de extras no dia
-          if (precisa > 0) { od2.extras[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
-          // horário do extra trocado à mão (grade.extras['equipe|n|dia'] = turno): a cobertura passa a ser a do turno escolhido
-          for (var ne = 1; ne <= precisa; ne++) {
-            var to = P.turnos[exTroca[k + '|' + ne + '|' + P.dias[d]]];
-            if (to && to !== tn) for (q = 0; q < Q; q++) { if (tn.cob[q]) od2.quadro[q].n--; if (to.cob[q]) od2.quadro[q].n++; }
+          if (precisa > 0) { od2.auto[k] = precisa; od2.extrasTotal += precisa; for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n += precisa; }
+        });
+        // 2) ajustes feitos à mão (grade.extras['equipe|n|dia']): '-' tira a vaga calculada; um turno troca o horário
+        //    da vaga ou cria uma vaga onde o cálculo não pedia. A cobertura do quadro acompanha.
+        od2.extrasTotal = 0;
+        Object.keys(od2.auto).forEach(function (k) {
+          var normal = (P.equipes[k] || {}).normal, tn = P.turnos[normal], pre = k + '|', suf = '|' + P.dias[d], maxN = od2.auto[k];
+          Object.keys(exTroca).forEach(function (ch) { if (ch.indexOf(pre) === 0 && ch.slice(-suf.length) === suf) { var nn = +ch.slice(pre.length, ch.length - suf.length); if (nn > maxN && P.turnos[exTroca[ch]]) maxN = nn; } });
+          var lista = [];
+          for (var ne = 1; ne <= maxN; ne++) {
+            var ov = exTroca[pre + ne + suf], auto = ne <= od2.auto[k], val = auto ? normal : null;
+            if (ov === '-') val = null; else if (ov && P.turnos[ov]) val = ov;
+            if (auto) for (q = 0; q < Q; q++) if (tn.cob[q]) od2.quadro[q].n--;        // desfaz a vaga calculada…
+            if (val) { var tv = P.turnos[val]; for (q = 0; q < Q; q++) if (tv.cob[q]) od2.quadro[q].n++; }   // …e conta a que ficou
+            lista.push(val);
           }
+          while (lista.length && !lista[lista.length - 1]) lista.pop();
+          od2.vagas[k] = lista;
+          od2.extras[k] = lista.filter(Boolean).length; od2.extrasTotal += od2.extras[k];
         });
       }
       for (q = 0; q < Q; q++) {

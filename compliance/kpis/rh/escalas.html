@@ -681,6 +681,11 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-lista-item small { display: block; font-family: 'DM Mono', monospace; font-size: 9px; color: var(--muted); text-transform: uppercase; }
 .el-rg { display: flex; flex-direction: column; gap: 12px; }
 .el-rg-sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.el-rg-sec-cab { display: flex; align-items: center; gap: 8px; }
+.el-rg-seta { background: none; border: none; padding: 2px; cursor: pointer; color: var(--carbon); display: inline-flex; }
+.el-rg-seta svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.el-rg-sec.fechada .el-rg-seta svg { transform: rotate(-90deg); }
+.el-rg-sec.fechada > *:not(.el-rg-sec-cab) { display: none !important; }
 .el-rg-sec h4 { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--carbon); font-weight: 500; }
 .el-rg-sec > p { font-size: 12px; color: var(--mid); }
 .el-rg-linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -760,6 +765,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
     <div class="el-acoes">
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
+      <button class="btn btn--primary" id="rg-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="rgSalvar()" style="display:none">Salvar regra</button>
       <button class="btn-link" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
       <span class="results-count" id="el-status" style="margin-left:auto"></span>
     </div>
@@ -1826,7 +1832,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=15"></script>
+<script src="escala-motor.js?v=16"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2682,22 +2688,21 @@ function elabRender(){
   var tolSem = ((R.jornada || {}).tolerancia == null ? 1 : +R.jornada.tolerancia), metaSem = +(R.jornada || {}).semanal || 42;
   // linhas de extra da equipe, como no Excel: "Extra 1", "Extra 2"… com o horário nos dias em que a vaga é necessária
   function linhasExtra(k){
-    var max = 0; av.dias.forEach(function(d){ if ((d.extras[k] || 0) > max) max = d.extras[k]; });
-    if (!max) return;
+    // uma linha por vaga usada no período, mais uma linha livre para você incluir um extra onde o cálculo não pediu
+    var max = 0; av.dias.forEach(function(d){ var n = ((d.vagas || {})[k] || []).length; if (n > max) max = n; });
     var nomeEq = (av.equipes.filter(function(e){ return e.chave === k; })[0] || {}).nome || k;
-    var t = turnos[((R.equipes || {})[k] || {}).normal] || {}, mc = t.marc || [];
-    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'">Extras</td></tr>'; }
-    for (var n = 1; n <= max; n++) {
+    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'">Extras — toque numa célula para incluir, tirar ou trocar o horário</td></tr>'; }
+    var trava = EL.status === 'publicada' ? ' disabled' : '';
+    for (var n = 1; n <= max + 1; n++) {
       var tot = 0;
       h += '<tr><td class="el-nome">Extra '+n+'<small>'+esc(nomeEq)+'</small></td>';
       av.dias.forEach(function(d){
-        var c = '';
+        var c = '', v = ((d.vagas || {})[k] || [])[n - 1], abre = ' onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+trava;
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
-        else if ((d.extras[k] || 0) >= n) { tot++;
-          var tx = turnos[(EL.grade.extras || {})[k + '|' + n + '|' + d.dia]] || t;
-          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+' (toque para trocar o horário)" onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
-        else c = '<span class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia"><span>Não</span><span>necessário</span></span>';
+        else if (v) { tot++; var tx = turnos[v] || {};
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
+        else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
         h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
       });
       h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
@@ -2787,9 +2792,11 @@ function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.re
 // trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
 function elabAbrirExtra(k, n, d){
   if (!elPode() || EL.status === 'publicada') return;
-  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, atual = (EL.grade.extras || {})[k + '|' + n + '|' + d] || eq.normal;
-  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal };
-  document.getElementById('el-cel-valor').innerHTML = Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
+  var R = EL.ctx.regra, eq = (R.equipes || {})[k] || {}, dia = (EL.av.dias.filter(function(x){ return x.dia === d; })[0]) || {};
+  var auto = n <= ((dia.auto || {})[k] || 0), atual = ((dia.vagas || {})[k] || [])[n - 1] || '-';
+  EL.cel = { extra: true, k: k, n: n, d: d, padrao: eq.normal, auto: auto };
+  document.getElementById('el-cel-valor').innerHTML = '<option value="-"'+(atual === '-' ? ' selected' : '')+'>Não necessário (sem extra neste dia)</option>'
+    + Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
     return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
@@ -2801,7 +2808,8 @@ function elabSalvarCel(){
   if (EL.cel.extra) {
     EL.grade.extras = EL.grade.extras || {};
     var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
-    if (v === EL.cel.padrao) delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    // vaga calculada: padrão = nada a guardar; "não necessário" = tirar. Vaga livre: "não necessário" = nada; horário = incluir
+    if (EL.cel.auto ? v === EL.cel.padrao : v === '-') delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
     elabFecharCel();
     var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
     elabRender();
@@ -2877,6 +2885,8 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    Mostra e edita os parâmetros que o motor usa. Salvar é só para admin da
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
+var RG_SEC = {};   // seções da regra que estão abertas (pelo título)
+function rgSecToggle(b){ var s = b.closest('.el-rg-sec'); if (!s) return; var t = s.getAttribute('data-sec'); RG_SEC[t] = !RG_SEC[t]; s.classList.toggle('fechada', !RG_SEC[t]); }
 // subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
 var RG_SUBS = [];
 // Nada escondido: quando a regra não tem um parâmetro, o gerador usaria um valor próprio.
@@ -2958,7 +2968,7 @@ function rgHorasTxt(m){
 function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
-  if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; return; }
+  if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; var b0 = document.getElementById('rg-salvar'); if (b0) b0.style.display = 'none'; return; }
   var fechado = !!(RG && RG.id && RG.fechado);
   showLoading();
   TP().rpc('escala_elab_regra_abrir', { p_regra_id: +document.getElementById('el-regra').value }).then(function(r){
@@ -2985,6 +2995,7 @@ function elabNovaRegra(){
     if (r.error) { hideLoading(); erroRPC(r.error); return; }
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
+    RG_SEC['Departamento'] = true; RG_SEC['Subequipes e pessoas'] = true;   // em regra nova, o que precisa ser preenchido já vem aberto
     RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
     rgNormParams(RG.p); rgNormEquipes(RG.p);
     rgCarregaPessoasDepto();
@@ -3034,7 +3045,9 @@ function rgRender(){
     return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="text" inputmode="numeric" placeholder="00:00" id="'+id+'" value="'+rgHoraTxt(v)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value))"'+dis+'></div>'; }
   function cp(rot, campo, estreito){ return '<div class="el-rg-cp'+(estreito ? ' el-rg-cp--n' : '')+'"><span class="esc-uni-label">'+rot+'</span>'+campo+'</div>'; }
   function num(id, rot, v, passo){ return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="number" step="'+(passo || 1)+'" id="'+id+'" value="'+(v == null ? '' : v)+'"'+dis+'></div>'; }
-  function sec(t, sub){ return '<div class="el-rg-sec"><h4>'+t+'</h4>'+(sub ? '<p>'+sub+'</p>' : ''); }
+  // cada seção tem uma setinha para recolher; todas começam recolhidas e o estado se mantém enquanto a página está aberta
+  function sec(t, sub){ var ab = !!RG_SEC[t];
+    return '<div class="el-rg-sec'+(ab ? '' : ' fechada')+'" data-sec="'+esc(t)+'"><div class="el-rg-sec-cab"><button type="button" class="el-rg-seta" onclick="rgSecToggle(this)" title="Abrir ou recolher" aria-label="Abrir ou recolher '+esc(t)+'"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button><h4>'+t+'</h4></div>'+(sub ? '<p>'+sub+'</p>' : ''); }
   function rm(fn, i){ return RG.edita ? '<button class="btn-icon btn-icon--danger" onclick="'+fn+'('+i+')" title="Remover" aria-label="Remover"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' : ''; }
   function add(fn, rot){ return RG.edita ? '<button class="btn-link" onclick="'+fn+'()">+ '+rot+'</button>' : ''; }
   var tk = Object.keys(p.turnos || {}), ek = Object.keys(p.equipes || {});
@@ -3044,7 +3057,6 @@ function rgRender(){
   var cab = '<div class="el-aviso" style="margin-bottom:0"><span style="display:flex;align-items:center;gap:10px">'
     + '<button class="btn-icon" onclick="rgToggle()" title="Recolher ou abrir a regra" aria-label="Recolher ou abrir a regra"><svg id="rg-seta" viewBox="0 0 24 24" style="transition:transform .15s'+(RG.fechado ? ';transform:rotate(-90deg)' : '')+'"><polyline points="6 9 12 15 18 9"/></svg></button>'
     + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span></span><span class="el-acoes">'
-    + (RG.edita ? '<button class="btn btn--primary btn--sm" id="rg-salvar" onclick="rgSalvar()">Salvar regra</button>' : '')
     + (!RG.id && EL.regras.length ? '<button class="btn-link" onclick="elabAbrirRegras(true)">Cancelar</button>' : '') + '</span></div>';
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
@@ -3158,6 +3170,7 @@ function rgRender(){
     + '<li><b>Dobra:</b> só no dia anterior ou seguinte a uma folga (conforme o turno), até o limite de dobras por semana, no dia em que mais ajuda o quadro.</li>'
     + '<li><b>Quando não dá para cumprir tudo, a ordem é:</b> primeiro nunca quebrar máximo de dias seguidos, máximo de folgas seguidas e descanso entre jornadas; depois folgas juntas na subequipe, pessoas que não folgam juntas e furo no quadro em dia sem extras; por último folga casada, preferências (alta, média, baixa), dobra da semana e quantidade de extras.</li>'
     + '</ol></div>';
+  var bsr = document.getElementById('rg-salvar'); if (bsr) bsr.style.display = RG.edita ? '' : 'none';   // só quem pode alterar a regra vê o botão
   document.getElementById('el-regra-box').innerHTML = cab + '<div class="el-rg" id="rg-corpo" style="margin-top:12px'+(RG.fechado ? ';display:none' : '')+'">' + h + '</div>';
   elabChips(); elabLimites();
 }
