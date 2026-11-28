@@ -250,25 +250,30 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
         if (!td || !tn) continue;
         var antes = eq.dobra_quando !== 'depois_folga';
         for (w = 0; w < S; w++) {
-          var best = -1, bs = -1e9, sw = P.semanas[w], tem = 0;
-          for (d = sw.ini; d <= sw.fim; d++) {
-            if (ST[i * D + d] !== C_T) continue; tem++;
-            var viz = antes ? d + 1 : d - 1;
-            if (viz < 0 || viz >= D) continue;
-            var sv = ST[i * D + viz];
-            if (sv !== C_F && sv !== C_FA && sv !== C_FX && sv !== C_CF) continue;
-            var sc = 0;
-            for (q = 0; q < Q; q++) {
-              var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
-              if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
-              if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
+          // até "dobras por semana" dias, cada um vizinho de uma folga (antes ou depois, conforme a equipe)
+          var sw = P.semanas[w], tem = 0, feitas = 0;
+          for (d = sw.ini; d <= sw.fim; d++) if (ST[i * D + d] === C_T) tem++;
+          for (var vez = 0; vez < P.dobrasSem; vez++) {
+            var best = -1, bs = -1e9;
+            for (d = sw.ini; d <= sw.fim; d++) {
+              if (ST[i * D + d] !== C_T || TU[i * D + d] === eq.dobra) continue;
+              var viz = antes ? d + 1 : d - 1;
+              if (viz < 0 || viz >= D) continue;
+              var sv = ST[i * D + viz];
+              if (sv !== C_F && sv !== C_FA && sv !== C_FX && sv !== C_CF) continue;
+              var sc = 0;
+              for (q = 0; q < Q; q++) {
+                var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
+                if (td.cob[q] && !tn.cob[q]) sc += c < r ? 3 : 0.2;
+                if (!td.cob[q] && tn.cob[q]) sc -= c - 1 < r ? 3 : 0.2;
+              }
+              if (sc > bs) { bs = sc; best = d; }
             }
-            if (sc > bs) { bs = sc; best = d; }
-          }
-          if (best >= 0) {
-            TU[i * D + best] = eq.dobra;
+            if (best < 0) break;
+            TU[i * D + best] = eq.dobra; feitas++;
             for (q = 0; q < Q; q++) { if (tn.cob[q]) cnt[best * Q + q]--; if (td.cob[q]) cnt[best * Q + q]++; }
-          } else if (tem >= 4) dobraFalta++;
+          }
+          if (tem >= 4 && feitas < P.dobrasSem) dobraFalta += P.dobrasSem - feitas;
         }
       }
     }
