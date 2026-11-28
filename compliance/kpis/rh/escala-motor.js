@@ -174,9 +174,9 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
     function fixos(i, w) {                             // folgas que não se escolhem: fechado, aniversário, domingo do ciclo
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
       if (P.fxFolga) for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && P.fechado[d]) out.push(d);
-      if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv] && !P.fechado[p.aniv]) out.push(p.aniv);
-      for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && !P.fechado[df] && out.indexOf(df) < 0) out.push(df);
-      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !P.fechado[sw.ini] && !p.trabFixo[sw.ini] && out.indexOf(sw.ini) < 0) {
+      if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv]) out.push(p.aniv);
+      for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && out.indexOf(df) < 0) out.push(df);
+      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !p.trabFixo[sw.ini] && out.indexOf(sw.ini) < 0) {
         var k = P.domingos.indexOf(sw.ini);
         if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sw.ini);
       }
@@ -186,7 +186,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
       // o banco de horas (BCH) NÃO tira o dia da lista: as folgas da semana são escolhidas como se ele não existisse
       // e o BCH entra depois, só nos dias que sobraram como trabalho
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !P.fechado[d] && !p.trabFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !p.trabFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -224,7 +224,7 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       for (k = 0; k < D * Q; k++) cnt[k] = 0;
       for (i = 0; i < N; i++) {
         var p = P.pessoas[i], eq = P.equipes[p.equipe], tn = P.turnos[eq.normal];
-        for (d = 0; d < D; d++) ST[i * D + d] = p.fora[d] ? C_FORA : (P.fechado[d] ? C_FX : C_T);
+        for (d = 0; d < D; d++) ST[i * D + d] = p.fora[d] ? C_FORA : C_T;
         if (p.aniv >= 0 && ST[i * D + p.aniv] === C_T) ST[i * D + p.aniv] = C_FA;
         for (w = 0; w < S; w++) {
           var fx = fixos(i, w);
@@ -232,6 +232,9 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
           var lv = livres[i][w];
           for (k = 0; k < lv.length; k++) if (ST[i * D + lv[k]] === C_T) ST[i * D + lv[k]] = C_F;
         }
+        // loja fechada entra DEPOIS das folgas: quem já folgava nesse dia fica com a folga (não ganha outra);
+        // para os demais o dia vira "Fechado". Compensação e BCH vêm por último, só em dia de trabalho.
+        for (d = 0; d < D; d++) if (P.fechado[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_FX;
         for (k = 0; k < p.compFixo.length; k++) if (ST[i * D + p.compFixo[k]] === C_T) ST[i * D + p.compFixo[k]] = C_CF;   // compensação só entra em dia que seria de trabalho
         for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
