@@ -646,6 +646,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-tab th, .el-tab td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 0; text-align: center; white-space: nowrap; height: 34px; min-width: 70px; background: var(--surface); }
 .el-tab thead th { position: sticky; top: 0; z-index: 3; background: var(--carbon); color: #fff; padding: 5px 4px; font-weight: 500; line-height: 1.25; }
 .el-tab thead th.forte { color: var(--citric); }
+.el-dia { width: 100%; background: transparent; border: none; color: inherit; font: inherit; line-height: 1.25; padding: 5px 4px; cursor: pointer; }
+.el-dia:hover { opacity: .8; } .el-dia:disabled { cursor: default; opacity: 1; }
 .el-tab thead th.fech { background: var(--red); color: #fff; }
 .el-tab .el-nome { position: sticky; left: 0; z-index: 2; text-align: left; padding: 4px 10px; min-width: 150px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; font-family: 'DM Sans', sans-serif; font-size: 12px; color: var(--text); border-right: 2px solid var(--carbon); }
 .el-tab thead .el-nome { z-index: 4; background: var(--carbon); color: #fff; font-family: 'DM Mono', monospace; font-size: 10px; }
@@ -1839,7 +1841,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=20"></script>
+<script src="escala-motor.js?v=21"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2423,7 +2425,7 @@ function aplicarBotoes(){
    Nada daqui aparece para o colaborador: é pré-visualização do líder.
    ══════════════════════════════════════════════════════════════════════════ */
 var EL_BTN = 'governanca-app-escala::elaborar-escala';
-var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, notas: [], ia: null, anivFolga: true, cel: null };
+var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, notas: [], ia: null, anivFolga: true, diasTipo: {}, cel: null };
 var EL_ROT = { F: 'Folga', FA: 'Aniv.', CF: 'Comp.', BH: 'BCH', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
 var EL_NOME = { F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', BH: 'Banco de horas (BCH)', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
 var EL_DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -2522,7 +2524,7 @@ function elabEstadoSalvar(){
   var rid = +document.getElementById('el-regra').value; if (!rid || !EL.estadoDe || EL.estadoDe !== rid) return;
   clearTimeout(EL._tEstado);
   EL._tEstado = setTimeout(function(){
-    TP().rpc('escala_elab_estado_set', { p_regra_id: rid, p_params: { inicio: EL.inicio, fim: EL.fim, aniv_folga: EL.anivFolga !== false,
+    TP().rpc('escala_elab_estado_set', { p_regra_id: rid, p_params: { inicio: EL.inicio, fim: EL.fim, dias_tipo: EL.diasTipo || {}, aniv_folga: EL.anivFolga !== false,
       notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) } }).then(function(){}, function(){});
   }, 700);
 }
@@ -2531,7 +2533,7 @@ function elabEstadoCarregar(rid, depois){
   TP().rpc('escala_elab_estado_get', { p_regra_id: rid }).then(function(r){
     var e = (!r.error && r.data) || null;
     EL.notas = e && Array.isArray(e.notas) ? e.notas.filter(function(n){ return n && n.data && n.texto; }).map(function(n){ return { data: n.data, texto: n.texto }; }) : [];
-    EL.anivFolga = e ? e.aniv_folga !== false : true;
+    EL.anivFolga = e ? e.aniv_folga !== false : true; EL.diasTipo = (e && e.dias_tipo) || {};
     // o período guardado só volta se ainda não passou; senão fica o padrão (próximo domingo)
     if (e && e.inicio && e.fim && e.fim >= isoLocal(new Date())) { EL.inicio = e.inicio; EL.fim = e.fim; }
     EL.ia = null; EL.estadoDe = rid; depois();
@@ -2555,9 +2557,11 @@ function elabParams(){
     if (l.tipo === 'fechado') { for (var d = elD(n.data), f = elD(l.ate); d <= f; d = addDias(d, 1)) if (fechados.indexOf(isoLocal(d)) < 0) fechados.push(isoLocal(d)); if (l.folga) folga = true; }
     if (l.tipo === 'sem_extras') sem.push({ de: n.data, ate: l.ate });
   });
+  // dias marcados como "loja fechada" no cabeçalho da grade
+  Object.keys(EL.diasTipo || {}).forEach(function(d){ if (EL.diasTipo[d] === 'X' && fechados.indexOf(d) < 0) fechados.push(d); });
   // dia fechado conta como folga: só se o texto disser
   if (folga == null) folga = false;
-  return { aniv_folga: EL.anivFolga !== false, fechado_conta_folga: folga, fechados: fechados.sort(), sem_extras: sem, notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) };
+  return { dias_tipo: Object.assign({}, EL.diasTipo || {}), aniv_folga: EL.anivFolga !== false, fechado_conta_folga: folga, fechados: fechados.sort(), sem_extras: sem, notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) };
 }
 function elabMontaCtx(bruto, params){
   EL.bruto = bruto;
@@ -2565,7 +2569,7 @@ function elabMontaCtx(bruto, params){
   if (params.fechado_conta_folga != null) regra.folgas = Object.assign({}, regra.folgas, { fechado_conta_folga: !!params.fechado_conta_folga });
   EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: bruto.pessoas || [],
              fechados: (params.fechados || []).slice(), sem_extras: (params.sem_extras || []).slice(), fxFolga: params.fechado_conta_folga, notas: params.notas || [] };
-  EL.ctx.anivFolga = params.aniv_folga !== false;
+  EL.ctx.anivFolga = params.aniv_folga !== false; EL.ctx.dias_tipo = params.dias_tipo || {};
   if (!EL.ctx.anivFolga) EL.ctx.pessoas = EL.ctx.pessoas.map(function(x){ var y = Object.assign({}, x); delete y.aniv_folga; return y; });
   elabIaAplicar(EL.ctx);
 }
@@ -2707,7 +2711,8 @@ function elabRender(){
   h += '<div class="el-scroll"><table class="el-tab"><thead><tr><th class="el-nome">Colaborador</th>';
   av.dias.forEach(function(d){
     var dt = elD(d.dia), f = fer[d.dia], cls = (d.dow === 0 ? 'dom ' : '') + (d.tipo === 'FECHADO' ? 'fech' : d.tipo === 'FORTE' ? 'forte' : '');
-    h += '<th class="'+cls+'" title="'+esc(d.tipo === 'FECHADO' ? 'Loja fechada' : 'Dia ' + d.tipo.toLowerCase())+(f ? ' · ' + esc(f.map(function(z){ return z.nome; }).join(', ')) : '')+'">'+EL_DOW[d.dow]+(f ? ' •' : '')+'<br>'+ddmm(dt)+'</th>';
+    var man = (EL.diasTipo || {})[d.dia];
+    h += '<th class="'+cls+'" style="padding:0"><button class="el-dia" onclick="elabAbrirDia(\''+d.dia+'\')" title="'+esc((d.tipo === 'FECHADO' ? 'Loja fechada' : 'Dia ' + d.tipo.toLowerCase())+(man ? ' (definido à mão)' : '')+(f ? ' · ' + f.map(function(z){ return z.nome; }).join(', ') : '')+' — toque para mudar')+'"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+EL_DOW[d.dow]+(f ? ' •' : '')+(man ? ' *' : '')+'<br>'+ddmm(dt)+'</button></th>';
   });
   av.semanas.forEach(function(s){ h += '<th class="dom" title="Horas da semana '+s.n+'">S'+s.n+'</th>'; });
   h += '<th>Total</th><th>Folgas</th><th>Dom.</th></tr></thead><tbody>';
@@ -2818,6 +2823,16 @@ function elabAbrirCel(b){
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
+// tipo do dia, pelo cabeçalho da grade: padrão da regra, dia normal, dia forte ou loja fechada (vale só para aquela data)
+function elabAbrirDia(d){
+  if (!elPode() || EL.status === 'publicada') return;
+  var atual = (EL.diasTipo || {})[d] || '', dt = elD(d), R = EL.ctx.regra, pad = (R.dias_fortes || []).indexOf(dt.getDay()) >= 0 ? 'forte' : 'normal';
+  EL.cel = { dia: true, d: d, antes: atual };
+  document.getElementById('el-cel-valor').innerHTML = [['', 'Padrão da regra (dia ' + pad + ')'], ['N', 'Dia normal (vale o mínimo do quadro)'], ['F', 'Dia forte (vale o máximo do quadro)'], ['X', 'Loja fechada']]
+    .map(function(o){ return '<option value="'+o[0]+'"'+(o[0] === atual ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('');
+  document.getElementById('el-cel-titulo').textContent = 'Tipo do dia · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
+  document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
+}
 // trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
 function elabAbrirExtra(k, n, d){
   if (!elPode() || EL.status === 'publicada') return;
@@ -2834,6 +2849,23 @@ function elabAbrirExtra(k, n, d){
 function elabSalvarCel(){
   if (!EL.cel || !elPode()) return;
   var v = document.getElementById('el-cel-valor').value;
+  if (EL.cel.dia) {
+    var dd = EL.cel.d, era = EL.cel.antes;
+    EL.diasTipo = EL.diasTipo || {}; if (v) EL.diasTipo[dd] = v; else delete EL.diasTipo[dd];
+    elabFecharCel(); elabEstadoSalvar();
+    if (v === era) return;
+    if (v === 'X' || era === 'X') {      // abrir ou fechar a loja muda quem trabalha no dia: precisa gerar de novo
+      if (confirm('Abrir ou fechar a loja neste dia muda a escala das pessoas. Gerar a escala de novo agora? (os ajustes feitos à mão na grade serão refeitos)')) elabGerarAgora();
+      else elStatus('Tipo do dia alterado — gere a escala de novo para aplicar');
+      return;
+    }
+    // normal ↔ forte só muda o necessário do quadro: a conferência é refeita na hora, sem mexer na escala
+    var g0 = EL.grade; elabMontaCtx(EL.bruto, elabParams()); EL.grade = g0;
+    var scd = document.querySelector('.el-scroll'), xd = scd ? scd.scrollLeft : 0, yd = scd ? scd.scrollTop : 0;
+    elabRender();
+    scd = document.querySelector('.el-scroll'); if (scd) { scd.scrollLeft = xd; scd.scrollTop = yd; }
+    elStatus('Tipo do dia alterado — alterações não salvas'); return;
+  }
   if (EL.cel.extra) {
     EL.grade.extras = EL.grade.extras || {};
     var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
@@ -2860,7 +2892,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {} } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -2895,12 +2927,12 @@ function elabAbrir(id){
     document.getElementById('el-regra').value = e.regra_id;
     EL.inicio = e.inicio; EL.fim = e.fim; elabPerSinc();
     // rascunho antigo (sem as notas): reconstrói a partir dos dias fechados / sem extras gravados
-    EL.ia = pr.ia || null; EL.anivFolga = pr.aniv_folga !== false;
+    EL.ia = pr.ia || null; EL.anivFolga = pr.aniv_folga !== false; EL.diasTipo = pr.dias_tipo || {};
     var sa = document.getElementById('el-aniv'); if (sa) sa.value = EL.anivFolga ? '1' : '0';
     EL.notas = pr.notas ? pr.notas.map(function(n){ return { data: n.data, texto: n.texto }; })
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
-    return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga }).then(function(){
+    return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga, dias_tipo: pr.dias_tipo || {} }).then(function(){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
@@ -3145,7 +3177,7 @@ function rgRender(){
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
-  h += sec('Parâmetros de equipe', 'Dê um nome à equipe e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é dessa equipe faz dobra e se ela cai antes ou depois da folga; quando tem, aparece logo abaixo o horário que a equipe faz no dia da dobra.');
+  h += sec('Parâmetros de equipe', 'Dê um nome à equipe e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é dessa equipe faz dobra e se ela cai antes ou depois da folga; quando tem, aparece logo abaixo o horário de compensação, que é o que a equipe faz no dia da dobra.');
   tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '', eqT = p.equipes[rgEqDeTurno(p, k)] || {}, qd = eqT.dobra ? (eqT.dobra_quando || 'antes_folga') : '';
     for (var n = 0; n < 3; n++) {
       var par = m[n] || ['', ''];
@@ -3161,7 +3193,7 @@ function rgRender(){
           for (var n2 = 0; n2 < 3; n2++) { var pa = ma[n2] || ['', ''];
             ca += '<div class="el-rg-par"><span class="esc-uni-label">'+(n2 + 1)+'º período</span><div><input class="el-input" type="time" data-c="ae'+n2+'" title="Entrada" aria-label="Entrada do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[0])+'" onchange="rgHorasAlt(this)"'+dis+'>'
               + '<input class="el-input" type="time" data-c="as'+n2+'" title="Saída" aria-label="Saída do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[1])+'" onchange="rgHorasAlt(this)"'+dis+'></div></div>'; }
-          return '<div class="el-rg-alt"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Horário no dia da dobra</span><span class="el-rg-nota">Horário alternativo que quem é desta equipe faz no dia da dobra.</span></div>' + ca
+          return '<div class="el-rg-alt"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Horário de compensação</span><span class="el-rg-nota">Horário alternativo que quem é desta equipe faz no dia da dobra.</span></div>' + ca
             + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horasAlt">'+rgHorasTxt(ma)+'</b></div></div></div>'; })() : '')
       + '</div>'; });
   h += add('rgAddTurno', 'equipe') + '</div>';
