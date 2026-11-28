@@ -2676,11 +2676,18 @@ document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { el
    Mostra e edita os parâmetros que o motor usa. Salvar é só para admin da
    escala (o servidor confere); os demais veem a regra sem poder alterar. */
 var RG = null;
+// subequipes que toda regra oferece (além das que a própria regra cadastrar); acrescentar aqui conforme a necessidade
+var RG_SUBS = ['PREPARAÇÃO', 'SALÃO', 'DELIVERY', 'LIMPEZA', 'PIA'];
+function rgSubsDe(p, k){ var out = ((p.subequipes || {})[k] || []).slice(); RG_SUBS.forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); return out; }
 var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4 },
   folgas: { por_semana: 2, domingo_cada: 4, max_seguidas: 2, casada_janela: 15, max_sub: 2, fechado_conta_folga: false },
   dobras_semana: 0, dias_fortes: [0, 4, 5, 6],
-  turnos: { turno: { nome: 'Turno', marc: [['08:00', '12:00'], ['13:00', '17:00']] } },
-  equipes: { A: { nome: 'Equipe', normal: 'turno', dobra: '', dobra_quando: 'antes_folga' } },
+  turnos: { manha: { nome: 'Manhã', marc: [['08:30', '11:00'], ['12:00', '17:00']] },
+            dobra: { nome: 'Dobra', dobra: true, marc: [['11:00', '15:00'], ['18:00', '23:20']] },
+            jantar: { nome: 'Jantar', marc: [['14:30', '17:00'], ['18:00', '23:40']] } },
+  equipes: { M: { nome: 'Manhã', normal: 'manha', dobra: '', dobra_quando: 'antes_folga' },
+             D: { nome: 'Dobra', normal: 'dobra', dobra: '', dobra_quando: 'antes_folga' },
+             J: { nome: 'Jantar', normal: 'jantar', dobra: '', dobra_quando: 'depois_folga' } },
   subequipes: {}, quadro: [], particularidades: [] };
 function rgSlug(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'turno'; }
 function rgMarcTxt(m){ return (m || []).map(function(x){ return x[0] + '-' + x[1]; }).join(', '); }
@@ -2734,7 +2741,7 @@ function rgPessoaSet(sel, trocouEquipe){
   if (RG.edita) rgColher();
   var linha = sel.closest('.el-eq-linha'), m = linha.getAttribute('data-m');
   var se = linha.querySelector('[data-k="eq"]'), ss = linha.querySelector('[data-k="sub"]');
-  if (trocouEquipe) ss.innerHTML = '<option value="">—</option>' + (((RG.p.subequipes || {})[se.value]) || []).map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('');
+  if (trocouEquipe) ss.innerHTML = '<option value="">—</option>' + (se.value ? rgSubsDe(RG.p, se.value) : []).map(function(x){ return '<option>'+esc(x)+'</option>'; }).join('');
   if (se.value) RG.vinc[m] = { e: se.value, s: ss.value }; else delete RG.vinc[m];
   if (!RG.id || (se.value && RG.salvas.indexOf(se.value) < 0)) { RG.pend[m] = 1; elStatus('Salve a regra para gravar as equipes das pessoas'); return; }
   se.disabled = ss.disabled = true;
@@ -2776,20 +2783,20 @@ function rgRender(){
       + '<label class="el-rg-chk"><input type="checkbox" data-c="dobra"'+(t.dobra ? ' checked' : '')+dis+'> dobra</label>'+rm('rgRemTurno', i)+'</div>'; });
   h += add('rgAddTurno', 'turno') + '</div>';
 
-  h += sec('Equipes', 'Cada equipe tem um turno normal e, se houver, um turno de dobra. Subequipes separadas por vírgula.');
+  h += sec('Equipes', 'Cada equipe (escala) tem um turno normal e, se houver, um turno de dobra. Subequipes próprias da equipe separadas por vírgula; Preparação, Salão, Delivery, Limpeza e Pia já aparecem para todas.');
   ek.forEach(function(k, i){ var e = p.equipes[k];
     h += '<div class="el-rg-linha rg-equipe" data-k="'+esc(k)+'"><input class="el-input" data-c="nome" onchange="rgColher();rgRender()" placeholder="Nome" value="'+esc(e.nome || k)+'"'+dis+'>'
       + '<select class="esc-select" data-c="normal"'+dis+'>'+optT(e.normal)+'</select><select class="esc-select" data-c="dobra"'+dis+'>'+optT(e.dobra, true)+'</select>'
       + '<select class="esc-select" data-c="quando"'+dis+'><option value="antes_folga">Dobra antes da folga</option><option value="depois_folga"'+(e.dobra_quando === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option></select>'
       + '<input class="el-input" data-c="subs" onchange="rgColher();rgRender()" placeholder="Subequipes" value="'+esc(((p.subequipes || {})[k] || []).join(', '))+'"'+dis+'>'+rm('rgRemEquipe', i)+'</div>'; });
   h += add('rgAddEquipe', 'equipe');
-  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a equipe e a subequipe de cada pessoa. Quem fica "fora" não entra na escala.</p>';
+  h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a escala (equipe) e a subequipe de cada pessoa. Quem fica sem escala não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
   RG.pessoas.forEach(function(x){
     var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e];
     h += '<div class="el-eq-linha" data-m="'+esc(x.matricula)+'"><span>'+esc(x.nome)+'</span>'
-      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— fora —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc(p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
-      + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? ((p.subequipes || {})[v.e] || []) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select></div>';
+      + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— escala —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc(p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
+      + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? rgSubsDe(p, v.e) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select></div>';
   });
   h += '</div>';
 
