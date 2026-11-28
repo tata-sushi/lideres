@@ -477,6 +477,10 @@ function req(P, q, d) { return P.fortes[P.dow[d]] ? q.max : q.min; }
       if (x.tipo === 'folga_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
         var y7 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y7 && y7.s === 'T') al('aviso', 'Folga pedida para este dia não atendida', x.matricula, dd);
       });
+      // BCH não substitui folga: se o dia pedido já era folga (ou a pessoa está fora), o BCH não é lançado e a conferência avisa
+      if (x.tipo === 'bch_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
+        var y9 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y9 && y9.s !== 'BH') al('aviso', 'BCH pedido para este dia não foi lançado: o dia já é ' + (y9.s === 'T' ? 'de trabalho' : 'folga ou ausência'), x.matricula, dd);
+      });
       if (x.tipo === 'trabalha_data' && porMat[x.matricula]) (x.datas || []).forEach(function (dd) {
         var y8 = P.idx[dd] == null ? null : c(x.matricula, P.idx[dd]); if (y8 && (y8.s === 'F' || y8.s === 'CF')) al('aviso', 'Está de folga num dia em que deveria trabalhar', x.matricula, dd);
       });
