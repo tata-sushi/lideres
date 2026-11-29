@@ -111,9 +111,13 @@
       // formato dos dias: o da jornada da pessoa; se ela não tem (ou é "cíclica"), vale o formato da regra (R.jornada.dias)
       var pj = (p.jornada && (R.jornadas || {})[p.jornada]) || null, fmt = (pj && pj.dias && pj.dias !== 'ciclica') ? pj.dias : ((R.jornada || {}).dias || 'ciclica');
       var cic = !(fmt === 'seg_sex' || fmt === 'seg_sab' || fmt === 'fixos'), dw = {};
-      if (!cic) (fmt === 'seg_sex' ? [1, 2, 3, 4, 5] : fmt === 'seg_sab' ? [1, 2, 3, 4, 5, 6] : ((pj && pj.dow) || [1, 2, 3, 4, 5])).forEach(function (w9) { dw[+w9] = 1; });
+      // dias de folga fixos da pessoa (p.folgas_dow): ela trabalha nos outros dias
+      var fd = p.folgas_dow || [], sabT = (p.sab_turno && turnos[p.sab_turno]) ? p.sab_turno : '';
+      if (fd.length) { cic = false; [0, 1, 2, 3, 4, 5, 6].forEach(function (w9) { if (fd.indexOf(w9) < 0) dw[w9] = 1; }); }
+      else if (!cic) (fmt === 'seg_sex' ? [1, 2, 3, 4, 5] : fmt === 'seg_sab' ? [1, 2, 3, 4, 5, 6] : ((pj && pj.dow) || [1, 2, 3, 4, 5])).forEach(function (w9) { dw[+w9] = 1; });
+      if (!cic && sabT && fd.indexOf(6) < 0) dw[6] = 1;   // sábado meio período: trabalha no sábado
       pessoas.push({
-        jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: fmt === 'seg_sex' || fmt === 'seg_sab',
+        sabT: sabT, jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: fmt === 'seg_sex' || fmt === 'seg_sab',
         ctrl: !(pj && pj.controle === false), jSem: (pj && +p.jsem > 0) ? +p.jsem : (pj && pj.semanal != null && pj.semanal !== '' && +pj.semanal > 0) ? +pj.semanal : (+(R.jornada || {}).semanal || 42),
         tn: (p.turno && turnos[p.turno]) ? p.turno : equipes[p.equipe].normal, proprio: !!(p.turno && turnos[p.turno]),
         curso: (pj && p.curso != null && p.curso !== '') ? +p.curso : -1,
@@ -138,7 +142,7 @@
     });
     // carga menor que a da regra, sem horário próprio: cada dia de trabalho conta as horas da semana divididas pelos dias trabalhados
     var jReg = +(R.jornada || {}).semanal || 42, fReg = (R.folgas || {}).por_semana == null ? 2 : +R.folgas.por_semana;
-    pessoas.forEach(function (pe) { var nd = pe.cic ? 7 - fReg : Object.keys(pe.dowT).length; pe.hDia = (!pe.proprio && pe.ctrl && pe.jSem < jReg - 1e-9 && nd > 0) ? pe.jSem / nd : null; });
+    pessoas.forEach(function (pe) { var nd = pe.cic ? 7 - fReg : Object.keys(pe.dowT).length; pe.hDia = (!pe.proprio && !pe.sabT && pe.ctrl && pe.jSem < jReg - 1e-9 && nd > 0) ? pe.jSem / nd : null; });
     // sem controle de horas (liderança): não tem compensação de feriado nem banco de horas
     pessoas.forEach(function (pe) { if (!pe.ctrl) { pe.comp = 0; pe.compFixo = []; pe.bchFixo = {}; } });
 
@@ -270,8 +274,9 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         for (d = 0; d < D; d++) {
           if (ST[i * D + d] === C_CU) TU[i * D + d] = p.tn;
           if (ST[i * D + d] !== C_T) continue;
-          TU[i * D + d] = p.tn;
-          if (tn) for (q = 0; q < Q; q++) if (tn.cob[q]) cnt[d * Q + q]++;
+          var t9 = (p.sabT && P.dow[d] === 6) ? P.turnos[p.sabT] : tn;   // sábado meio período
+          TU[i * D + d] = t9 ? t9.chave : p.tn;
+          if (t9) for (q = 0; q < Q; q++) if (t9.cob[q]) cnt[d * Q + q]++;
         }
       }
       // Dobras e compensação de horas. A compensação é de uma semana para a outra: quem passa da jornada numa semana
@@ -288,7 +293,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
           for (d = sw.ini; d <= sw.fim; d++) {
             var s0 = ST[i * D + d];
             if (s0 === C_FORA) cheia = false;
-            else if (s0 === C_T || s0 === C_BH || s0 === C_CU) hb += p.hDia != null ? p.hDia : (tn ? tn.horas : 0);
+            else if (s0 === C_T || s0 === C_BH || s0 === C_CU) hb += p.hDia != null ? p.hDia : (s0 === C_T && p.sabT && P.dow[d] === 6) ? P.turnos[p.sabT].horas : (tn ? tn.horas : 0);
             else if (s0 === C_CF) hb += P.hFer;
             else if (s0 === C_FX && !P.fxFolga) hb += P.hFx;
           }
@@ -296,7 +301,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
           if (td && tn && P.dobrasSem) {
             var cand = [];
             for (d = sw.ini; d <= sw.fim; d++) {
-              if (ST[i * D + d] !== C_T) continue;
+              if (ST[i * D + d] !== C_T || TU[i * D + d] !== p.tn) continue;
               var viz = antes ? d + 1 : d - 1;
               if (viz < 0 || viz >= D) continue;
               var sv = ST[i * D + viz];
