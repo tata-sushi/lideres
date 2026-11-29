@@ -65,6 +65,8 @@
     if (EX.usa === false) for (i = 0; i < D; i++) semExtra[i] = true;
     var fortes = {}; (R.dias_fortes || []).forEach(function (w) { fortes[w] = 1; });
     // dia forte por data: o padrão vem do dia da semana; ctx.dias_tipo['AAAA-MM-DD'] = 'F' (forte) ou 'N' (normal) troca só aquele dia
+    var feriado = []; for (i = 0; i < D; i++) feriado.push(false);
+    (ctx.feriados || []).forEach(function (s) { if (idx[s] != null) feriado[idx[s]] = true; });
     var forteD = [], dt9 = ctx.dias_tipo || {};
     for (i = 0; i < D; i++) forteD.push(dt9[dias[i]] === 'F' ? true : dt9[dias[i]] === 'N' ? false : !!fortes[dow[i]]);
 
@@ -104,7 +106,15 @@
         else (p.ferias || []).forEach(function (f) { if (dia >= f[0] && dia <= f[1]) s = 'FE'; });
         st.push(s);
       }
+      // jornada da pessoa (R.jornadas): horas por semana, com ou sem controle de horas, cíclica ou em dias fixos,
+      // horário próprio (p.turno) e dia de curso (p.curso = dia da semana)
+      var pj = (p.jornada && (R.jornadas || {})[p.jornada]) || null, cic = !(pj && (pj.dias === 'seg_sex' || pj.dias === 'fixos')), dw = {};
+      if (!cic) (pj.dias === 'seg_sex' ? [1, 2, 3, 4, 5] : (pj.dow || [])).forEach(function (w9) { dw[+w9] = 1; });
       pessoas.push({
+        jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: !!(pj && pj.dias === 'seg_sex'),
+        ctrl: !(pj && pj.controle === false), jSem: (pj && pj.semanal != null && pj.semanal !== '' && +pj.semanal > 0) ? +pj.semanal : (+(R.jornada || {}).semanal || 42),
+        tn: (p.turno && turnos[p.turno]) ? p.turno : equipes[p.equipe].normal, proprio: !!(p.turno && turnos[p.turno]),
+        curso: (pj && p.curso != null && p.curso !== '') ? +p.curso : -1,
         mat: String(p.matricula), nome: p.nome || '', equipe: p.equipe, sub: p.subequipe || '',
         fora: st, aniv: (p.aniv_folga && idx[p.aniv_folga] != null) ? idx[p.aniv_folga] : -1,
         comp: +p.comp_feriado || 0,
@@ -124,11 +134,13 @@
       if (x.tipo === 'bch_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.bchFixo[idx[dd]] = 1; });   // dia de banco de horas (BCH)
       if (x.tipo === 'trabalha_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.trabFixo[idx[dd]] = 1; });
     });
+    // sem controle de horas (liderança): não tem compensação de feriado nem banco de horas
+    pessoas.forEach(function (pe) { if (!pe.ctrl) { pe.comp = 0; pe.compFixo = []; pe.bchFixo = {}; } });
 
     var J = R.jornada || {}, F = R.folgas || {};
     return {
       R: R, D: D, dias: dias, dow: dow, idx: idx, semanas: semanas, semDe: semDe, domingos: domingos,
-      fechado: fechado, semExtra: semExtra, fortes: fortes, forteD: forteD, quadro: quadro, turnos: turnos,
+      fechado: fechado, feriado: feriado, semExtra: semExtra, fortes: fortes, forteD: forteD, quadro: quadro, turnos: turnos,
       equipes: equipes, eqK: eqK, pessoas: pessoas, pIdx: pIdx,
       intraMin: J.intra_min == null ? null : +J.intra_min * 60, intraMax: J.intra_max == null ? null : +J.intra_max * 60,
       interMin: J.inter_min == null ? null : +J.inter_min * 60,
@@ -160,7 +172,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
 
     // domingo de folga: resto do ciclo por pessoa, equilibrado por equipe (e espalhado na subequipe)
     var dom = new Int8Array(N), cont = {};
-    P.pessoas.forEach(function (p, i) { cont[p.equipe] = cont[p.equipe] || 0; dom[i] = cont[p.equipe]++ % P.domCada; });
+    P.pessoas.forEach(function (p, i) { if (!p.cic) { dom[i] = -1; return; } cont[p.equipe] = cont[p.equipe] || 0; dom[i] = cont[p.equipe]++ % P.domCada; });
 
     // disponibilidade e cota de folgas por pessoa × semana
     var disp = [], cota = [];
@@ -170,6 +182,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         var n = 0, tam = P.semanas[w].fim - P.semanas[w].ini + 1;
         for (var d = P.semanas[w].ini; d <= P.semanas[w].fim; d++) if (!P.pessoas[i].fora[d]) n++;
         disp[i].push(n);
+        if (!P.pessoas[i].cic) { cota[i].push(0); continue; }   // dias fixos: as folgas são os dias em que a pessoa não trabalha
         cota[i].push(tam < 7 ? Math.round(P.fSem * n / 7) : (n >= 6 ? P.fSem : n >= 3 ? Math.max(0, P.fSem - 1) : 0));
       }
     }
@@ -178,6 +191,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
     var livres = [], cf = new Int16Array(N);
     function fixos(i, w) {                             // folgas que não se escolhem: fechado, aniversário, domingo do ciclo
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
+      if (!p.cic) return out;
       if (P.fxFolga) for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && P.fechado[d]) out.push(d);
       if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv]) out.push(p.aniv);
       for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && out.indexOf(df) < 0) out.push(df);
@@ -191,7 +205,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       var p = P.pessoas[i], out = [], sw = P.semanas[w];
       // o banco de horas (BCH) NÃO tira o dia da lista: as folgas da semana são escolhidas como se ele não existisse
       // e o BCH entra depois, só nos dias que sobraram como trabalho
-      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !p.trabFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && fx.indexOf(d) < 0) out.push(d);
+      for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && !p.trabFixo[d] && p.compFixo.indexOf(d) < 0 && P.dow[d] !== 0 && P.dow[d] !== p.curso && fx.indexOf(d) < 0) out.push(d);
       return out;
     }
     function sortear(i, w) {
@@ -222,14 +236,17 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
 
     // monta a grade (códigos inteiros) a partir do estado, escolhendo as dobras
     var ST = new Int8Array(N * D), TU = new Array(N * D), cnt = new Int16Array(D * Q), dobraFalta = 0, cfRuim = 0, SD = new Float32Array(N * S);   // SD = saldo de horas ao fim de cada semana
-    var C_T = 1, C_F = 2, C_FA = 3, C_CF = 4, C_FX = 5, C_FORA = 6, C_BH = 7;
+    var C_T = 1, C_F = 2, C_FA = 3, C_CF = 4, C_FX = 5, C_FORA = 6, C_BH = 7, C_CU = 8;
     function montar() {
       var i, d, w, q, k;
       dobraFalta = 0; cfRuim = 0;
       for (k = 0; k < D * Q; k++) cnt[k] = 0;
       for (i = 0; i < N; i++) {
-        var p = P.pessoas[i], eq = P.equipes[p.equipe], tn = P.turnos[eq.normal];
-        for (d = 0; d < D; d++) ST[i * D + d] = p.fora[d] ? C_FORA : C_T;
+        var p = P.pessoas[i], eq = P.equipes[p.equipe], tn = P.turnos[p.tn];
+        // dias fixos: trabalha só nos dias da semana da jornada (segunda a sexta também não trabalha em feriado)
+        for (d = 0; d < D; d++) ST[i * D + d] = p.fora[d] ? C_FORA : (p.cic || (p.dowT[P.dow[d]] && !(p.semFer && P.feriado[d]))) ? C_T : C_F;
+        // dia de curso: conta como jornada do dia, mas a pessoa não está na casa
+        if (p.curso >= 0) for (d = 0; d < D; d++) if (P.dow[d] === p.curso && !p.fora[d] && !(p.semFer && P.feriado[d])) ST[i * D + d] = C_CU;
         if (p.aniv >= 0 && ST[i * D + p.aniv] === C_T) ST[i * D + p.aniv] = C_FA;
         for (w = 0; w < S; w++) {
           var fx = fixos(i, w);
@@ -245,8 +262,10 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         for (d = 0; d < D; d++) if (P.fechado[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_FX;
         for (d = 0; d < D; d++) if (p.bchFixo[d] && ST[i * D + d] === C_T) ST[i * D + d] = C_BH;
         if (cf[i] >= 0) { if (ST[i * D + cf[i]] === C_T) ST[i * D + cf[i]] = C_CF; else cfRuim++; }
-        for (d = 0; d < D; d++) if (ST[i * D + d] === C_T) {
-          TU[i * D + d] = eq.normal;
+        for (d = 0; d < D; d++) {
+          if (ST[i * D + d] === C_CU) TU[i * D + d] = p.tn;
+          if (ST[i * D + d] !== C_T) continue;
+          TU[i * D + d] = p.tn;
           if (tn) for (q = 0; q < Q; q++) if (tn.cob[q]) cnt[d * Q + q]++;
         }
       }
@@ -255,14 +274,16 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       // deixa o saldo de horas mais perto de zero; os dias são os vizinhos de folga que mais ajudam o quadro.
       for (i = 0; i < N; i++) {
         p = P.pessoas[i]; eq = P.equipes[p.equipe];
-        var td = P.turnos[eq.dobra]; tn = P.turnos[eq.normal];
+        // dobra só para quem está na jornada cíclica, com controle de horas e no horário da equipe
+        var td = (p.cic && p.ctrl && !p.proprio) ? P.turnos[eq.dobra] : null; tn = P.turnos[p.tn];
         var antes = eq.dobra_quando !== 'depois_folga', saldo = 0;
+        if (!p.ctrl) { for (w = 0; w < S; w++) SD[i * S + w] = NaN; continue; }
         for (w = 0; w < S; w++) {
           var sw = P.semanas[w], cheia = (sw.fim - sw.ini) === 6, hb = 0;
           for (d = sw.ini; d <= sw.fim; d++) {
             var s0 = ST[i * D + d];
             if (s0 === C_FORA) cheia = false;
-            else if (s0 === C_T || s0 === C_BH) hb += tn ? tn.horas : 0;
+            else if (s0 === C_T || s0 === C_BH || s0 === C_CU) hb += tn ? tn.horas : 0;
             else if (s0 === C_CF) hb += P.hFer;
             else if (s0 === C_FX && !P.fxFolga) hb += P.hFx;
           }
@@ -279,7 +300,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
             var kMax = Math.min(P.dobrasSem, cand.length), alvo = kMax, delta = td.horas - tn.horas;
             if (cheia) {          // quantas dobras fecham melhor a conta (empate: fica com mais dobras)
               var melhorDev = 1e9;
-              for (k = kMax; k >= 0; k--) { var dev = Math.abs(saldo + hb + k * delta - P.jSem); if (dev < melhorDev - 1e-9) { melhorDev = dev; alvo = k; } }
+              for (k = kMax; k >= 0; k--) { var dev = Math.abs(saldo + hb + k * delta - p.jSem); if (dev < melhorDev - 1e-9) { melhorDev = dev; alvo = k; } }
             }
             for (var vez = 0; vez < alvo; vez++) {
               var best = -1, bs = -1e9;
@@ -299,7 +320,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
             }
             hb += feitas * delta;
           }
-          if (cheia) { saldo += hb - P.jSem; SD[i * S + w] = saldo; } else { saldo = 0; SD[i * S + w] = NaN; }
+          if (cheia) { saldo += hb - p.jSem; SD[i * S + w] = saldo; } else { saldo = 0; SD[i * S + w] = NaN; }
         }
       }
     }
@@ -314,10 +335,11 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       }
       for (i = 0; i < N; i++) {
         var seqT = 0, seqO = 0, base = i * D, ultCasada = -1, temFora = false;
+        if (!P.pessoas[i].cic) continue;                 // dias fixos: sequência e folga casada não se aplicam
         for (d = 0; d < D; d++) {
           var s = ST[base + d];
-          if (s === C_T) { seqT++; if (seqT > P.maxTrab) c += 1000; seqO = 0;
-            if (P.interMin != null && d > 0 && ST[base + d - 1] === C_T) { var ds = descanso(P, TU[base + d - 1], TU[base + d]); if (ds != null && ds < P.interMin) c += 1000; } }
+          if (s === C_T || s === C_CU) { seqT++; if (seqT > P.maxTrab) c += 1000; seqO = 0;
+            if (P.interMin != null && d > 0 && (ST[base + d - 1] === C_T || ST[base + d - 1] === C_CU)) { var ds = descanso(P, TU[base + d - 1], TU[base + d]); if (ds != null && ds < P.interMin) c += 1000; } }
           else if (s === C_FORA) { seqT = 0; seqO = 0; temFora = true; ultCasada = d; }
           else { seqO++; seqT = 0; if (seqO > P.maxOff) c += 1000; if (seqO >= 2) ultCasada = d; }
           // folga casada: nenhuma janela de N dias sem 2 folgas seguidas
@@ -326,9 +348,9 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       }
       // folga casada toda semana: cada semana cheia precisa de 2 folgas seguidas
       if (P.casada > 0 && P.casada <= 7) for (i = 0; i < N; i++) for (var w = 0; w < S; w++) {
-        var sw = P.semanas[w]; if (sw.fim - sw.ini !== 6) continue;
+        var sw = P.semanas[w]; if (sw.fim - sw.ini !== 6 || !P.pessoas[i].cic) continue;
         var par = false, fora = false;
-        for (d = sw.ini; d <= sw.fim; d++) { var a = ST[i * D + d]; if (a === C_FORA) fora = true; if (d > sw.ini && a !== C_T && a !== C_FORA) { var b = ST[i * D + d - 1]; if (b !== C_T && b !== C_FORA) par = true; } }
+        for (d = sw.ini; d <= sw.fim; d++) { var a = ST[i * D + d]; if (a === C_FORA) fora = true; if (d > sw.ini && a !== C_T && a !== C_CU && a !== C_FORA) { var b = ST[i * D + d - 1]; if (b !== C_T && b !== C_CU && b !== C_FORA) par = true; } }
         if (!par && !fora) c += 150;
       }
       // subequipe: folgas simultâneas
@@ -337,7 +359,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         var sub = {}, offEq = {};
         for (i = 0; i < N; i++) {
           s = ST[i * D + d];
-          if (s === C_F || s === C_FA || s === C_CF) {
+          if ((s === C_F || s === C_FA || s === C_CF) && P.pessoas[i].cic) {
             var pp = P.pessoas[i];
             if (pp.sub) { k = pp.equipe + '|' + pp.sub; sub[k] = (sub[k] || 0) + 1; if (sub[k] > P.maxSub) c += 300 * (sub[k] - P.maxSub); }
             offEq[pp.equipe] = 1;
@@ -382,7 +404,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         desfaz = (function (a, b, c2, v) { return function () { livres[a][b][c2] = v; }; })(i, w, pos, ant);
       } else if (tipo < 0.86) {
         var j = Math.floor(rnd() * N);
-        if (j === i || P.pessoas[j].equipe !== P.pessoas[i].equipe || dom[i] === dom[j]) continue;
+        if (j === i || P.pessoas[j].equipe !== P.pessoas[i].equipe || dom[i] === dom[j] || !P.pessoas[i].cic || !P.pessoas[j].cic) continue;
         var li = livres[i].map(function (a) { return a.slice(); }), lj = livres[j].map(function (a) { return a.slice(); }), di = dom[i], dj = dom[j];
         dom[i] = dj; dom[j] = di;
         for (w = 0; w < S; w++) { livres[i][w] = sortear(i, w); livres[j][w] = sortear(j, w); }
@@ -403,7 +425,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
     livres = snap.livres; for (i = 0; i < N; i++) { cf[i] = snap.cf[i]; dom[i] = snap.dom[i]; }
     montar();
 
-    var cod = { 2: 'F', 3: 'FA', 4: 'CF', 5: 'FX', 7: 'BH' }, cel = {};
+    var cod = { 2: 'F', 3: 'FA', 4: 'CF', 5: 'FX', 7: 'BH', 8: 'CU' }, cel = {};
     for (i = 0; i < N; i++) {
       var linha = {}, pe = P.pessoas[i];
       for (d = 0; d < D; d++) {
@@ -439,40 +461,45 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         antT = proxT; proxT = null;
         var x = c(p.mat, d2) || { s: p.fora[d2] || 'T' }, w2 = P.semDe[d2], od = outD[d2];
         if (x.s === 'T') {
-          var t = P.turnos[x.t] || P.turnos[P.equipes[p.equipe].normal];
+          var t = P.turnos[x.t] || P.turnos[p.tn];
           var h = t ? t.horas : 0; proxT = t ? t.chave : null;
           r.semanas[w2] += h; r.total += h; r.dias++; od.trab[p.equipe]++;
           if (t) { for (var q2 = 0; q2 < Q; q2++) if (t.cob[q2]) od.quadro[q2].n++; if (t.dobra) r.dobras[w2]++; }
           seqT++; seqO = 0; if (seqT > r.seqMax) r.seqMax = seqT;
           if (P.interMin != null && antT) { var ds = descanso(P, antT, t ? t.chave : x.t); if (ds != null && ds < P.interMin) al('erro', 'Só ' + fmtH(ds / 60) + ' de descanso desde o dia anterior (mínimo ' + fmtH(P.interMin / 60) + ')', p.mat, P.dias[d2]); }
           if (t) usados[t.chave] = 1;
-          if (seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
+          if (p.cic && seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
+        } else if (x.s === 'CU') {   // dia de curso: soma a jornada do dia, não entra no quadro
+          var tc = P.turnos[p.tn], hc = tc ? tc.horas : 0; proxT = tc ? tc.chave : null;
+          r.semanas[w2] += hc; r.total += hc; r.dias++; r.curso = (r.curso || 0) + 1;
+          seqT++; seqO = 0; if (seqT > r.seqMax) r.seqMax = seqT;
+          if (p.cic && seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
         } else if (FORA[x.s]) { seqT = 0; seqO = 0; ultCasada = d2; }
         else {
           // compensação de feriado não é hora trabalhada: não soma na semana; ela abate a meta da semana (r.comp)
           if (x.s === 'CF') { r.comp[w2] += P.hFer; }
           else if (x.s === 'BH') {   // banco de horas (BCH): o dia sai do banco, então soma as horas do turno normal da pessoa
-            var tb = P.turnos[(P.equipes[p.equipe] || {}).normal], hb = tb ? tb.horas : 0; r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
+            var tb = P.turnos[p.tn], hb = tb ? tb.horas : 0; r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
           }
           else if (x.s === 'FX' && !P.fxFolga) { r.semanas[w2] += P.hFx; r.total += P.hFx; }
           else r.folgas++;
           if (x.s !== 'FX') od.folga[p.equipe]++;
           if (P.dow[d2] === 0 && x.s !== 'FX') r.domingos.push(P.domingos.indexOf(d2) + 1);
           seqO++; seqT = 0; if (seqO >= 2) ultCasada = d2;
-          if (seqO === P.maxOff + 1) al('erro', 'Mais de ' + P.maxOff + ' folgas seguidas', p.mat, P.dias[d2]);
+          if (p.cic && seqO === P.maxOff + 1) al('erro', 'Mais de ' + P.maxOff + ' folgas seguidas', p.mat, P.dias[d2]);
         }
-        if (P.casada > 7 && d2 >= P.casada - 1 && ultCasada < d2 - P.casada + 2 && !casadaFalhou) { casadaFalhou = true; al('erro', 'Sem folga casada em ' + P.casada + ' dias', p.mat, P.dias[d2]); }
+        if (p.cic && P.casada > 7 && d2 >= P.casada - 1 && ultCasada < d2 - P.casada + 2 && !casadaFalhou) { casadaFalhou = true; al('erro', 'Sem folga casada em ' + P.casada + ' dias', p.mat, P.dias[d2]); }
       }
       // folgas por semana e jornada
       for (w = 0; w < S; w++) {
         var sw = P.semanas[w], nf = 0, nd = 0, cheia = (sw.fim - sw.ini) === 6;
         for (d2 = sw.ini; d2 <= sw.fim; d2++) { var y = c(p.mat, d2); if (y && (y.s === 'F' || y.s === 'FA' || (y.s === 'FX' && P.fxFolga))) nf++; if (y && !FORA[y.s]) nd++; }
-        if (cheia && nd === 7 && P.casada > 0 && P.casada <= 7) {
+        if (p.cic && cheia && nd === 7 && P.casada > 0 && P.casada <= 7) {
           var par = false;
           for (d2 = sw.ini + 1; d2 <= sw.fim; d2++) { var y1 = c(p.mat, d2), y0 = c(p.mat, d2 - 1); if (y1 && y0 && OFF[y1.s] && OFF[y0.s]) par = true; }
           if (!par) al('erro', 'Semana ' + (w + 1) + ' sem folga casada', p.mat, P.dias[sw.ini]);
         }
-        if (cheia && nd === 7) {
+        if (p.cic && cheia && nd === 7) {
           if (nf > P.fSem) al('aviso', 'Semana ' + (w + 1) + ' com ' + nf + ' folgas', p.mat, P.dias[sw.ini]);
           if (nf < P.fSem) al('erro', 'Semana ' + (w + 1) + ' com só ' + nf + ' folga(s)', p.mat, P.dias[sw.ini]);
           if (P.dobrasSem && r.dobras[w] > P.dobrasSem) al('aviso', 'Semana ' + (w + 1) + ' com ' + r.dobras[w] + ' dobras', p.mat, P.dias[sw.ini]);
@@ -485,17 +512,18 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       for (w = 0; w < S; w++) {
         var sw9 = P.semanas[w], ch9 = (sw9.fim - sw9.ini) === 6;
         if (ch9) for (d2 = sw9.ini; d2 <= sw9.fim; d2++) { var y9b = c(p.mat, d2); if (!y9b || FORA[y9b.s]) ch9 = false; }
-        if (!ch9) { sal = 0; antFora = false; r.saldo.push(null); r.semRuim.push(false); continue; }
-        var antes9 = sal; sal += r.semanas[w] + r.comp[w] - P.jSem;
+        if (!ch9 || !p.ctrl) { sal = 0; antFora = false; r.saldo.push(null); r.semRuim.push(false); continue; }
+        var antes9 = sal; sal += r.semanas[w] + r.comp[w] - p.jSem;
         var fora9 = Math.abs(sal) > P.tol + 1e-9, ruim9 = fora9 && antFora && (sal > 0) === (antes9 > 0);
         r.saldo.push(sal); r.semRuim.push(ruim9);
         if (ruim9) al('aviso', 'Horas da semana ' + w + ' não foram compensadas na semana ' + (w + 1) + ' (saldo ' + (sal > 0 ? '+' : '') + fmtH(sal) + ')', p.mat, P.dias[sw9.ini]);
         antFora = fora9;
       }
-      r.metaSem = r.comp.map(function (h9) { return P.jSem - h9; });   // meta de horas trabalhadas de cada semana
+      r.metaSem = r.comp.map(function (h9) { return p.jSem - h9; });
+      r.ctrl = p.ctrl; r.jor = p.jor; r.jorNome = p.jorNome; r.jSem = p.jSem; r.cic = p.cic;   // meta de horas trabalhadas de cada semana
       r.cheio = !p.fora.some(function (v) { return !!v; });
-      if (r.cheio && S * 7 === D) {
-        var meta = P.jSem * S - r.comp.reduce(function (a, b) { return a + b; }, 0);
+      if (r.cheio && p.ctrl && S * 7 === D) {
+        var meta = p.jSem * S - r.comp.reduce(function (a, b) { return a + b; }, 0);
         r.meta = meta; r.dif = r.total - meta;
         if (Math.abs(r.dif) > P.tol * S + 1e-9) al('aviso', 'Total do período ' + fmtH(r.total) + ' (meta ' + fmtH(meta) + ')', p.mat, null);
       }
@@ -517,7 +545,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
     for (d = 0; d < D; d++) {
       if (P.fechado[d]) continue;
       var sub = {};
-      P.pessoas.forEach(function (p) { if (p.sub && off(p.mat, d)) { var k = p.equipe + '|' + p.sub; sub[k] = (sub[k] || 0) + 1; } });
+      P.pessoas.forEach(function (p) { if (p.cic && p.sub && off(p.mat, d)) { var k = p.equipe + '|' + p.sub; sub[k] = (sub[k] || 0) + 1; } });
       Object.keys(sub).forEach(function (k) { if (sub[k] > P.maxSub) al('erro', sub[k] + ' folgas juntas na subequipe ' + k.split('|')[1], null, P.dias[d]); });
       if (P.umDeFolga) P.eqK.forEach(function (k) { if (!outD[d].folga[k] && outD[d].trab[k]) al('info', 'Ninguém de folga na equipe ' + ((P.equipes[k] || {}).nome || k), null, P.dias[d]); });
     }
