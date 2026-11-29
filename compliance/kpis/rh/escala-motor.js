@@ -108,10 +108,12 @@
       }
       // jornada da pessoa (R.jornadas): horas por semana, com ou sem controle de horas, cíclica ou em dias fixos,
       // horário próprio (p.turno) e dia de curso (p.curso = dia da semana)
-      var pj = (p.jornada && (R.jornadas || {})[p.jornada]) || null, cic = !(pj && (pj.dias === 'seg_sex' || pj.dias === 'fixos')), dw = {};
-      if (!cic) (pj.dias === 'seg_sex' ? [1, 2, 3, 4, 5] : (pj.dow || [])).forEach(function (w9) { dw[+w9] = 1; });
+      // formato dos dias: o da jornada da pessoa; se ela não tem (ou é "cíclica"), vale o formato da regra (R.jornada.dias)
+      var pj = (p.jornada && (R.jornadas || {})[p.jornada]) || null, fmt = (pj && pj.dias && pj.dias !== 'ciclica') ? pj.dias : ((R.jornada || {}).dias || 'ciclica');
+      var cic = !(fmt === 'seg_sex' || fmt === 'seg_sab' || fmt === 'fixos'), dw = {};
+      if (!cic) (fmt === 'seg_sex' ? [1, 2, 3, 4, 5] : fmt === 'seg_sab' ? [1, 2, 3, 4, 5, 6] : ((pj && pj.dow) || [1, 2, 3, 4, 5])).forEach(function (w9) { dw[+w9] = 1; });
       pessoas.push({
-        jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: !!(pj && pj.dias === 'seg_sex'),
+        jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: fmt === 'seg_sex' || fmt === 'seg_sab',
         ctrl: !(pj && pj.controle === false), jSem: (pj && pj.semanal != null && pj.semanal !== '' && +pj.semanal > 0) ? +pj.semanal : (+(R.jornada || {}).semanal || 42),
         tn: (p.turno && turnos[p.turno]) ? p.turno : equipes[p.equipe].normal, proprio: !!(p.turno && turnos[p.turno]),
         curso: (pj && p.curso != null && p.curso !== '') ? +p.curso : -1,
