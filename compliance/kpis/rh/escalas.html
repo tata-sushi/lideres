@@ -1841,7 +1841,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=24"></script>
+<script src="escala-motor.js?v=25"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2563,12 +2563,22 @@ function elabParams(){
   if (folga == null) folga = false;
   return { dias_tipo: Object.assign({}, EL.diasTipo || {}), aniv_folga: EL.anivFolga !== false, fechado_conta_folga: folga, fechados: fechados.sort(), sem_extras: sem, notas: EL.notas.map(function(n){ return { data: n.data, texto: n.texto }; }) };
 }
-// jornada de uma pessoa dentro da regra: a escolhida em "Subequipes e pessoas"; sem escolha, a sugerida
-// (líder sem ponto, aprendiz, estagiário) quando a regra tem uma jornada marcada para esse perfil; senão a padrão
-function elJorDe(params, pessoa){
-  var J = (params && params.jornadas) || {}, jp = ((params && params.jornada_pessoas) || {})[String(pessoa.matricula)];
-  if (jp) return (jp.j && J[jp.j]) ? { j: jp.j, curso: jp.curso } : { j: '' };
-  if (pessoa.sugere) { var ks = Object.keys(J); for (var i = 0; i < ks.length; i++) if (J[ks[i]].sugere === pessoa.sugere) return { j: ks[i], sug: true }; }
+// Jornadas que uma pessoa pode ter dentro da regra (lista fixa). "Padrão" é a jornada da regra.
+//  lid: sem controle de horas · adm: segunda a sexta, sem feriado · apr/est: 30h, segunda a sexta (aprendiz tem dia de curso)
+//  red: carga reduzida, com as horas por semana informadas na pessoa; folgas pela regra
+var EL_JOR = {
+  lid: { nome: 'LIDERANÇA', rot: 'Liderança', controle: false, dias: 'ciclica', sugere: 'lider' },
+  adm: { nome: 'ADMINISTRATIVO', rot: 'Administrativo', dias: 'seg_sex' },
+  apr: { nome: 'APRENDIZ', rot: 'Jovem aprendiz', semanal: 30, dias: 'fixos', dow: [1, 2, 3, 4, 5], curso: true, sugere: 'aprendiz' },
+  est: { nome: 'ESTAGIÁRIO', rot: 'Estagiário', semanal: 30, dias: 'fixos', dow: [1, 2, 3, 4, 5], sugere: 'estagio' },
+  red: { nome: 'REDUZIDO', rot: 'Reduzido', semanal: 30, dias: 'ciclica', horas: true }
+};
+// jornada de uma pessoa: a gravada na regra; comSug = na tela da regra, quem ainda não tem escolha aparece com a sugerida
+// (líder sem ponto, aprendiz, estagiário). Na escala só vale o que está gravado.
+function elJorDe(params, pessoa, comSug){
+  var jp = ((params && params.jornada_pessoas) || {})[String(pessoa.matricula)];
+  if (jp) return (jp.j && EL_JOR[jp.j]) ? { j: jp.j, curso: jp.curso, horas: jp.horas } : { j: '' };
+  if (comSug && pessoa.sugere) { var ks = Object.keys(EL_JOR); for (var i = 0; i < ks.length; i++) if (EL_JOR[ks[i]].sugere === pessoa.sugere) return { j: ks[i], sug: true }; }
   return { j: '' };
 }
 function elabMontaCtx(bruto, params){
@@ -2578,13 +2588,12 @@ function elabMontaCtx(bruto, params){
   // novas admissões cadastradas na regra entram como pessoas a partir da data de início
   var pes = (bruto.pessoas || []).slice();
   (regra.admissoes || []).forEach(function(a9){ if (a9 && a9.nome && a9.equipe && a9.inicio && a9.inicio <= bruto.fim) pes.push({ matricula: 'adm:' + a9.id, nome: a9.nome + ' (a admitir)', equipe: a9.equipe, subequipe: a9.subequipe || undefined, admissao: a9.inicio }); });
-  // jornadas diferentes: a jornada de cada pessoa e, quando ela tem horário próprio, um horário só dela ("j:chave")
-  regra.turnos = regra.turnos || {};
-  Object.keys(regra.jornadas || {}).forEach(function(k){ var j9 = regra.jornadas[k]; if (j9.marc && j9.marc.length) regra.turnos['j:' + k] = { nome: j9.nome || k, marc: j9.marc, jor: true }; });
+  // jornada de cada pessoa (lista fixa EL_JOR)
+  regra.jornadas = JSON.parse(JSON.stringify(EL_JOR));
   pes = pes.map(function(x){ var e9 = elJorDe(regra, x); if (!e9.j) return x;
-    var y = Object.assign({}, x, { jornada: e9.j }), j9 = regra.jornadas[e9.j];
-    if (regra.turnos['j:' + e9.j]) y.turno = 'j:' + e9.j;
+    var y = Object.assign({}, x, { jornada: e9.j }), j9 = EL_JOR[e9.j];
     if (j9.curso && e9.curso != null && e9.curso !== '') y.curso = +e9.curso;
+    if (j9.horas && e9.horas > 0) y.jsem = +e9.horas;
     return y; });
   EL.ctx = { inicio: bruto.inicio, fim: bruto.fim, regra: regra, pessoas: pes, feriados: Object.keys(bruto.feriados || {}),
              fechados: (params.fechados || []).slice(), sem_extras: (params.sem_extras || []).slice(), fxFolga: params.fechado_conta_folga, notas: params.notas || [] };
@@ -3107,7 +3116,7 @@ function rgHorasTxt(m){
   var t = 0; (m || []).forEach(function(x){ var a = _mins(x[0]), b = _mins(x[1]); if (a == null || b == null) return; if (b <= a) b += 1440; t += b - a; });
   return t ? Math.floor(t / 60) + 'h' + pad(t % 60) : '—';
 }
-function rgHorasTurno(el){ var l = el.closest('.rg-turno, .rg-jor'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
+function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
   if (!EL.regras.length) { RG = null; document.getElementById('el-regra-box').innerHTML = ''; var b0 = document.getElementById('rg-salvar'); if (b0) b0.style.display = 'none'; return; }
@@ -3193,7 +3202,7 @@ function rgRender(){
     return '<div class="el-rg-sec'+(ab ? '' : ' fechada')+'" data-sec="'+esc(t)+'"><div class="el-rg-sec-cab"><button type="button" class="el-rg-seta" onclick="rgSecToggle(this)" title="Abrir ou recolher" aria-label="Abrir ou recolher '+esc(t)+'"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button><h4>'+t+'</h4></div>'+(sub ? '<p>'+sub+'</p>' : ''); }
   function rm(fn, i){ return RG.edita ? '<button class="btn-icon btn-icon--danger" onclick="'+fn+'('+i+')" title="Remover" aria-label="Remover"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' : ''; }
   function add(fn, rot){ return RG.edita ? '<button class="btn-link" onclick="'+fn+'()">+ '+rot+'</button>' : ''; }
-  var JR = p.jornadas || {}, jk = Object.keys(JR);
+  var JR = EL_JOR, jk = Object.keys(JR);
   var tk = rgTurnosEq(p), ek = Object.keys(p.equipes || {});   // horários de dobra (alt) não são equipes: aparecem embaixo da equipe dona
   function optT(sel, vazio){ return (vazio ? '<option value="">— não tem —</option>' : '') + tk.map(function(k){ return '<option value="'+esc(k)+'"'+(k === sel ? ' selected' : '')+'>'+esc(p.turnos[k].nome || k)+'</option>'; }).join(''); }
   function optP(sel){ return '<option value="">—</option>' + RG.pessoas.map(function(x){ return '<option value="'+esc(x.matricula)+'"'+(String(x.matricula) === String(sel) ? ' selected' : '')+'>'+esc(x.nome)+'</option>'; }).join(''); }
@@ -3211,28 +3220,6 @@ function rgRender(){
     + '<div class="esc-uni"><span class="esc-uni-label">Formato da jornada</span><select class="esc-select" id="rg-j-dias"'+dis+'>'
       + [['ciclica', 'Cíclica: folgas distribuídas pela regra'], ['seg_sex', 'Segunda a sexta'], ['seg_sab', 'Segunda a sábado']].map(function(o){ return '<option value="'+o[0]+'"'+((J.dias || 'ciclica') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>'
     + '</div></div>';
-  // jornadas diferentes por pessoa (liderança, aprendiz, estagiário): bloco pronto, ainda sem lugar na tela
-  var jorHtml = '<div class="rg-jor-box">'
-    + '<h4 style="margin-top:10px">Jornadas diferentes</h4><p>Para quem não segue a jornada acima: liderança sem controle de horas, administrativo de segunda a sexta, aprendiz e estagiário. Cadastre a jornada aqui e aponte quem faz cada uma em "Subequipes e pessoas". Horas por semana em branco = as da regra; horário em branco = o da equipe da pessoa.</p>'
-    + jk.map(function(k, i){ var j = JR[k], mj = j.marc || [], cj = '', fixo = j.dias === 'fixos';
-        for (var n = 0; n < 3; n++) { var pj = mj[n] || ['', ''];
-          cj += '<div class="el-rg-par"><span class="esc-uni-label">'+(n + 1)+'º período</span><div><input class="el-input" type="time" data-c="e'+n+'" title="Entrada" aria-label="Entrada do '+(n + 1)+'º período" value="'+esc(pj[0])+'" onchange="rgHorasTurno(this)"'+dis+'>'
-            + '<input class="el-input" type="time" data-c="s'+n+'" title="Saída" aria-label="Saída do '+(n + 1)+'º período" value="'+esc(pj[1])+'" onchange="rgHorasTurno(this)"'+dis+'></div></div>'; }
-        return '<div class="el-rg-linha rg-jor" data-k="'+esc(k)+'" data-sug="'+esc(j.sugere || '')+'">'
-          + '<div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Nome da jornada</span><input class="el-input" data-c="nome" maxlength="30" placeholder="Nome" style="text-transform:uppercase" value="'+esc(String(j.nome || '').toUpperCase())+'" onchange="rgColher();rgRender()"'+dis+'></div>'
-          + '<div class="el-rg-par"><span class="esc-uni-label">Horas por semana</span><div><input class="el-input" type="text" inputmode="numeric" placeholder="da regra" style="width:96px" data-c="sem" value="'+rgHoraTxt(j.semanal)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value))"'+dis+'></div></div>'
-          + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Controle de horas</span><select class="esc-select" data-c="ctrl"'+dis+'><option value="1">Sim: confere as horas</option><option value="0"'+(j.controle === false ? ' selected' : '')+'>Não: sem ponto (liderança)</option></select></div>'
-          + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dias de trabalho</span><select class="esc-select" data-c="dias" onchange="rgColher();rgRender()"'+dis+'><option value="ciclica">Cíclica: folgas pela regra</option><option value="seg_sex"'+(j.dias === 'seg_sex' ? ' selected' : '')+'>Segunda a sexta, sem feriado</option><option value="fixos"'+(fixo ? ' selected' : '')+'>Dias fixos da semana</option></select></div>'
-          + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dia de curso</span><select class="esc-select" data-c="curso" onchange="rgColher();rgRender()"'+dis+'><option value="0">Não tem</option><option value="1"'+(j.curso ? ' selected' : '')+'>Tem: conta como jornada</option></select></div>'
-          + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Sugerir para</span><select class="esc-select" data-c="sug"'+dis+'>'+[['', 'Ninguém'], ['lider', 'Líder sem marcação de ponto'], ['aprendiz', 'Jovem aprendiz'], ['estagio', 'Estagiário']].map(function(o){ return '<option value="'+o[0]+'"'+((j.sugere || '') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></div>'
-          + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">&nbsp;</span><div>'+rm('rgRemJor', i)+'</div></div>'
-          + (fixo ? '<div class="el-rg-dias" style="flex:1 1 100%;justify-content:flex-start">'+EL_DOW.map(function(nm, w){ return '<label><input type="checkbox" data-c="dow" value="'+w+'"'+((j.dow || []).indexOf(w) >= 0 ? ' checked' : '')+dis+'> '+nm+'</label>'; }).join('')+'</div>' : '')
-          + '<div class="el-rg-alt"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Horário próprio</span><span class="el-rg-nota">Só se for diferente do horário da equipe. Vale também como a jornada do dia de curso.</span></div>' + cj
-          + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horas">'+rgHorasTxt(mj)+'</b></div></div></div>'
-    + '</div>';
- }).join('')
-    + (RG.edita ? '<div class="el-acoes" style="justify-content:flex-start;flex-wrap:wrap">'+[['lider', 'Liderança'], ['admin', 'Administrativo'], ['aprendiz', 'Aprendiz'], ['estagio', 'Estagiário'], ['', 'outra jornada']].map(function(o){ return '<button class="btn-link" onclick="rgAddJor(\''+o[0]+'\')">+ '+o[1]+'</button>'; }).join('')+'</div>' : '')
-    + '</div>';
   h += sec('Parâmetros de folgas', 'Definidos de forma geral para a regra.') + '<div class="el-campos">' + num('rg-f-sem', 'Folgas por semana', F.por_semana) + num('rg-f-dom', 'Domingo: 1 a cada (semanas)', F.domingo_cada)
     + '<div class="esc-uni"><span class="esc-uni-label">Folga de aniversário no dia</span><select class="esc-select" id="el-aniv" onchange="elabAnivSet()"><option value="1">Sim: substitui uma folga da semana</option><option value="0"'+(EL.anivFolga === false ? ' selected' : '')+'>Não: a folga pode ser em outro dia</option></select></div></div>'
     + '<h4 style="margin-top:10px">Regras fixas</h4><ul class="el-rg-lista">'
@@ -3275,14 +3262,15 @@ function rgRender(){
   h += '<div class="el-chips">' + (sbs.length ? sbs.map(function(x, i){ return '<span class="el-chip"'+(RG.edita ? '' : ' style="padding-right:10px"')+'>'+esc(x)+(RG.edita ? '<button onclick="rgRemSub('+i+')" aria-label="Remover">×</button>' : '')+'</span>'; }).join('') : '<span style="font-size:12px;color:var(--muted)">Nenhuma subequipe cadastrada.</span>') + '</div>';
   h += '<h4 style="margin-top:10px">Pessoas do departamento ('+RG.pessoas.length+')</h4><p>Aponte a equipe e a subequipe de cada pessoa. Quem fica sem equipe não entra.</p>';
   if (!RG.pessoas.length) h += '<p>Nenhuma pessoa ativa neste departamento.</p>';
-  if (RG.pessoas.length) h += '<div class="el-eq-cab"><span class="esc-uni-label">Colaborador</span><span class="esc-uni-label">Equipe</span><span class="esc-uni-label">Subequipe</span>'+(jk.length ? '<span class="esc-uni-label">Jornada</span><span class="esc-uni-label">Dia de curso</span>' : '')+'</div>';
+  if (RG.pessoas.length) h += '<div class="el-eq-cab"><span class="esc-uni-label">Colaborador</span><span class="esc-uni-label">Equipe</span><span class="esc-uni-label">Subequipe</span><span class="esc-uni-label">Jornada</span><span class="esc-uni-label">Curso / horas</span></div>';
   RG.pessoas.forEach(function(x){
-    var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e], ej = elJorDe(p, x), temCurso = !!(ej.j && JR[ej.j] && JR[ej.j].curso);
+    var v = RG.vinc[String(x.matricula)] || {}, eqOk = v.e && p.equipes[v.e], ej = elJorDe(p, x, true), temCurso = !!(ej.j && JR[ej.j] && JR[ej.j].curso);
     h += '<div class="el-eq-linha" data-m="'+esc(x.matricula)+'"><span>'+esc(x.nome)+'</span>'
       + '<select class="esc-select" data-k="eq" onchange="rgPessoaSet(this, true)"><option value="">— equipe —</option>'+ek.map(function(k){ return '<option value="'+esc(k)+'"'+(v.e === k ? ' selected' : '')+'>'+esc((p.turnos[p.equipes[k].normal] || {}).nome || p.equipes[k].nome || k)+'</option>'; }).join('')+'</select>'
       + '<select class="esc-select" data-k="sub" onchange="rgPessoaSet(this, false)"><option value="">—</option>'+(eqOk ? rgSubsDe(p, v.e) : []).map(function(sb){ return '<option'+(v.s === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select>'
-      + (!jk.length ? '' : '<select class="esc-select" data-k="jor" title="Jornada" aria-label="Jornada" onchange="rgJorSet()"'+dis+'><option value="">Jornada padrão</option>'+jk.map(function(k){ return '<option value="'+esc(k)+'"'+(ej.j === k ? ' selected' : '')+'>'+esc(JR[k].nome || k)+(ej.j === k && ej.sug ? ' (sugerida)' : '')+'</option>'; }).join('')+'</select>'
-      + (temCurso ? '<select class="esc-select" data-k="curso" title="Dia de curso" aria-label="Dia de curso" onchange="rgJorSet()"'+dis+'><option value="">Dia de curso</option>'+EL_DOW.map(function(nm, w){ return '<option value="'+w+'"'+(ej.curso != null && ej.curso !== '' && +ej.curso === w ? ' selected' : '')+'>'+nm+'</option>'; }).join('')+'</select>' : '<span></span>'))
+      + '<select class="esc-select" data-k="jor" title="Jornada" aria-label="Jornada" onchange="rgJorSet()"'+dis+'><option value="">Jornada padrão</option>'+jk.map(function(k){ return '<option value="'+esc(k)+'"'+(ej.j === k ? ' selected' : '')+'>'+esc(JR[k].rot)+(ej.j === k && ej.sug ? ' (sugerida)' : '')+'</option>'; }).join('')+'</select>'
+      + (temCurso ? '<select class="esc-select" data-k="curso" title="Dia de curso" aria-label="Dia de curso" onchange="rgJorSet()"'+dis+'><option value="">Dia de curso</option>'+EL_DOW.map(function(nm, w){ return '<option value="'+w+'"'+(ej.curso != null && ej.curso !== '' && +ej.curso === w ? ' selected' : '')+'>'+nm+'</option>'; }).join('')+'</select>'
+        : (ej.j && JR[ej.j].horas) ? '<input class="el-input" data-k="jhoras" type="text" inputmode="numeric" placeholder="30:00" title="Horas por semana" aria-label="Horas por semana" value="'+rgHoraTxt(ej.horas || JR[ej.j].semanal)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value)); rgJorSet()"'+dis+'>' : '<span></span>')
       + '</div>';
   });
   h += '</div>';
@@ -3350,7 +3338,7 @@ function rgRender(){
     + '<li><b>Banco de horas (BCH):</b> marcação manual ou informar em particularidades. O dia vale como descanso, não conta como folga da semana e soma as horas do turno normal da pessoa (elas saem do banco). O BCH não substitui a folga da semana: primeiro são definidas as folgas, como se o banco de horas não existisse, e só depois o BCH é lançado nos dias que sobraram como trabalho. Em um período longo de BCH, as folgas da semana continuam aparecendo no meio dele.</li>'
     + '<li><b>Compensação de horas:</b> é feita de preferência de uma semana para a outra. Quem passa da jornada numa semana faz menos na seguinte, para as duas semanas fecharem na soma (com 42:00, são 84:00). O gerador ajusta o número de dobras de cada semana para isso: a pessoa pode dobrar uma vez a mais ou a menos, mas a compensação tem que acontecer.</li>'
     + '<li><b>Formato da jornada:</b> na jornada cíclica as folgas são distribuídas pela regra. Em "segunda a sexta" e "segunda a sábado" a equipe trabalha só nesses dias e folga nos outros e nos feriados; as regras de domingo, folgas por semana, folga casada, dias seguidos e dobra não se aplicam.</li>'
-    + '<li><b>Jornadas diferentes:</b> quem está numa jornada sem controle de horas (liderança) recebe as folgas pelas mesmas regras e conta no quadro, mas não tem conferência de horas, dobra, compensação de feriado nem banco de horas. Quem tem dias fixos (segunda a sexta ou dias da semana escolhidos) trabalha só nesses dias e folga nos outros; as regras de domingo, folga casada, dias seguidos e dobra não valem para ele, e na jornada de segunda a sexta o feriado é folga. O dia de curso aparece como "Curso": soma a jornada do dia e a pessoa não conta no quadro. A meta de horas de cada um é a da sua jornada.</li>'
+    + '<li><b>Jornada de cada pessoa</b> (em "Subequipes e pessoas"): <b>Padrão</b> segue a regra. <b>Liderança</b> não tem controle de horas: recebe as folgas pelas mesmas regras e conta no quadro, mas não tem conferência de horas, dobra, compensação de feriado nem banco de horas. <b>Administrativo</b> trabalha de segunda a sexta e folga no feriado. <b>Jovem aprendiz</b> e <b>Estagiário</b> fazem 30:00 por semana, de segunda a sexta; o dia de curso do aprendiz aparece como "Curso", soma a jornada do dia e ele não conta no quadro. <b>Reduzido</b> tem as horas por semana informadas na pessoa e folga pela regra. Para quem tem dias fixos, as regras de domingo, folga casada, dias seguidos e dobra não valem. Quem faz menos horas que a regra não dobra, e cada dia de trabalho conta as horas da semana divididas pelos dias trabalhados (30:00 em 5 dias = 6:00 por dia).</li>'
     + '<li><b>Férias, não admitido e desligado:</b> a pessoa fica fora da escala nesses dias.</li>'
     + '<li><b>Dobra:</b> só no dia anterior ou seguinte a uma folga (conforme o turno), até o limite de dobras por semana, no dia em que mais ajuda o quadro.</li>'
     + '<li><b>Quando não dá para cumprir tudo, a ordem é:</b> primeiro nunca quebrar máximo de dias seguidos, máximo de folgas seguidas e descanso entre jornadas; depois folgas juntas na subequipe, pessoas que não folgam juntas e furo no quadro em dia sem extras; por último folga casada, preferências (alta, média, baixa), dobra da semana e quantidade de extras.</li>'
@@ -3367,21 +3355,15 @@ function rgColher(){
   var p = RG.p, g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; }, n = function(id, d){ var v = parseFloat(g(id)); return isNaN(v) ? d : v; }, nh = function(id, d){ var v = rgHoraDe(g(id)); return v == null ? d : v; };
   p.jornada = Object.assign({}, p.jornada, { dias: g('rg-j-dias') || 'ciclica', semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4) });
   ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = rgHoraDe(g(kv[1])); if (v == null) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
-  // jornadas diferentes e a jornada de cada pessoa (o que a tela mostra é o que fica gravado, inclusive a sugestão)
-  var jor = {};
-  [].forEach.call(document.querySelectorAll('.rg-jor'), function(l){
-    var gj = function(k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? e.value : ''; }, k = l.getAttribute('data-k'), hs = rgHoraDe(gj('sem'));
-    var j = { nome: String(gj('nome')).trim().toUpperCase(), controle: gj('ctrl') !== '0', dias: gj('dias') || 'ciclica', curso: gj('curso') === '1', sugere: gj('sug'), marc: rgMarcLinha(l) };
-    if (hs != null && hs > 0) j.semanal = hs;
-    if (j.dias === 'fixos') { var cks = l.querySelectorAll('[data-c="dow"]'); j.dow = cks.length ? [].filter.call(cks, function(c9){ return c9.checked; }).map(function(c9){ return +c9.value; }) : (((p.jornadas || {})[k] || {}).dow || [1, 2, 3, 4, 5]); }
-    jor[k] = j;
-  });
-  if (document.querySelector('.rg-jor-box')) p.jornadas = jor;
+  // jornada de cada pessoa (o que a tela mostra é o que fica gravado, inclusive a sugestão)
   if (document.querySelector('.el-eq-linha [data-k="jor"]')) {
     var jp = {};
     [].forEach.call(document.querySelectorAll('.el-eq-linha'), function(l){
-      var sj = l.querySelector('[data-k="jor"]'), sc = l.querySelector('[data-k="curso"]'); if (!sj) return;
-      jp[l.getAttribute('data-m')] = (sj.value && (p.jornadas || {})[sj.value]) ? (sc && sc.value !== '' ? { j: sj.value, curso: +sc.value } : { j: sj.value }) : { j: 'padrao' };
+      var sj = l.querySelector('[data-k="jor"]'), sc = l.querySelector('[data-k="curso"]'), sh = l.querySelector('[data-k="jhoras"]'); if (!sj) return;
+      var o9 = (sj.value && EL_JOR[sj.value]) ? { j: sj.value } : { j: 'padrao' }, hh = sh ? rgHoraDe(sh.value) : null;
+      if (sc && sc.value !== '') o9.curso = +sc.value;
+      if (hh != null && hh > 0) o9.horas = hh;
+      jp[l.getAttribute('data-m')] = o9;
     });
     p.jornada_pessoas = jp;
   }
@@ -3433,13 +3415,6 @@ function rgColher(){
 function rgMuda(fn){ if (!RG || !RG.edita) return; rgColher(); fn(RG.p); rgNormEquipes(RG.p); rgRender(); }
 function rgAddTurno(){ rgMuda(function(p){ var k = 'turno_' + (Object.keys(p.turnos).length + 1); while (p.turnos[k]) k += '_2'; p.turnos[k] = { nome: 'NOVA EQUIPE', marc: [] }; }); }
 function rgRemTurno(i){ rgMuda(function(p){ var k = rgTurnosEq(p)[i]; Object.keys(p.turnos).forEach(function(x){ if (x === k || (p.turnos[x].alt && p.turnos[x].de === k)) delete p.turnos[x]; }); }); }
-var RG_JOR_MODELO = { lider: { nome: 'LIDERANÇA', controle: false, dias: 'ciclica', sugere: 'lider' }, admin: { nome: 'ADMINISTRATIVO', controle: true, dias: 'seg_sex' },
-  aprendiz: { nome: 'APRENDIZ', controle: true, semanal: 30, dias: 'fixos', dow: [1, 2, 3, 4, 5], curso: true, sugere: 'aprendiz' }, estagio: { nome: 'ESTAGIÁRIO', controle: true, semanal: 30, dias: 'fixos', dow: [1, 2, 3, 4, 5], sugere: 'estagio' } };
-function rgAddJor(tipo){ rgMuda(function(p){ p.jornadas = p.jornadas || {}; var k = 'j' + (Object.keys(p.jornadas).length + 1); while (p.jornadas[k]) k += '_2';
-  p.jornadas[k] = JSON.parse(JSON.stringify(RG_JOR_MODELO[tipo] || { nome: '', controle: true, dias: 'ciclica' })); p.jornadas[k].marc = [];
-  // quem a tela mostrava como "Padrão" só por falta de jornada volta a poder receber a sugestão
-  if (p.jornadas[k].sugere) Object.keys(p.jornada_pessoas || {}).forEach(function(m){ if (p.jornada_pessoas[m].j === 'padrao') delete p.jornada_pessoas[m]; }); }); RG_SEC['Parâmetros de jornada'] = true; }
-function rgRemJor(i){ rgMuda(function(p){ var k = Object.keys(p.jornadas || {})[i]; delete p.jornadas[k]; }); }
 function rgJorSet(){ if (!RG || !RG.edita) return; rgColher(); rgRender(); EL.ctx = null; elStatus('Salve a regra para gravar as jornadas das pessoas'); }
 function rgAddEquipe(){ rgMuda(function(p){ var k = 'E' + (Object.keys(p.equipes).length + 1); while (p.equipes[k]) k += '2'; p.equipes[k] = { nome: 'Nova equipe', normal: Object.keys(p.turnos)[0] || '', dobra: '', dobra_quando: 'antes_folga' }; }); }
 function rgRemEquipe(i){ rgMuda(function(p){ var k = Object.keys(p.equipes)[i]; delete p.equipes[k]; if (p.subequipes) delete p.subequipes[k]; }); }

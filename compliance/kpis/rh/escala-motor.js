@@ -114,7 +114,7 @@
       if (!cic) (fmt === 'seg_sex' ? [1, 2, 3, 4, 5] : fmt === 'seg_sab' ? [1, 2, 3, 4, 5, 6] : ((pj && pj.dow) || [1, 2, 3, 4, 5])).forEach(function (w9) { dw[+w9] = 1; });
       pessoas.push({
         jor: pj ? p.jornada : '', jorNome: pj ? (pj.nome || '') : '', cic: cic, dowT: dw, semFer: fmt === 'seg_sex' || fmt === 'seg_sab',
-        ctrl: !(pj && pj.controle === false), jSem: (pj && pj.semanal != null && pj.semanal !== '' && +pj.semanal > 0) ? +pj.semanal : (+(R.jornada || {}).semanal || 42),
+        ctrl: !(pj && pj.controle === false), jSem: (pj && +p.jsem > 0) ? +p.jsem : (pj && pj.semanal != null && pj.semanal !== '' && +pj.semanal > 0) ? +pj.semanal : (+(R.jornada || {}).semanal || 42),
         tn: (p.turno && turnos[p.turno]) ? p.turno : equipes[p.equipe].normal, proprio: !!(p.turno && turnos[p.turno]),
         curso: (pj && p.curso != null && p.curso !== '') ? +p.curso : -1,
         mat: String(p.matricula), nome: p.nome || '', equipe: p.equipe, sub: p.subequipe || '',
@@ -136,6 +136,9 @@
       if (x.tipo === 'bch_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.bchFixo[idx[dd]] = 1; });   // dia de banco de horas (BCH)
       if (x.tipo === 'trabalha_data') (x.datas || []).forEach(function (dd) { if (idx[dd] != null) pe.trabFixo[idx[dd]] = 1; });
     });
+    // carga menor que a da regra, sem horário próprio: cada dia de trabalho conta as horas da semana divididas pelos dias trabalhados
+    var jReg = +(R.jornada || {}).semanal || 42, fReg = (R.folgas || {}).por_semana == null ? 2 : +R.folgas.por_semana;
+    pessoas.forEach(function (pe) { var nd = pe.cic ? 7 - fReg : Object.keys(pe.dowT).length; pe.hDia = (!pe.proprio && pe.ctrl && pe.jSem < jReg - 1e-9 && nd > 0) ? pe.jSem / nd : null; });
     // sem controle de horas (liderança): não tem compensação de feriado nem banco de horas
     pessoas.forEach(function (pe) { if (!pe.ctrl) { pe.comp = 0; pe.compFixo = []; pe.bchFixo = {}; } });
 
@@ -277,7 +280,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       for (i = 0; i < N; i++) {
         p = P.pessoas[i]; eq = P.equipes[p.equipe];
         // dobra só para quem está na jornada cíclica, com controle de horas e no horário da equipe
-        var td = (p.cic && p.ctrl && !p.proprio) ? P.turnos[eq.dobra] : null; tn = P.turnos[p.tn];
+        var td = (p.cic && p.ctrl && !p.proprio && p.hDia == null) ? P.turnos[eq.dobra] : null; tn = P.turnos[p.tn];
         var antes = eq.dobra_quando !== 'depois_folga', saldo = 0;
         if (!p.ctrl) { for (w = 0; w < S; w++) SD[i * S + w] = NaN; continue; }
         for (w = 0; w < S; w++) {
@@ -285,7 +288,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
           for (d = sw.ini; d <= sw.fim; d++) {
             var s0 = ST[i * D + d];
             if (s0 === C_FORA) cheia = false;
-            else if (s0 === C_T || s0 === C_BH || s0 === C_CU) hb += tn ? tn.horas : 0;
+            else if (s0 === C_T || s0 === C_BH || s0 === C_CU) hb += p.hDia != null ? p.hDia : (tn ? tn.horas : 0);
             else if (s0 === C_CF) hb += P.hFer;
             else if (s0 === C_FX && !P.fxFolga) hb += P.hFx;
           }
@@ -464,7 +467,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         var x = c(p.mat, d2) || { s: p.fora[d2] || 'T' }, w2 = P.semDe[d2], od = outD[d2];
         if (x.s === 'T') {
           var t = P.turnos[x.t] || P.turnos[p.tn];
-          var h = t ? t.horas : 0; proxT = t ? t.chave : null;
+          var h = p.hDia != null ? p.hDia : (t ? t.horas : 0); proxT = t ? t.chave : null;
           r.semanas[w2] += h; r.total += h; r.dias++; od.trab[p.equipe]++;
           if (t) { for (var q2 = 0; q2 < Q; q2++) if (t.cob[q2]) od.quadro[q2].n++; if (t.dobra) r.dobras[w2]++; }
           seqT++; seqO = 0; if (seqT > r.seqMax) r.seqMax = seqT;
@@ -472,7 +475,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
           if (t) usados[t.chave] = 1;
           if (p.cic && seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
         } else if (x.s === 'CU') {   // dia de curso: soma a jornada do dia, não entra no quadro
-          var tc = P.turnos[p.tn], hc = tc ? tc.horas : 0; proxT = tc ? tc.chave : null;
+          var tc = P.turnos[p.tn], hc = p.hDia != null ? p.hDia : (tc ? tc.horas : 0); proxT = tc ? tc.chave : null;
           r.semanas[w2] += hc; r.total += hc; r.dias++; r.curso = (r.curso || 0) + 1;
           seqT++; seqO = 0; if (seqT > r.seqMax) r.seqMax = seqT;
           if (p.cic && seqT === P.maxTrab + 1) al('erro', 'Mais de ' + P.maxTrab + ' dias seguidos de trabalho', p.mat, P.dias[d2]);
@@ -481,7 +484,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
           // compensação de feriado não é hora trabalhada: não soma na semana; ela abate a meta da semana (r.comp)
           if (x.s === 'CF') { r.comp[w2] += P.hFer; }
           else if (x.s === 'BH') {   // banco de horas (BCH): o dia sai do banco, então soma as horas do turno normal da pessoa
-            var tb = P.turnos[p.tn], hb = tb ? tb.horas : 0; r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
+            var tb = P.turnos[p.tn], hb = p.hDia != null ? p.hDia : (tb ? tb.horas : 0); r.semanas[w2] += hb; r.total += hb; r.bch = (r.bch || 0) + hb;
           }
           else if (x.s === 'FX' && !P.fxFolga) { r.semanas[w2] += P.hFx; r.total += P.hFx; }
           else r.folgas++;
