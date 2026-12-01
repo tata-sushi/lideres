@@ -286,7 +286,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         p = P.pessoas[i]; eq = P.equipes[p.equipe];
         // dobra só para quem está na jornada cíclica, com controle de horas e no horário da equipe
         var td = (p.cic && p.ctrl && !p.proprio && p.hDia == null) ? P.turnos[eq.dobra] : null; tn = P.turnos[p.tn];
-        var antes = eq.dobra_quando !== 'depois_folga', saldo = 0;
+        var antes = eq.dobra_quando !== 'depois_folga', livre = eq.dobra_quando === 'livre', saldo = 0;   // livre = dobra em qualquer dia de trabalho, sem vínculo com a folga
         if (!p.ctrl) { for (w = 0; w < S; w++) SD[i * S + w] = NaN; continue; }
         for (w = 0; w < S; w++) {
           var sw = P.semanas[w], cheia = (sw.fim - sw.ini) === 6, hb = 0;
@@ -302,6 +302,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
             var cand = [];
             for (d = sw.ini; d <= sw.fim; d++) {
               if (ST[i * D + d] !== C_T || TU[i * D + d] !== p.tn) continue;
+              if (livre) { cand.push(d); continue; }
               var viz = antes ? d + 1 : d - 1;
               if (viz < 0 || viz >= D) continue;
               var sv = ST[i * D + viz];
@@ -316,6 +317,11 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
               var best = -1, bs = -1e9;
               for (k = 0; k < cand.length; k++) {
                 d = cand[k]; if (TU[i * D + d] === eq.dobra) continue;
+                if (livre && P.interMin != null) {       // dobra livre: não pode quebrar o descanso entre jornadas com o dia anterior nem com o seguinte
+                  var sa9 = d > 0 ? ST[i * D + d - 1] : 0, sp9 = d + 1 < D ? ST[i * D + d + 1] : 0, ds9;
+                  if (sa9 === C_T || sa9 === C_CU) { ds9 = descanso(P, TU[i * D + d - 1], eq.dobra); if (ds9 != null && ds9 < P.interMin) continue; }
+                  if (sp9 === C_T || sp9 === C_CU) { ds9 = descanso(P, eq.dobra, TU[i * D + d + 1] || p.tn); if (ds9 != null && ds9 < P.interMin) continue; }
+                }
                 var sc = 0;
                 for (q = 0; q < Q; q++) {
                   var r = req(P, P.quadro[q], d), c = cnt[d * Q + q];
