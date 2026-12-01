@@ -181,7 +181,11 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
 
     // domingo de folga: resto do ciclo por pessoa, equilibrado por equipe (e espalhado na subequipe)
     var dom = new Int8Array(N), cont = {};
-    P.pessoas.forEach(function (p, i) { if (!p.cic) { dom[i] = -1; return; } cont[p.equipe] = cont[p.equipe] || 0; dom[i] = cont[p.equipe]++ % P.domCada; });
+    // cada equipe começa o rodízio num domingo diferente, para equipes pequenas não folgarem todas no mesmo domingo
+    var eqOrd = {}, nEq = 0;
+    P.pessoas.forEach(function (p, i) { if (!p.cic) { dom[i] = -1; return; }
+      if (eqOrd[p.equipe] == null) eqOrd[p.equipe] = nEq++;
+      cont[p.equipe] = cont[p.equipe] || 0; dom[i] = (eqOrd[p.equipe] + cont[p.equipe]++) % P.domCada; });
 
     // disponibilidade e cota de folgas por pessoa × semana
     var disp = [], cota = [];
