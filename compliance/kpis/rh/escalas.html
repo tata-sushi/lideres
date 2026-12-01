@@ -2565,6 +2565,8 @@ function elabParams(){
 }
 // Jornadas especiais: as regras ficam em Parâmetros de jornada (regra.jornada.especiais) e quem faz cada uma
 // é apontado em Particularidades da equipe → Jornada de pessoas (regra.pessoas_jornada)
+// a regra usa jornadas especiais? (regra antiga, sem a marca: usa se já tiver alguém apontado)
+function elJeUsa(p){ var j = (p && p.jornada) || {}; return j.especiais_usa == null ? !!((p && p.pessoas_jornada) || []).length : !!j.especiais_usa; }
 var EL_JOR = { lid: { nome: 'LIDERANÇA', rot: 'Liderança (sem controle de horas)' }, apr: { nome: 'APRENDIZ', rot: 'Jovem aprendiz' }, est: { nome: 'ESTAGIÁRIO', rot: 'Estagiário' },
   red: { nome: 'REDUZIDA', rot: 'Jornada reduzida' }, sab: { nome: 'SÁBADO MEIO PERÍODO', rot: 'Sábado meio período' } };
 function elabMontaCtx(bruto, params){
@@ -2580,7 +2582,7 @@ function elabMontaCtx(bruto, params){
                      red: { nome: EL_JOR.red.nome, semanal: hs9(JE.red) }, sab: { nome: EL_JOR.sab.nome } };
   regra.turnos = regra.turnos || {};
   if (JE.sab && JE.sab[0] && JE.sab[1]) regra.turnos['j:sab'] = { nome: 'Sábado meio período', marc: [[JE.sab[0], JE.sab[1]]], jor: true };
-  var pj9 = {}; (regra.pessoas_jornada || []).forEach(function(x){ if (x && x.matricula && EL_JOR[x.j]) pj9[String(x.matricula)] = x; });
+  var pj9 = {}; (elJeUsa(regra) ? (regra.pessoas_jornada || []) : []).forEach(function(x){ if (x && x.matricula && EL_JOR[x.j]) pj9[String(x.matricula)] = x; });
   pes = pes.map(function(x){ var e9 = pj9[String(x.matricula)]; if (!e9) return x;
     var y = Object.assign({}, x, { jornada: e9.j });
     if (e9.j === 'apr' && e9.curso != null && e9.curso !== '') y.curso = +e9.curso;
@@ -2736,7 +2738,6 @@ function elabRender(){
     // uma linha por vaga usada no período, mais uma linha livre para você incluir um extra onde o cálculo não pediu
     var max = 0; av.dias.forEach(function(d){ var n = ((d.vagas || {})[k] || []).length; if (n > max) max = n; });
     var nomeEq = (av.equipes.filter(function(e){ return e.chave === k; })[0] || {}).nome || k;
-    if (!extrasCab) { extrasCab = true; h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>Extras</span></td></tr>'; }
     var trava = EL.status === 'publicada' ? ' disabled' : '';
     for (var n = 1; n <= max + 1; n++) {
       var tot = 0;
@@ -2753,12 +2754,12 @@ function elabRender(){
       h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
     }
   }
-  var extrasCab = false;
+  var eqAnt = null;   // as linhas de extra de cada equipe ficam logo abaixo das pessoas dela
   av.ordem.forEach(function(m){
     var p = porMat[m] || {}, r = av.pessoas[m], linha = (EL.grade.cel || {})[m] || {};
     var g = (av.equipes.filter(function(e){ return e.chave === p.equipe; })[0] || {}).nome || p.equipe;   // grupo só por equipe
     var ini = p.subequipe ? '(' + String(p.subequipe).trim().charAt(0).toUpperCase() + ')' : '';          // inicial da subequipe depois do nome
-    if (g !== grupo) { grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>'+esc(g)+'</span></td></tr>'; }
+    if (g !== grupo) { if (eqAnt != null) linhasExtra(eqAnt); eqAnt = p.equipe; grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>'+esc(g)+'</span></td></tr>'; }
     h += '<tr><td class="el-nome" title="'+esc(p.nome + (p.subequipe ? ' — ' + p.subequipe : ''))+'"><span class="el-nm"><span>'+esc(p.nome)+'</span>'+(ini ? '<b>'+esc(ini)+'</b>' : '')+(r.jorNome ? '<b title="Jornada: '+esc(r.jorNome)+(r.ctrl === false ? ' — sem controle de horas' : ' — '+EscalaMotor.fmtH(r.jSem)+' por semana')+'">'+esc(String(r.jorNome).trim().slice(0, 3).toUpperCase())+'</b>' : '')+'</span></td>';
     av.dias.forEach(function(d){ h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     if (r.ctrl === false) {   // sem controle de horas (liderança): não confere horas
@@ -2775,7 +2776,7 @@ function elabRender(){
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length + 1e-9 ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
        + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
   });
-  av.equipes.forEach(function(e){ linhasExtra(e.chave); });   // os extras vêm depois de toda a equipe
+  if (eqAnt != null) linhasExtra(eqAnt);   // extras da última equipe
 
   // rodapé: quadro por horário, extras e folgas por dia
   // linhas de conferência: vermelho = abaixo do necessário, âmbar = acima; o último bloco soma o período
@@ -3118,7 +3119,7 @@ function elabAbrirRegras(auto){
     hideLoading();
     if (r.error) { erroRPC(r.error); return; }
     var d = r.data;
-    RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar,
+    RG = { id: d.id, unidade: d.unidade, departamento: d.departamento, p: JSON.parse(JSON.stringify(d.params || {})), pessoas: d.pessoas || [], edita: !!d.pode_editar, adm: !!d.pode_jornada,
            vinc: rgVinc(d.pessoas), salvas: Object.keys((d.params || {}).equipes || {}), pend: {}, fechado: fechado };
     // se a regra tiver algum dado inesperado, a tela avisa em vez de ficar em branco
     try { rgNormParams(RG.p); rgNormAlt(RG.p, RG.vinc); rgNormEquipes(RG.p); elabEstadoCarregar(d.id, function(){ try { rgRender(); elabChips(); } catch (e2) { document.getElementById('el-regra-box').innerHTML = '<div class="el-aviso"><span>Não foi possível abrir a regra deste departamento (' + esc(e2 && e2.message || e2) + '). Avise o suporte.</span></div>'; } }); }
@@ -3140,7 +3141,7 @@ function elabNovaRegra(){
     var l = r.data || [];
     if (!l.length) { hideLoading(); toast('Todos os departamentos já têm regra.'); return; }
     RG_SEC['Departamento'] = true; RG_SEC['Parâmetros de equipe'] = true;   // em regra nova, o que precisa ser preenchido já vem aberto
-    RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, vinc: {}, salvas: [], pend: {} };
+    RG = { id: null, deptos: l, dep: 0, fechado: false, p: JSON.parse(JSON.stringify(RG_PADRAO)), pessoas: [], edita: true, adm: true, vinc: {}, salvas: [], pend: {} };
     rgNormParams(RG.p); rgNormEquipes(RG.p);
     rgCarregaPessoasDepto();
   }, function(e){ hideLoading(); erroRPC(e); });
@@ -3194,25 +3195,30 @@ function rgRender(){
     return '<div class="el-rg-sec'+(ab ? '' : ' fechada')+'" data-sec="'+esc(t)+'"><div class="el-rg-sec-cab"><button type="button" class="el-rg-seta" onclick="rgSecToggle(this)" title="Abrir ou recolher" aria-label="Abrir ou recolher '+esc(t)+'"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button><h4>'+t+'</h4></div>'+(sub ? '<p>'+sub+'</p>' : ''); }
   function rm(fn, i){ return RG.edita ? '<button class="btn-icon btn-icon--danger" onclick="'+fn+'('+i+')" title="Remover" aria-label="Remover"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' : ''; }
   function add(fn, rot){ return RG.edita ? '<button class="btn-link" onclick="'+fn+'()">+ '+rot+'</button>' : ''; }
-  var JE = J.especiais || {}, jk = Object.keys(EL_JOR), PJ = p.pessoas_jornada || [];
+  var JE = J.especiais || {}, jk = Object.keys(EL_JOR), PJ = p.pessoas_jornada || [], jeUsa = elJeUsa(p);
   var tk = rgTurnosEq(p), ek = Object.keys(p.equipes || {});   // horários de dobra (alt) não são equipes: aparecem embaixo da equipe dona
   function optT(sel, vazio){ return (vazio ? '<option value="">— não tem —</option>' : '') + tk.map(function(k){ return '<option value="'+esc(k)+'"'+(k === sel ? ' selected' : '')+'>'+esc(p.turnos[k].nome || k)+'</option>'; }).join(''); }
-  function optP(sel){ return '<option value="">—</option>' + RG.pessoas.map(function(x){ return '<option value="'+esc(x.matricula)+'"'+(String(x.matricula) === String(sel) ? ' selected' : '')+'>'+esc(x.nome)+'</option>'; }).join(''); }
+  function optP(sel){ return '<option value="">—</option>' + ((sel && !RG.pessoas.some(function(x){ return String(x.matricula) === String(sel); })) ? '<option value="'+esc(sel)+'" selected>(colaborador fora do seu time)</option>' : '') + RG.pessoas.map(function(x){ return '<option value="'+esc(x.matricula)+'"'+(String(x.matricula) === String(sel) ? ' selected' : '')+'>'+esc(x.nome)+'</option>'; }).join(''); }
 
   var cab = '<div class="el-aviso" style="margin-bottom:0"><span style="display:flex;align-items:center;gap:10px">'
     + '<button class="btn-icon" onclick="rgToggle()" title="Recolher ou abrir a regra" aria-label="Recolher ou abrir a regra"><svg id="rg-seta" viewBox="0 0 24 24" style="transition:transform .15s'+(RG.fechado ? ';transform:rotate(-90deg)' : '')+'"><polyline points="6 9 12 15 18 9"/></svg></button>'
-    + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura (quem altera é o administrador da escala)')+'</span></span><span class="el-acoes">'
+    + '<span><b>'+(RG.id ? 'Regra · '+esc(RG.unidade+' · '+RG.departamento) : 'Nova regra')+'</b>'+(RG.edita ? '' : ' — somente leitura')+'</span></span><span class="el-acoes">'
     + (!RG.id && EL.regras.length ? '<button class="btn-link" onclick="elabAbrirRegras(true)">Cancelar</button>' : '') + '</span></div>';
   if (!RG.id) h += sec('Departamento', 'A regra vale para um departamento de uma unidade.') + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Unidade · departamento</span><select class="esc-select" id="rg-depto" onchange="rgTrocaDepto()">'
     + RG.deptos.map(function(x, i){ return '<option value="'+i+'"'+(i === RG.dep ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+' ('+x.pessoas+')</option>'; }).join('') + '</select></div></div></div>';
 
-  h += sec('Parâmetros de jornada', 'Definidos pelo RH: valem para a regra inteira e só o administrador da escala altera. Horas no formato 00:00.') + '<div class="el-campos">' + hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-tol', 'Tolerância', J.tolerancia)
+  // o primeiro bloco (horas, intervalos e formato da jornada) é do RH: só o administrador da escala altera; o resto da regra o líder pode alterar
+  var disG = dis; dis = RG.adm ? '' : ' disabled';
+  var jorCampos = hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-tol', 'Tolerância', J.tolerancia)
     + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos) + hora('rg-j-fer', 'Horas do feriado / comp.', J.feriado_horas) + hora('rg-j-imin', 'Intervalo intrajornada mín.', J.intra_min) + hora('rg-j-imax', 'Intervalo intrajornada máx.', J.intra_max)
     + hora('rg-j-inter', 'Descanso interjornada mín.', J.inter_min)
     + '<div class="esc-uni"><span class="esc-uni-label">Formato da jornada</span><select class="esc-select" id="rg-j-dias"'+dis+'>'
-      + [['ciclica', 'Cíclica: folgas distribuídas pela regra'], ['seg_sex', 'Segunda a sexta']].map(function(o){ return '<option value="'+o[0]+'"'+((J.dias || 'ciclica') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>'
+      + [['ciclica', 'Cíclica: folgas distribuídas pela regra'], ['seg_sex', 'Segunda a sexta']].map(function(o){ return '<option value="'+o[0]+'"'+((J.dias || 'ciclica') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>';
+  dis = disG;
+  h += sec('Parâmetros de jornada', 'Horas, intervalos e formato da jornada são definidos pelo RH: só o administrador da escala altera. Horas no formato 00:00.') + '<div class="el-campos">' + jorCampos
+    + '<div class="esc-uni"><span class="esc-uni-label">Jornadas especiais</span><select class="esc-select" id="rg-je-usa" onchange="rgColher();rgRender()"'+dis+'><option value="0">Não tem</option><option value="1"'+(jeUsa ? ' selected' : '')+'>Tem: aprendiz, estagiário, reduzida…</option></select></div>'
     + '</div>'
-    + '<h4 style="margin-top:10px">Jornadas especiais</h4><p>Regras de quem não segue a jornada da equipe. Quem faz cada uma você aponta em Particularidades da equipe, em "Jornada de pessoas".</p>'
+    + (!jeUsa ? '' : '<h4 style="margin-top:10px">Jornadas especiais</h4><p>Regras de quem não segue a jornada da equipe. Quem faz cada uma você aponta em Particularidades da equipe, em "Jornada de pessoas".</p>'
     + '<div class="el-campos">' + hora('rg-je-apr', 'Jovem aprendiz: horas por semana', JE.apr == null ? 30 : JE.apr, true) + hora('rg-je-est', 'Estagiário: horas por semana', JE.est == null ? 30 : JE.est, true)
     + hora('rg-je-red', 'Jornada reduzida: horas por semana', JE.red == null ? 30 : JE.red, true)
     + '<div class="esc-uni"><span class="esc-uni-label">Sábado meio período: entrada</span><input class="el-input" type="time" id="rg-je-sab-e" value="'+esc((JE.sab || [])[0] || '')+'"'+dis+'></div>'
@@ -3223,7 +3229,7 @@ function rgRender(){
     + '<li><b>Sábado meio período:</b> no sábado a pessoa faz o horário informado acima. Na jornada de segunda a sexta, ela trabalha também nesse sábado.</li>'
     + '<li>Quem faz menos horas que a equipe não dobra, e cada dia de trabalho conta as horas da semana divididas pelos dias trabalhados (30:00 em 5 dias = 6:00 por dia).</li>'
     + '<li>Quem tem dias de folga fixos trabalha nos outros dias: as regras de domingo, folga casada, dias seguidos e dobra não valem para ele.</li>'
-    + '</ul></div>';
+    + '</ul>') + '</div>';
   h += sec('Parâmetros de folgas', 'Definidos de forma geral para a regra.') + '<div class="el-campos">' + num('rg-f-sem', 'Folgas por semana', F.por_semana) + num('rg-f-dom', 'Domingo: 1 a cada (semanas)', F.domingo_cada)
     + '<div class="esc-uni"><span class="esc-uni-label">Folga de aniversário no dia</span><select class="esc-select" id="el-aniv" onchange="elabAnivSet()"><option value="1">Sim: substitui uma folga da semana</option><option value="0"'+(EL.anivFolga === false ? ' selected' : '')+'>Não: a folga pode ser em outro dia</option></select></div></div>'
     + '<h4 style="margin-top:10px">Regras fixas</h4><ul class="el-rg-lista">'
@@ -3298,14 +3304,14 @@ function rgRender(){
           + cp('Subequipe', '<select class="esc-select" data-c="sub"'+dis+'><option value="">—</option>'+rgSubsTodas(p).map(function(sb){ return '<option'+(a9.subequipe === sb ? ' selected' : '')+'>'+esc(sb)+'</option>'; }).join('')+'</select>')
           + cp('Início', '<input class="el-input" type="date" data-c="inicio" value="'+esc(a9.inicio || '')+'"'+dis+'>', true) + rm('rgRemAdm', i9) + '</div>'; }).join('')
     + add('rgAddAdm', 'admissão')
-    + '<h4 style="margin-top:10px">Jornada de pessoas</h4><p>Quem tem jornada especial. Escolha o colaborador e a jornada; para o jovem aprendiz, o dia do curso. Marque os dias de folga fixos, se houver: a pessoa trabalha nos outros dias. As regras de cada jornada estão em Parâmetros de jornada.</p>'
+    + (!jeUsa ? '' : '<h4 style="margin-top:10px">Jornada de pessoas</h4><p>Quem tem jornada especial. Escolha o colaborador e a jornada; para o jovem aprendiz, o dia do curso. Marque os dias de folga fixos, se houver: a pessoa trabalha nos outros dias. As regras de cada jornada estão em Parâmetros de jornada.</p>'
     + PJ.map(function(x, i){
         return '<div class="el-rg-linha el-rg-rot rg-jp">' + cp('Colaborador', '<select class="esc-select" data-c="p1"'+dis+'>'+optP(x.matricula)+'</select>')
           + cp('Jornada', '<select class="esc-select" data-c="j" onchange="rgColher();rgRender()"'+dis+'><option value="">— jornada —</option>'+jk.map(function(k){ return '<option value="'+k+'"'+(x.j === k ? ' selected' : '')+'>'+EL_JOR[k].rot+'</option>'; }).join('')+'</select>')
           + (x.j === 'apr' ? cp('Dia do curso', '<select class="esc-select" data-c="curso"'+dis+'><option value="">—</option>'+EL_DOW.map(function(nm, w){ return '<option value="'+w+'"'+(x.curso != null && x.curso !== '' && +x.curso === w ? ' selected' : '')+'>'+nm+'</option>'; }).join('')+'</select>', true) : '')
           + '<div class="el-rg-cp" style="flex:2 1 300px"><span class="esc-uni-label">Dias de folga fixos</span><div class="el-rg-dias" style="justify-content:flex-start;min-height:38px;align-items:center">'
           + EL_DOW.map(function(nm, w){ return '<label><input type="checkbox" data-c="fg" value="'+w+'"'+((x.folgas || []).indexOf(w) >= 0 ? ' checked' : '')+dis+'> '+nm+'</label>'; }).join('') + '</div></div>' + rm('rgRemJp', i) + '</div>'; }).join('')
-    + add('rgAddJp', 'pessoa')
+    + add('rgAddJp', 'pessoa'))
     + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'Escolha o colaborador, a prioridade e escreva a preferência. A operação tem prioridade: elas aparecem na conferência da escala para você considerar ao ajustar.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
   if (RG.id) {
     (p.particularidades || []).forEach(function(x, i){
@@ -3362,12 +3368,17 @@ function rgColher(){
   if (!RG || !RG.edita) return;
   var dsel = document.getElementById('rg-depto'); if (dsel) RG.dep = +dsel.value || 0;
   var p = RG.p, g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; }, n = function(id, d){ var v = parseFloat(g(id)); return isNaN(v) ? d : v; }, nh = function(id, d){ var v = rgHoraDe(g(id)); return v == null ? d : v; };
-  p.jornada = Object.assign({}, p.jornada, { dias: g('rg-j-dias') === 'seg_sex' ? 'seg_sex' : 'ciclica', semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4) });
-  ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = rgHoraDe(g(kv[1])); if (v == null) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
+  p.jornada = p.jornada || {};
+  if (RG.adm !== false) p.jornada = Object.assign({}, p.jornada, { dias: g('rg-j-dias') === 'seg_sex' ? 'seg_sex' : 'ciclica', semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4) });
+  if (RG.adm !== false) ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = rgHoraDe(g(kv[1])); if (v == null) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
   // jornadas especiais (regras) e as pessoas que fazem cada uma
-  var hje = function(id){ var v = rgHoraDe(g(id)); return v != null && v > 0 ? v : 30; }, sbe = g('rg-je-sab-e'), sbs = g('rg-je-sab-s');
-  p.jornada.especiais = { apr: hje('rg-je-apr'), est: hje('rg-je-est'), red: hje('rg-je-red'), sab: (sbe && sbs) ? [sbe, sbs] : null };
-  p.pessoas_jornada = [].map.call(document.querySelectorAll('.rg-jp'), function(l){
+  var usaAntes = elJeUsa(p), selUsa = document.getElementById('rg-je-usa');
+  if (selUsa) p.jornada.especiais_usa = selUsa.value === '1';
+  if (document.getElementById('rg-je-apr')) {     // o bloco só está na tela quando a regra usa jornadas especiais
+    var hje = function(id){ var v = rgHoraDe(g(id)); return v != null && v > 0 ? v : 30; }, sbe = g('rg-je-sab-e'), sbs = g('rg-je-sab-s');
+    p.jornada.especiais = { apr: hje('rg-je-apr'), est: hje('rg-je-est'), red: hje('rg-je-red'), sab: (sbe && sbs) ? [sbe, sbs] : null };
+  }
+  if (usaAntes) p.pessoas_jornada = [].map.call(document.querySelectorAll('.rg-jp'), function(l){
     var q = function(k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? e.value : ''; }, o = { matricula: q('p1'), j: q('j') }, cu = q('curso');
     if (o.j === 'apr' && cu !== '') o.curso = +cu;
     o.folgas = [].filter.call(l.querySelectorAll('[data-c="fg"]'), function(c9){ return c9.checked; }).map(function(c9){ return +c9.value; });
@@ -3464,7 +3475,7 @@ function rgSalvar(){
     if (x.tipo === 'nao_coincidir_folga' ? (x.matriculas || []).length < 2 : !x.matricula) erro = erro || 'Preferência sem colaborador escolhido. Se é alguém que ainda vai entrar, cadastre em Novas admissões.';
     if (x.tipo === 'texto' && !x.texto) erro = erro || 'Escreva a preferência do colaborador (ou remova a linha).'; });
   var vistos = {};
-  (p.pessoas_jornada || []).forEach(function(x){
+  (elJeUsa(p) ? (p.pessoas_jornada || []) : []).forEach(function(x){
     if (!x.matricula || !x.j) erro = erro || 'Jornada de pessoas: escolha o colaborador e a jornada (ou remova a linha).';
     else if (vistos[x.matricula]) erro = erro || 'Jornada de pessoas: o mesmo colaborador aparece em duas linhas.';
     else if (x.folgas.length > 6) erro = erro || 'Jornada de pessoas: não dá para marcar os sete dias como folga.';
