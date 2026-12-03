@@ -73,8 +73,8 @@
     // turnos: horas e cobertura de cada ponto do quadro
     var quadro = (R.quadro || []).map(function (q) { return { id: q.id, rotulo: q.rotulo, hora: q.hora, m: mins(q.hora), modo: q.modo || 'presente', min: +q.min || 0, max: +q.max || 0 }; });
     var turnos = {}, tk = Object.keys(R.turnos || {});
-    tk.forEach(function (k) {
-      var t = R.turnos[k], h = 0, cob = [];
+    function mkTurno(k, t) {
+      var h = 0, cob = [];
       var pares = (t.marc || []).map(function (p) { var a = mins(p[0]), b = mins(p[1]); if (b <= a) b += 1440; h += (b - a) / 60; return [a, b]; });
       quadro.forEach(function (q) {
         var c = false;
@@ -88,9 +88,12 @@
       var seq = [], base = 0, ant = -1;
       (t.marc || []).forEach(function (p) { var a = mins(p[0]) + base; if (ant >= 0 && a < ant) { a += 1440; base += 1440; } var b = mins(p[1]) + base; if (b <= a) { b += 1440; base += 1440; } seq.push([a, b]); ant = b; });
       var gaps = []; for (var gi = 1; gi < seq.length; gi++) gaps.push(seq[gi][0] - seq[gi - 1][1]);
-      turnos[k] = { chave: k, nome: t.nome || k, marc: t.marc || [], horas: h, cob: cob, dobra: !!t.dobra,
-                    ini: seq.length ? seq[0][0] : null, fim: seq.length ? seq[seq.length - 1][1] : null, gaps: gaps };
-    });
+      return { chave: k, nome: t.nome || k, marc: t.marc || [], horas: h, cob: cob, dobra: !!t.dobra,
+               ini: seq.length ? seq[0][0] : null, fim: seq.length ? seq[seq.length - 1][1] : null, gaps: gaps };
+    }
+    tk.forEach(function (k) { turnos[k] = mkTurno(k, R.turnos[k]); });
+    // horário livre de uma célula ({ s:'T', m:[[entrada,saída],…] }): vira um horário só daquela marcação
+    function livre(marc) { var k = 'm:' + JSON.stringify(marc); if (!turnos[k]) turnos[k] = mkTurno(k, { nome: 'Horário livre', marc: marc }); return turnos[k]; }
     var equipes = R.equipes || {};
     var eqK = Object.keys(equipes);
 
@@ -149,7 +152,7 @@
     var J = R.jornada || {}, F = R.folgas || {};
     return {
       R: R, D: D, dias: dias, dow: dow, idx: idx, semanas: semanas, semDe: semDe, domingos: domingos,
-      fechado: fechado, feriado: feriado, semExtra: semExtra, fortes: fortes, forteD: forteD, quadro: quadro, turnos: turnos,
+      livre: livre, fechado: fechado, feriado: feriado, semExtra: semExtra, fortes: fortes, forteD: forteD, quadro: quadro, turnos: turnos,
       equipes: equipes, eqK: eqK, pessoas: pessoas, pIdx: pIdx,
       intraMin: J.intra_min == null ? null : +J.intra_min * 60, intraMax: J.intra_max == null ? null : +J.intra_max * 60,
       interMin: J.inter_min == null ? null : +J.inter_min * 60,
@@ -481,7 +484,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
         antT = proxT; proxT = null;
         var x = c(p.mat, d2) || { s: p.fora[d2] || 'T' }, w2 = P.semDe[d2], od = outD[d2];
         if (x.s === 'T') {
-          var t = P.turnos[x.t] || P.turnos[p.tn];
+          var t = (x.m && x.m.length) ? P.livre(x.m) : (P.turnos[x.t] || P.turnos[p.tn]);
           var h = p.hDia != null ? p.hDia : (t ? t.horas : 0); proxT = t ? t.chave : null;
           r.semanas[w2] += h; r.total += h; r.dias++; od.trab[p.equipe]++;
           if (t) { for (var q2 = 0; q2 < Q; q2++) if (t.cob[q2]) od.quadro[q2].n++; if (t.dobra) r.dobras[w2]++; }

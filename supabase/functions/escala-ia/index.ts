@@ -8,6 +8,9 @@
 //   (cada um é opcional: o que faltar cai no do gerar-cardapio — LLM_API_KEY, LLM_API_URL, LLM_MODEL)
 //
 // POST { regra_id, inicio, fim, notas: [{ data, texto }] }
+// POST { modo: 'importar', regra_id, inicio, fim, arquivo: { tipo: 'texto'|'pdf'|'imagem', nome, mime, conteudo } }
+//   lê uma escala pronta (planilha já convertida em texto, PDF ou foto) e devolve, para cada pessoa do
+//   departamento, o horário ou a folga de cada dia do período. O arquivo não é guardado.
 // Acesso: o contexto é lido com o login de quem chama (tata_plus.escala_elab_contexto confere
 // página, botão "Elaborar escala" e o time). Sem login ou sem permissão, não chega na IA.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -53,7 +56,62 @@ SAÍDA: apenas JSON válido, sem texto fora dele, no formato
 {"itens":[{"id":"<id do item>","entendido":true,"resumo":"frase curta em português do que será aplicado","restricoes":[…]}]}
 Devolva um objeto para CADA item recebido, com o mesmo id.`
 
+const SYSTEM_IMP = `Você lê a escala de trabalho de uma equipe de restaurante, montada por um líder numa planilha,
+num PDF ou numa foto, e a transcreve em JSON. Um programa confere e usa o que você devolver; por isso
+transcreva só o que está no arquivo. Não invente horário, folga nem pessoa. O que não der para ler com
+segurança, marque como "?".
+
+O QUE VOCÊ RECEBE: o PERÍODO, a lista de DATAS (na ordem), as PESSOAS do departamento (matrícula e nome),
+os HORÁRIOS DA REGRA (chave e marcações de entrada e saída) e o ARQUIVO.
+
+COMO TRANSCREVER:
+- Cada linha de pessoa do arquivo vira um objeto. "nome" é o nome como está no arquivo. "matricula" é a
+  matrícula da pessoa da lista PESSOAS que corresponde a esse nome; nome parcial ou apelido só vale se
+  apontar para UMA pessoa da lista; na dúvida, use null.
+- "dias" é uma lista com EXATAMENTE um código por data da lista DATAS, na mesma ordem.
+- Código de um dia de trabalho: a chave do horário. Se as marcações do dia forem iguais às de um horário
+  da regra, use a chave da regra. Se forem diferentes, crie uma chave nova (h1, h2, …) e declare em
+  "horarios" as marcações, no formato [["HH:MM","HH:MM"], …] (um par entrada/saída por período, até 3).
+- Códigos de dia sem trabalho: "F" folga · "FA" folga de aniversário · "CF" folga ou compensação de
+  feriado · "BH" banco de horas · "FE" férias · "FX" loja fechada · "CU" curso.
+- "?" quando o dia não aparece no arquivo ou não dá para ler.
+- Se o arquivo trouxer só dias da semana ou só o dia do mês, alinhe com as DATAS do período. Se o arquivo
+  for de outro período ou não for uma escala, devolva "pessoas": [] e explique em "avisos".
+- Em "avisos", escreva em português, em frases curtas, o que o líder precisa conferir (trecho ilegível,
+  nome em dúvida, horário estranho).
+
+SAÍDA: apenas JSON válido, sem texto fora dele, no formato
+{"horarios":{"h1":[["08:00","12:00"],["13:00","17:00"]]},"pessoas":[{"nome":"…","matricula":"…","dias":["manha","F","h1","?"]}],"avisos":["…"]}`
+
 type Item = { id: string; origem: string; texto: string; matricula?: string; prioridade?: string; data?: string }
+
+// Nada do que a IA devolve na importação é usado sem conferir: pessoa tem que ser da lista, o código do dia
+// tem que ser um horário da regra, um horário declarado com marcações válidas ou um tipo de folga conhecido.
+const FOLGAS_IMP = new Set(['F', 'FA', 'CF', 'BH', 'FE', 'FX', 'CU'])
+export function conferirImportacao(lido: any, datas: string[], mats: Set<string>, turnosRegra: Set<string>) {
+  const hhmm = (v: any) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
+  const horarios: Record<string, string[][]> = {}
+  Object.keys(lido?.horarios || {}).slice(0, 60).forEach((k) => {
+    const m = lido.horarios[k]
+    if (Array.isArray(m) && m.length >= 1 && m.length <= 3 && m.every((p: any) => Array.isArray(p) && p.length === 2 && hhmm(p[0]) && hhmm(p[1]))) horarios[k] = m.map((p: any) => [p[0], p[1]])
+  })
+  const pessoas: any[] = [], nao: string[] = [], vistos = new Set<string>()
+  ;(Array.isArray(lido?.pessoas) ? lido.pessoas : []).slice(0, 200).forEach((x: any) => {
+    const nome = String(x?.nome ?? '').slice(0, 80), m = x?.matricula == null ? '' : String(x.matricula)
+    if (!m || !mats.has(m) || vistos.has(m)) { if (nome) nao.push(nome); return }
+    vistos.add(m)
+    const dias: Record<string, any> = {}
+    ;(Array.isArray(x.dias) ? x.dias : []).slice(0, datas.length).forEach((c: any, i: number) => {
+      const cod = String(c ?? '')
+      if (turnosRegra.has(cod)) dias[datas[i]] = { s: 'T', t: cod }
+      else if (horarios[cod]) dias[datas[i]] = { s: 'T', m: horarios[cod] }
+      else if (FOLGAS_IMP.has(cod)) dias[datas[i]] = { s: cod }
+    })
+    pessoas.push({ matricula: m, nome, dias })
+  })
+  const avisos = (Array.isArray(lido?.avisos) ? lido.avisos : []).slice(0, 12).map((t: any) => String(t).slice(0, 240)).filter(Boolean)
+  return { pessoas, nao_encontrados: nao.slice(0, 40), avisos }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -76,6 +134,56 @@ Deno.serve(async (req) => {
     const R = (ctx as any)?.regra?.params || {}
     const pessoas: any[] = ((ctx as any)?.pessoas || []).filter((p: any) => p.equipe)
     const mats = new Set(pessoas.map((p) => String(p.matricula)))
+
+    // ── modo importar: ler uma escala pronta ─────────────────────────────────────────────
+    if (body.modo === 'importar') {
+      const arq = body.arquivo || {}
+      const tipo = String(arq.tipo || ''), conteudo = String(arq.conteudo || '')
+      if (!['texto', 'pdf', 'imagem'].includes(tipo) || !conteudo) return json({ error: 'envie o arquivo da escala' }, 400)
+      if (conteudo.length > 6_000_000) return json({ error: 'arquivo grande demais' }, 400)
+      if (!pessoas.length) return json({ error: 'Nenhuma pessoa com equipe definida nesta regra.' }, 400)
+      const datas: string[] = []
+      for (let d = new Date(inicio + 'T12:00:00'); datas.length < 35; d.setDate(d.getDate() + 1)) { const iso = d.toISOString().slice(0, 10); if (iso > fim) break; datas.push(iso) }
+      const dsem = (iso: string) => DOW[new Date(iso + 'T12:00:00').getDay()]
+      const turnosRegra = Object.keys(R.turnos || {}).filter((k) => Array.isArray(R.turnos[k]?.marc) && R.turnos[k].marc.length)
+      const texto = [
+        `PERÍODO: de ${inicio} a ${fim} (${datas.length} dias).`,
+        '', 'DATAS (nesta ordem):', datas.map((d, i) => `${i + 1}. ${d} (${dsem(d)})`).join('\n'),
+        '', 'PESSOAS (matrícula | nome):', pessoas.map((p) => `- ${p.matricula} | ${p.nome}`).join('\n'),
+        '', 'HORÁRIOS DA REGRA (chave | nome | marcações):',
+        turnosRegra.map((k) => `- ${k} | ${R.turnos[k].nome || k} | ${JSON.stringify(R.turnos[k].marc)}`).join('\n'),
+        '', tipo === 'texto' ? 'ARQUIVO (planilha convertida em texto, uma aba por bloco):\n' + conteudo.slice(0, 120000) : 'ARQUIVO: em anexo (' + String(arq.nome || 'escala').slice(0, 120) + ').',
+      ].join('\n')
+      const mime = String(arq.mime || (tipo === 'pdf' ? 'application/pdf' : 'image/jpeg'))
+      const conteudoUser: any = tipo === 'texto' ? texto
+        : tipo === 'pdf' ? [{ type: 'text', text: texto }, { type: 'file', file: { filename: String(arq.nome || 'escala.pdf').slice(0, 120), file_data: `data:${mime};base64,${conteudo}` } }]
+        : [{ type: 'text', text: texto }, { type: 'image_url', image_url: { url: `data:${mime};base64,${conteudo}` } }]
+      const pref = Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
+      const resv = Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
+      const chama = (modelo: string) => {
+        const corpo: any = { model: modelo, max_tokens: 16000, messages: [{ role: 'system', content: SYSTEM_IMP }, { role: 'user', content: conteudoUser }] }
+        if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
+        return fetch(Deno.env.get('ESCALA_LLM_API_URL') || Deno.env.get('LLM_API_URL')!, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${Deno.env.get('ESCALA_LLM_API_KEY') || Deno.env.get('LLM_API_KEY')!}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Escala' },
+          body: JSON.stringify(corpo),
+        })
+      }
+      let mod = pref
+      let ri = await chama(mod)
+      if (!ri.ok && resv !== pref) { console.log(`escala-ia importar: modelo ${pref} recusado (${ri.status}): ${(await ri.text()).slice(0, 300)} — tentando ${resv}`); mod = resv; ri = await chama(mod) }
+      if (!ri.ok) { console.log(`escala-ia importar: falhou com ${mod} (${ri.status})`); return json({ error: 'A IA não respondeu (' + ri.status + '). Tente de novo.' }, 502) }
+      const oi = await ri.json()
+      let lido: any
+      try {
+        const t = String(oi.choices?.[0]?.message?.content ?? '')
+        const a = t.indexOf('{'), b = t.lastIndexOf('}')
+        lido = JSON.parse(a >= 0 && b > a ? t.slice(a, b + 1) : t)
+      } catch { return json({ error: 'A IA devolveu uma resposta que não deu para ler. Tente de novo.' }, 502) }
+      const res = conferirImportacao(lido, datas, mats, new Set(turnosRegra))
+      console.log(`escala-ia importar: respondeu ${oi.model || mod}, ${res.pessoas.length} pessoa(s), ${res.nao_encontrados.length} nome(s) sem cadastro, arquivo ${tipo}`)
+      return json({ ok: true, modelo: oi.model || mod, ...res })
+    }
     const nomeTurno = (p: any) => (R.turnos?.[R.equipes?.[p.equipe]?.normal]?.nome) || R.equipes?.[p.equipe]?.nome || p.equipe
 
     // itens de texto: preferências (só as de texto livre), período e extras

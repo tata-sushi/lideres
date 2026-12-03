@@ -665,6 +665,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.FA { background: var(--blue-bg); color: var(--blue); }
 .el-cel.CF { background: #FFF4D6; color: #7A5A00; }
 .el-cel.BH { background: #EDE7F6; color: #4A2F7A; font-weight: 500; }
+.el-livre { display: flex; gap: 8px; margin-top: 6px; } .el-livre .el-input { flex: 1; }
 .el-cel.CU { background: #E3F0FA; color: #1F4E79; font-weight: 500; }
 .el-cel.FX { background: var(--red-bg); color: var(--red); }
 .el-cel.FE { background: #E6F4EA; color: #1E5B2E; }
@@ -775,6 +776,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
       <button class="btn btn--primary" id="el-btn-rasc" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
+      <button class="btn btn--primary" id="el-btn-imp" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabImportar()">Importar escala</button>
+      <input type="file" id="el-imp-arq" accept=".xlsx,.xls,.csv,.txt,.pdf,image/*" style="display:none" onchange="elabImportarArquivo(this)">
       <button class="btn btn--primary" id="el-btn-prog" data-botao-id="governanca-app-escala::programar-escala" onclick="elabProgramar()">Programar escala</button>
       <button class="btn btn--primary" id="rg-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="rgSalvar()" style="display:none">Salvar regra</button>
       <span class="results-count" id="el-status" style="display:none"></span>
@@ -1558,7 +1561,13 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
       <button class="btn-icon" onclick="elabFecharCel()" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="modal-body">
-      <div><div class="modal-field-label">Neste dia</div><select class="modal-select" id="el-cel-valor"></select></div>
+      <div><div class="modal-field-label">Neste dia</div><select class="modal-select" id="el-cel-valor" onchange="elabCelLivreMostra()"></select></div>
+      <div id="el-cel-livre" style="display:none;margin-top:12px">
+        <div class="modal-field-label">Horário livre: entrada e saída de cada período</div>
+        <div class="el-livre"><input class="el-input" type="time" data-l="e0" aria-label="Entrada do 1º período"><input class="el-input" type="time" data-l="s0" aria-label="Saída do 1º período"></div>
+        <div class="el-livre"><input class="el-input" type="time" data-l="e1" aria-label="Entrada do 2º período"><input class="el-input" type="time" data-l="s1" aria-label="Saída do 2º período"></div>
+        <div class="el-livre"><input class="el-input" type="time" data-l="e2" aria-label="Entrada do 3º período"><input class="el-input" type="time" data-l="s2" aria-label="Saída do 3º período"></div>
+      </div>
     </div>
     <div class="modal-footer"><button class="btn btn--primary btn--block" onclick="elabSalvarCel()">Aplicar</button></div>
   </div>
@@ -1844,7 +1853,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=28"></script>
+<script src="escala-motor.js?v=29"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2459,7 +2468,7 @@ function elabVazio(){
     ? ''
     : '<div class="esc-empty-state"><p>Nenhuma regra de escala disponível para você</p>' + (GOV_BTN_OK[EL_BTN] === true ? '<p style="margin-top:14px"><button class="btn btn--primary" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabNovaRegra()">Criar regra</button></p>' : '') + '</div>';
 }
-function elabTrocouRegra(){ EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); elabAbrirRegras(true); }
+function elabTrocouRegra(){ EL.imp = null; EL.ctx = null; EL.grade = null; EL.av = null; EL.id = null; EL.status = null; document.getElementById('el-btn-salvar').disabled = true; elStatus(''); elabVazio(); elabAbrirRegras(true); }
 // Início e término ficam na regra (seção Parâmetros de período), que é redesenhada a cada mudança;
 // por isso o valor mora em EL.inicio / EL.fim e os campos só espelham.
 function elabPerSinc(){
@@ -2684,7 +2693,7 @@ function elabGerar(){
     }, function(e){ EL.ia = null; elabMontaCtx(EL.bruto, params); toast('A leitura por IA falhou. A escala será gerada sem ela.'); elabGerarAgora(); });
   }, function(e){ setBtnLoading(btn, false, 'Gerar escala'); erroRPC(e); });
 }
-function elabGerarAgora(){
+function elabGerarAgora(){ EL.imp = null;
   if (!EL.bruto || !elPode()) return;
   EL.diasTipo = {};   // as marcações de tipo do dia são da escala anterior: uma escala nova começa sem elas
   var params = elabParams(), btn = document.getElementById('el-btn-gerar');
@@ -2710,6 +2719,8 @@ function elabCelHtml(p, dia, x, turnos){
   var dis = (EL.status === 'publicada') ? ' disabled' : '';
   var at = ' data-m="'+esc(p.matricula)+'" data-d="'+dia+'" onclick="elabAbrirCel(this)"'+dis;
   if (!x) return '<button class="el-cel"'+at+'></button>';
+  if (x.s === 'T' && x.m && x.m.length)   // horário livre (digitado ou vindo de escala importada)
+    return '<button class="el-cel dobra" title="Horário livre — fora dos horários da regra"'+at+'>'+elabMarcHtml(x.m)+'</button>';
   if (x.s === 'T') {
     var t = turnos[x.t] || {}, m = t.marc || [];
     var hab = ((EL.ctx.regra.equipes || {})[p.equipe] || {}).normal, fora = !!hab && x.t !== hab && x.t !== p.sab_turno;   // carbon/citric só quando sai do horário habitual da pessoa
@@ -2726,6 +2737,15 @@ function elabRender(){
   // período que já passou (ano errado no calendário, por exemplo): avisa, porque quem foi admitido depois aparece como não admitido
   if (EL.ctx.fim < isoLocal(new Date())) { var dma = function(x){ var d9 = elD(x); return ddmm(d9) + '/' + d9.getFullYear(); };
     h += '<div class="el-aviso"><span><b>Atenção:</b> este período já passou ('+dma(EL.ctx.inicio)+' a '+dma(EL.ctx.fim)+'). Confira o ano em Parâmetros de período.</span></div>'; }
+  if (EL.imp) { var im = EL.imp, li9 = function(rot, txt, ruim){ return '<li><span class="el-niv '+(ruim ? 'aviso' : 'info')+'">'+rot+'</span><span>'+txt+'</span></li>'; };
+    h += '<div class="el-alertas" style="margin-bottom:12px"><h4>Escala importada</h4><ul>'
+      + li9('Arquivo', esc(im.arquivo) + ' · <b>'+im.lidas+'</b> pessoa(s) lida(s). Confira a grade: o que a IA leu pode ter erro.')
+      + (im.naoEncontrados.length ? li9('Nomes', 'no arquivo, mas não encontrados no departamento: ' + esc(im.naoEncontrados.join(', ')), true) : '')
+      + (im.ausentes.length ? li9('Faltam', 'do departamento, mas não estão no arquivo (a linha fica vazia): ' + esc(im.ausentes.join(', ')), true) : '')
+      + (im.semDia ? li9('Dias', '<b>'+im.semDia+'</b> dia(s) sem leitura ficaram em branco: toque na célula para preencher', true) : '')
+      + (im.livres ? li9('Horários', '<b>'+im.livres+'</b> dia(s) com horário que não existe na regra entraram como horário livre (em destaque)', true) : '')
+      + im.avisos.map(function(t){ return li9('Aviso', esc(t), true); }).join('')
+      + '</ul></div>'; }
   var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; });
   if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="rgToggle(true)">Definir equipes</button></div>';
 
@@ -2859,14 +2879,19 @@ function elabAbrirCel(b){
     ops.push({ v: 'T:' + k, t: (t.nome || k) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')', ord: meu ? 0 : 1 });
   });
   ops.sort(function(a, b2){ return a.ord - b2.ord; });
+  ops.push({ v: 'M', t: 'Horário livre (digitar entrada e saída)' });
   ['F', 'FA', 'CF', 'BH', 'CU', 'FX', 'FE'].forEach(function(s){ ops.push({ v: s, t: EL_NOME[s] }); });
-  var cur = atual.s === 'T' ? 'T:' + atual.t : (atual.s || '');
+  var livre9 = atual.s === 'T' && atual.m && atual.m.length ? atual.m : null;
+  var cur = livre9 ? 'M' : atual.s === 'T' ? 'T:' + atual.t : (atual.s || '');
+  [0, 1, 2].forEach(function(n){ var par = (livre9 || [])[n] || ['', '']; document.querySelector('#el-cel-livre [data-l="e'+n+'"]').value = par[0]; document.querySelector('#el-cel-livre [data-l="s'+n+'"]').value = par[1]; });
   if (atual.s === 'NA' || atual.s === 'DL') ops.push({ v: atual.s, t: EL_NOME[atual.s] });
   document.getElementById('el-cel-valor').innerHTML = ops.map(function(o){ return '<option value="'+esc(o.v)+'"'+(o.v === cur ? ' selected' : '')+'>'+esc(o.t)+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = (p.nome || '').split(' ').slice(0, 2).join(' ') + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
+  elabCelLivreMostra();
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
+function elabCelLivreMostra(){ var bx = document.getElementById('el-cel-livre'); if (bx) bx.style.display = (document.getElementById('el-cel-valor').value === 'M' && EL.cel && !EL.cel.dia && !EL.cel.extra) ? '' : 'none'; }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
 // tipo do dia, pelo cabeçalho da grade: padrão da regra, dia normal, dia forte ou loja fechada (vale só para aquela data)
 function elabAbrirDia(d){
@@ -2876,7 +2901,7 @@ function elabAbrirDia(d){
   document.getElementById('el-cel-valor').innerHTML = [['', 'Padrão da regra (dia ' + pad + ')'], ['N', 'Dia normal (vale o mínimo do quadro)'], ['F', 'Dia forte (vale o máximo do quadro)'], ['X', 'Loja fechada']]
     .map(function(o){ return '<option value="'+o[0]+'"'+(o[0] === atual ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('');
   document.getElementById('el-cel-titulo').textContent = 'Tipo do dia · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
-  document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
+  elabCelLivreMostra(); document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
 // trocar o horário de uma vaga de extra num dia (vale só para aquele dia; gerar de novo desfaz)
 function elabAbrirExtra(k, n, d){
@@ -2889,7 +2914,7 @@ function elabAbrirExtra(k, n, d){
     return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
-  document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
+  elabCelLivreMostra(); document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function elabSalvarCel(){
   if (!EL.cel || !elPode()) return;
@@ -2930,8 +2955,13 @@ function elabSalvarCel(){
     sc0 = document.querySelector('.el-scroll'); if (sc0) { sc0.scrollLeft = x0; sc0.scrollTop = y0; }
     elStatus('Alterações não salvas'); return;
   }
+  var livre = null;
+  if (v === 'M') {
+    livre = [0, 1, 2].map(function(n){ return [document.querySelector('#el-cel-livre [data-l="e'+n+'"]').value, document.querySelector('#el-cel-livre [data-l="s'+n+'"]').value]; }).filter(function(p9){ return p9[0] && p9[1]; });
+    if (!livre.length) { toast('Preencha a entrada e a saída de pelo menos um período.'); return; }
+  }
   var linha = EL.grade.cel[EL.cel.m] = EL.grade.cel[EL.cel.m] || {};
-  linha[EL.cel.d] = v.indexOf('T:') === 0 ? { s: 'T', t: v.slice(2) } : { s: v };
+  linha[EL.cel.d] = livre ? { s: 'T', m: livre } : v.indexOf('T:') === 0 ? { s: 'T', t: v.slice(2) } : { s: v };
   elabFecharCel();
   var sc = document.querySelector('.el-scroll'), x = sc ? sc.scrollLeft : 0, y = sc ? sc.scrollTop : 0;
   elabRender();
@@ -2952,6 +2982,76 @@ function elabSalvar(){
     elStatus('Rascunho salvo às ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
     return true;
   }, function(e){ setBtnLoading(btn, false, 'Salvar rascunho'); erroRPC(e); return false; });
+}
+/* ── Importar: o líder sobe a escala que montou por fora (planilha, PDF ou foto) ──────────
+   A IA (edge function escala-ia, modo "importar") lê o arquivo e devolve horário ou folga de cada
+   pessoa em cada dia; o servidor confere pessoas, datas e horários. O resultado abre nesta mesma
+   grade, como rascunho, para corrigir, conferir contra a regra, salvar e programar. O arquivo
+   não é guardado. */
+var EL_IMP_MAX = 4 * 1024 * 1024;
+function elabImportar(){
+  if (!elPode()) return;
+  if (!EL.regras.length) { toast('Crie a regra do departamento antes de importar uma escala.'); return; }
+  if (!elabPeriodo()) return;
+  var f = document.getElementById('el-imp-arq'); f.value = ''; f.click();
+}
+function elabB64(buf){ var b = new Uint8Array(buf), o = '', i; for (i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); }
+function elabLerPlanilha(buf){
+  return new Promise(function(ok, falha){
+    var usa = function(){ try { var wb = XLSX.read(buf, { type: 'array', cellDates: false });
+      ok(wb.SheetNames.map(function(n){ return '### Aba: ' + n + '\n' + XLSX.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false }); }).join('\n\n')); } catch (e) { falha(e); } };
+    if (window.XLSX) { usa(); return; }
+    var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    sc.onload = usa; sc.onerror = function(){ falha(new Error('Não foi possível carregar o leitor de planilhas.')); }; document.head.appendChild(sc);
+  });
+}
+function elabImportarArquivo(inp){
+  var arq = inp.files && inp.files[0]; if (!arq) return;
+  if (arq.size > EL_IMP_MAX) { toast('Arquivo grande demais (máximo 4 MB).'); return; }
+  var per = elabPeriodo(); if (!per) return;
+  var nome = arq.name || 'arquivo', ext = (nome.split('.').pop() || '').toLowerCase(), mime = arq.type || '';
+  showLoading();
+  var lido = arq.arrayBuffer().then(function(buf){
+    if (ext === 'xlsx' || ext === 'xls') return elabLerPlanilha(buf).then(function(t){ return { tipo: 'texto', conteudo: t }; });
+    if (ext === 'csv' || ext === 'txt' || mime.indexOf('text/') === 0) return { tipo: 'texto', conteudo: new TextDecoder('utf-8').decode(buf) };
+    if (ext === 'pdf' || mime === 'application/pdf') return { tipo: 'pdf', mime: 'application/pdf', conteudo: elabB64(buf) };
+    if (mime.indexOf('image/') === 0) return { tipo: 'imagem', mime: mime, conteudo: elabB64(buf) };
+    throw new Error('Formato não aceito. Use planilha (.xlsx, .csv), PDF ou foto.');
+  });
+  lido.then(function(a){
+    a.nome = nome.slice(0, 120);
+    if (a.tipo === 'texto') { a.conteudo = String(a.conteudo || '').slice(0, 120000); if (!a.conteudo.trim()) throw new Error('A planilha está vazia.'); }
+    return window.__lideresSupa.functions.invoke('escala-ia', { body: { modo: 'importar', regra_id: +document.getElementById('el-regra').value, inicio: per.inicio, fim: per.fim, arquivo: a } });
+  }).then(function(res){
+    if (res.data && res.data.error) { hideLoading(); toast('Não foi possível ler o arquivo: ' + res.data.error); return; }
+    if (res.error || !res.data) { hideLoading(); elabIaErro(res, function(m){ toast('Não foi possível ler o arquivo: ' + m); }); return; }
+    var imp = res.data;
+    return elabContexto(per, elabParams()).then(function(){
+      var P = EscalaMotor.preparar(EL.ctx), R = EL.ctx.regra, cel = {}, livres = 0, semDia = 0, lidos = {};
+      // horário do arquivo igual a um horário da regra vira o horário da regra; senão fica como horário livre
+      var porMarc = {}; Object.keys(R.turnos || {}).forEach(function(k){ if (!R.turnos[k].jor) { var c = JSON.stringify(R.turnos[k].marc || []); if (!porMarc[c]) porMarc[c] = k; } });
+      (imp.pessoas || []).forEach(function(x){ if (x.matricula) lidos[String(x.matricula)] = x; });
+      P.pessoas.forEach(function(p){
+        var x = lidos[p.mat], linha = {}; if (!x) return;
+        P.dias.forEach(function(d, k){
+          if (p.fora[k]) { linha[d] = { s: p.fora[k] }; return; }      // férias, não admitido e desligado vêm do cadastro
+          var c = (x.dias || {})[d];
+          if (!c) { semDia++; return; }
+          if (c.s === 'T' && c.t && R.turnos[c.t]) linha[d] = { s: 'T', t: c.t };
+          else if (c.s === 'T' && c.m) { var kk = porMarc[JSON.stringify(c.m)]; if (kk) linha[d] = { s: 'T', t: kk }; else { linha[d] = { s: 'T', m: c.m }; livres++; } }
+          else if (EL_ROT[c.s] && c.s !== 'NA' && c.s !== 'DL') linha[d] = { s: c.s };
+          else semDia++;
+        });
+        cel[p.mat] = linha;
+      });
+      var ausentes = P.pessoas.filter(function(p){ return !lidos[p.mat]; }).map(function(p){ return p.nome; });
+      EL.grade = { cel: cel, extras: {}, antesFx: {}, semente: null };
+      EL.id = null; EL.status = null;
+      EL.imp = { arquivo: nome, modelo: imp.modelo || '', lidas: Object.keys(cel).length, naoEncontrados: imp.nao_encontrados || [], ausentes: ausentes, livres: livres, semDia: semDia, avisos: imp.avisos || [] };
+      document.getElementById('el-btn-salvar').disabled = false;
+      hideLoading(); elabRender(); elStatus('Escala importada — confira e salve o rascunho');
+    });
+  }).then(null, function(e){ hideLoading(); toast((e && e.message) || 'Não foi possível ler o arquivo.'); });
 }
 /* ── Programar: leva a escala elaborada para a Programação (o que o colaborador vê) ──
    Salva o rascunho, mostra o que vai ser gravado e, ao confirmar, o servidor grava.
@@ -3019,7 +3119,7 @@ function elabAbrirRascunhos(){
 }
 function elabAbrir(id){
   if (!elPode()) return;
-  elabFecharLista(); showLoading();
+  EL.imp = null; elabFecharLista(); showLoading();
   TP().rpc('escala_elab_abrir', { p_id: id }).then(function(r){
     if (r.error) throw r.error;
     var e = r.data, pr = e.params || {};
