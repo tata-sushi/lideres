@@ -2739,7 +2739,7 @@ function elabRender(){
     h += '<div class="el-aviso"><span><b>Atenção:</b> este período já passou ('+dma(EL.ctx.inicio)+' a '+dma(EL.ctx.fim)+'). Confira o ano em Parâmetros de período.</span></div>'; }
   if (EL.imp) { var im = EL.imp, li9 = function(rot, txt, ruim){ return '<li><span class="el-niv '+(ruim ? 'aviso' : 'info')+'">'+rot+'</span><span>'+txt+'</span></li>'; };
     h += '<div class="el-alertas" style="margin-bottom:12px"><h4>Escala importada</h4><ul>'
-      + li9('Arquivo', esc(im.arquivo) + ' · <b>'+im.lidas+'</b> pessoa(s) lida(s). Confira a grade: o que a IA leu pode ter erro.')
+      + li9('Arquivo', esc(im.arquivo) + ' · <b>'+im.lidas+'</b> pessoa(s) lida(s). ' + (im.semIa ? 'Lido pelo modelo de planilha, pela matrícula.' : 'Confira a grade: o que a IA leu pode ter erro.'))
       + (im.naoEncontrados.length ? li9('Nomes', 'no arquivo, mas não encontrados no departamento: ' + esc(im.naoEncontrados.join(', ')), true) : '')
       + (im.ausentes.length ? li9('Faltam', 'do departamento, mas não estão no arquivo (a linha fica vazia): ' + esc(im.ausentes.join(', ')), true) : '')
       + (im.semDia ? li9('Dias', '<b>'+im.semDia+'</b> dia(s) sem leitura ficaram em branco: toque na célula para preencher', true) : '')
@@ -3000,7 +3000,9 @@ function elabImportar(){
     + EL.regras.map(function(x){ return '<option value="'+x.id+'"'+(String(x.id) === String(atual) ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('') + '</select></div>'
     + '<div style="margin-top:12px"><div class="modal-field-label">Período</div><div id="el-imp-per" style="font-size:13px"></div>'
     + '<p style="font-size:11px;color:var(--muted);margin-top:4px">Para mudar o período, feche e ajuste em Parâmetros de período.</p></div>'
-    + '<p style="font-size:12px;color:var(--mid);margin-top:12px">Anexe a escala em planilha (.xlsx, .csv), PDF ou foto, até 4 MB. Ela abre na grade como rascunho para você conferir antes de salvar.</p>'
+    + '<p style="font-size:12px;color:var(--mid);margin-top:12px"><b>Jeito mais seguro:</b> baixe o modelo de planilha, que já vem com a matrícula e o nome de cada pessoa e uma coluna por dia. Preencha e anexe: cada pessoa é reconhecida pela matrícula, sem depender do nome.</p>'
+    + '<p style="margin-top:6px"><button class="btn-link" id="el-imp-modelo" onclick="elabImpModelo()">Baixar modelo de planilha</button></p>'
+    + '<p style="font-size:12px;color:var(--mid);margin-top:12px">Também dá para anexar uma escala em outro formato (planilha, PDF ou foto, até 4 MB): a IA lê e casa os nomes, e o que ela não reconhecer aparece para você conferir. Em qualquer caso, a escala abre na grade como rascunho antes de salvar.</p>'
     + '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="elabFecharLista()">Cancelar</button>'
     + '<button class="btn btn--primary" id="el-imp-ok" style="flex:1" onclick="elabImpEscolher()">Confirmar e anexar</button></div>');
   elabImpPer();
@@ -3013,12 +3015,12 @@ function elabImpPer(){
 // trocar o departamento no modal troca a regra da página (com o período guardado dela) antes de anexar
 function elabImpTrocaRegra(){
   var sel = document.getElementById('el-imp-regra'); if (!sel) return;
-  var id = sel.value, ok = document.getElementById('el-imp-ok');
+  var id = sel.value, ok = document.getElementById('el-imp-ok'), mo = document.getElementById('el-imp-modelo');
   if (String(document.getElementById('el-regra').value) === String(id)) return;
-  document.getElementById('el-regra').value = id; if (ok) ok.disabled = true;
+  document.getElementById('el-regra').value = id; if (ok) ok.disabled = true; if (mo) mo.disabled = true;
   elabTrocouRegra();
   var n = 0, t = setInterval(function(){
-    if ((RG && String(RG.id) === String(id) && EL.estadoDe === +id) || ++n > 60) { clearInterval(t); if (ok) ok.disabled = false; elabImpPer(); }
+    if ((RG && String(RG.id) === String(id) && EL.estadoDe === +id) || ++n > 60) { clearInterval(t); if (ok) ok.disabled = false; if (mo) mo.disabled = false; elabImpPer(); }
   }, 150);
 }
 function elabImpEscolher(){
@@ -3029,13 +3031,103 @@ function elabImpEscolher(){
   var f = document.getElementById('el-imp-arq'); f.value = ''; f.click();
 }
 function elabB64(buf){ var b = new Uint8Array(buf), o = '', i; for (i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); }
-function elabLerPlanilha(buf){
+function elabXlsx(){
   return new Promise(function(ok, falha){
-    var usa = function(){ try { var wb = XLSX.read(buf, { type: 'array', cellDates: false });
-      ok(wb.SheetNames.map(function(n){ return '### Aba: ' + n + '\n' + XLSX.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false }); }).join('\n\n')); } catch (e) { falha(e); } };
-    if (window.XLSX) { usa(); return; }
+    if (window.XLSX) { ok(); return; }
     var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-    sc.onload = usa; sc.onerror = function(){ falha(new Error('Não foi possível carregar o leitor de planilhas.')); }; document.head.appendChild(sc);
+    sc.onload = function(){ ok(); }; sc.onerror = function(){ falha(new Error('Não foi possível carregar o leitor de planilhas.')); }; document.head.appendChild(sc);
+  });
+}
+function elabSemAcento(t){ return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+var EL_IMP_COD = { F: 'F', FOLGA: 'F', FA: 'FA', ANIV: 'FA', ANIVERSARIO: 'FA', 'FOLGA ANIVERSARIO': 'FA', 'FOLGA DE ANIVERSARIO': 'FA', CF: 'CF', COMP: 'CF', COMPENSACAO: 'CF', 'FOLGA FERIADO': 'CF',
+  BH: 'BH', BCH: 'BH', 'BANCO DE HORAS': 'BH', FX: 'FX', FECHADO: 'FX', 'LOJA FECHADA': 'FX', CU: 'CU', CURSO: 'CU', FE: 'FE', FERIAS: 'FE' };
+/* Modelo de planilha: sai com a matrícula e o nome de cada pessoa do departamento e uma coluna por dia do período.
+   Como a pessoa é identificada pela matrícula, a importação do modelo não depende de a IA reconhecer nomes. */
+function elabImpModelo(){
+  var per = elabPeriodo(); if (!per || !RG || !RG.id) return;
+  var p = RG.p || {}, pes = (RG.pessoas || []).filter(function(x){ return (RG.vinc[String(x.matricula)] || {}).e; });
+  if (!pes.length) { toast('Aponte a equipe das pessoas na regra antes de baixar o modelo.'); return; }
+  showLoading();
+  elabXlsx().then(function(){
+    var dias = [], d = elD(per.inicio), f = elD(per.fim);
+    for (; d <= f; d = addDias(d, 1)) dias.push(EL_DOW[d.getDay()] + ' ' + ddmm(d) + '/' + d.getFullYear());
+    var eqNome = function(k){ var e = (p.equipes || {})[k] || {}; return (p.turnos[e.normal] || {}).nome || e.nome || k; };
+    var linhas = [['Matrícula', 'Nome', 'Equipe'].concat(dias)];
+    pes.slice().sort(function(x, y){ var ex = eqNome(RG.vinc[String(x.matricula)].e), ey = eqNome(RG.vinc[String(y.matricula)].e); return ex.localeCompare(ey) || String(x.nome).localeCompare(String(y.nome)); })
+      .forEach(function(x){ linhas.push([String(x.matricula), x.nome, eqNome(RG.vinc[String(x.matricula)].e)]); });
+    var ws = XLSX.utils.aoa_to_sheet(linhas);
+    ws['!cols'] = [{ wch: 11 }, { wch: 34 }, { wch: 14 }].concat(dias.map(function(){ return { wch: 16 }; }));
+    var leg = [['COMO PREENCHER'], ['Não altere as colunas Matrícula, Nome e Equipe nem a linha de datas. Preencha uma célula por pessoa e dia.'], [],
+      ['O QUE ESCREVER NA CÉLULA', 'SIGNIFICA']];
+    Object.keys(p.turnos || {}).forEach(function(k){ var t = p.turnos[k]; if ((t.marc || []).length) leg.push([String(t.nome || k).toUpperCase(), (t.marc || []).map(function(m){ return m[0] + '-' + m[1]; }).join(' / ')]); });
+    leg.push(['08:00-12:00 / 13:00-17:00', 'Horário livre: entrada-saída de cada período, até 3 períodos']);
+    [['F', 'Folga'], ['FA', 'Folga de aniversário'], ['CF', 'Folga / compensação de feriado'], ['BH', 'Banco de horas'], ['FX', 'Loja fechada'], ['CU', 'Curso'], ['(em branco)', 'Dia sem informação: fica em branco na grade para você preencher']].forEach(function(l){ leg.push(l); });
+    leg.push([], ['Férias, pessoa ainda não admitida e desligada vêm do cadastro: não precisa preencher.']);
+    var wl = XLSX.utils.aoa_to_sheet(leg); wl['!cols'] = [{ wch: 34 }, { wch: 70 }];
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Escala'); XLSX.utils.book_append_sheet(wb, wl, 'Legenda');
+    XLSX.writeFile(wb, 'modelo-escala-' + rgSlug(RG.unidade + '-' + RG.departamento) + '-' + per.inicio + '.xlsx');
+    hideLoading();
+  }).then(null, function(e){ hideLoading(); toast((e && e.message) || 'Não foi possível gerar o modelo.'); });
+}
+// lê a planilha no formato do modelo (1ª coluna = Matrícula), sem IA; devolve null se não for o modelo
+function elabImpLerModelo(wb, per){
+  var ws = wb.Sheets[wb.SheetNames[0]]; if (!ws) return null;
+  var L = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+  if (!L.length || elabSemAcento(L[0][0]) !== 'MATRICULA') return null;
+  var R = (RG && RG.p) || {}, porNome = {}, mats = {}, avisos = [], foraPer = 0;
+  Object.keys(R.turnos || {}).forEach(function(k){ var t = R.turnos[k]; if ((t.marc || []).length) { porNome[elabSemAcento(t.nome || k)] = k; porNome[elabSemAcento(k)] = k; } });
+  (RG.pessoas || []).forEach(function(x){ mats[String(x.matricula)] = x.nome; });
+  // coluna → data, lida do cabeçalho (dd/mm/aaaa)
+  var cols = {}; L[0].forEach(function(h, c){ var m = String(h).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (!m) return; var iso = m[3] + '-' + pad(+m[2]) + '-' + pad(+m[1]); if (iso >= per.inicio && iso <= per.fim) cols[c] = iso; else foraPer++; });
+  if (!Object.keys(cols).length) return { pessoas: [], nao_encontrados: [], avisos: ['As datas do modelo não são do período escolhido (' + ddmm(elD(per.inicio)) + ' a ' + ddmm(elD(per.fim)) + '). Baixe o modelo de novo para este período.'] };
+  if (foraPer) avisos.push(foraPer + ' coluna(s) de data fora do período foram ignoradas.');
+  var pessoas = [], nao = [], vistos = {}, ruins = [];
+  for (var i = 1; i < L.length; i++) {
+    var lin = L[i], m = String(lin[0] == null ? '' : lin[0]).trim(), nome = String(lin[1] || '').trim();
+    if (!m && !nome) continue;
+    if (!mats[m] || vistos[m]) { nao.push((nome || '(sem nome)') + (m ? ' — matrícula ' + m : ' — sem matrícula')); continue; }
+    vistos[m] = 1;
+    var dias = {};
+    Object.keys(cols).forEach(function(c){
+      var bruto = String(lin[c] == null ? '' : lin[c]).trim(); if (!bruto) return;
+      var t = elabSemAcento(bruto), hs;
+      if (EL_IMP_COD[t]) { dias[cols[c]] = { s: EL_IMP_COD[t] }; return; }
+      if (porNome[t]) { dias[cols[c]] = { s: 'T', t: porNome[t] }; return; }
+      hs = (bruto.match(/\d{1,2}\s*[:hH]\s*\d{2}/g) || []).map(function(x){ var q = x.replace(/\s/g, '').split(/[:hH]/); return +q[0] < 24 && +q[1] < 60 ? pad(+q[0]) + ':' + q[1] : null; });
+      if (hs.length >= 2 && hs.length <= 6 && hs.length % 2 === 0 && hs.indexOf(null) < 0) { var mm = []; for (var k = 0; k < hs.length; k += 2) mm.push([hs[k], hs[k + 1]]); dias[cols[c]] = { s: 'T', m: mm }; return; }
+      if (ruins.length < 8) ruins.push((nome || m) + ', ' + ddmm(elD(cols[c])) + ': "' + bruto.slice(0, 30) + '"');
+    });
+    pessoas.push({ matricula: m, nome: nome, dias: dias });
+  }
+  if (ruins.length) avisos.push('Não entendi o que está escrito em: ' + ruins.join(' · ') + '. Esses dias ficaram em branco.');
+  return { pessoas: pessoas, nao_encontrados: nao, avisos: avisos, modelo: 'modelo de planilha (sem IA)' };
+}
+// monta a grade a partir do que foi lido (pela IA ou pelo modelo de planilha)
+function elabImpAplicar(imp, nome, per){
+  return elabContexto(per, elabParams()).then(function(){
+    var P = EscalaMotor.preparar(EL.ctx), R = EL.ctx.regra, cel = {}, livres = 0, semDia = 0, lidos = {};
+    // horário do arquivo igual a um horário da regra vira o horário da regra; senão fica como horário livre
+    var porMarc = {}; Object.keys(R.turnos || {}).forEach(function(k){ if (!R.turnos[k].jor) { var c = JSON.stringify(R.turnos[k].marc || []); if (!porMarc[c]) porMarc[c] = k; } });
+    (imp.pessoas || []).forEach(function(x){ if (x.matricula) lidos[String(x.matricula)] = x; });
+    P.pessoas.forEach(function(p){
+      var x = lidos[p.mat], linha = {}; if (!x) return;
+      P.dias.forEach(function(d, k){
+        if (p.fora[k]) { linha[d] = { s: p.fora[k] }; return; }      // férias, não admitido e desligado vêm do cadastro
+        var c = (x.dias || {})[d];
+        if (!c) { semDia++; return; }
+        if (c.s === 'T' && c.t && R.turnos[c.t]) linha[d] = { s: 'T', t: c.t };
+        else if (c.s === 'T' && c.m) { var kk = porMarc[JSON.stringify(c.m)]; if (kk) linha[d] = { s: 'T', t: kk }; else { linha[d] = { s: 'T', m: c.m }; livres++; } }
+        else if (EL_ROT[c.s] && c.s !== 'NA' && c.s !== 'DL') linha[d] = { s: c.s };
+        else semDia++;
+      });
+      cel[p.mat] = linha;
+    });
+    var ausentes = P.pessoas.filter(function(p){ return !lidos[p.mat]; }).map(function(p){ return p.nome; });
+    EL.grade = { cel: cel, extras: {}, antesFx: {}, semente: null };
+    EL.id = null; EL.status = null;
+    EL.imp = { arquivo: nome, modelo: imp.modelo || '', semIa: /sem IA/.test(imp.modelo || ''), lidas: Object.keys(cel).length, naoEncontrados: imp.nao_encontrados || [], ausentes: ausentes, livres: livres, semDia: semDia, avisos: imp.avisos || [] };
+    document.getElementById('el-btn-salvar').disabled = false;
+    hideLoading(); elabRender(); elStatus('Escala importada — confira e salve o rascunho');
   });
 }
 function elabImportarArquivo(inp){
@@ -3045,44 +3137,24 @@ function elabImportarArquivo(inp){
   var nome = arq.name || 'arquivo', ext = (nome.split('.').pop() || '').toLowerCase(), mime = arq.type || '';
   showLoading();
   var lido = arq.arrayBuffer().then(function(buf){
-    if (ext === 'xlsx' || ext === 'xls') return elabLerPlanilha(buf).then(function(t){ return { tipo: 'texto', conteudo: t }; });
+    if (ext === 'xlsx' || ext === 'xls') return elabXlsx().then(function(){
+      var wb = XLSX.read(buf, { type: 'array', cellDates: false }), mod = elabImpLerModelo(wb, per);
+      if (mod) return { direto: mod };            // planilha no formato do modelo: lida aqui mesmo, pela matrícula
+      return { tipo: 'texto', conteudo: wb.SheetNames.map(function(n){ return '### Aba: ' + n + '\n' + XLSX.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false }); }).join('\n\n') };
+    });
     if (ext === 'csv' || ext === 'txt' || mime.indexOf('text/') === 0) return { tipo: 'texto', conteudo: new TextDecoder('utf-8').decode(buf) };
     if (ext === 'pdf' || mime === 'application/pdf') return { tipo: 'pdf', mime: 'application/pdf', conteudo: elabB64(buf) };
     if (mime.indexOf('image/') === 0) return { tipo: 'imagem', mime: mime, conteudo: elabB64(buf) };
     throw new Error('Formato não aceito. Use planilha (.xlsx, .csv), PDF ou foto.');
   });
   lido.then(function(a){
+    if (a.direto) return elabImpAplicar(a.direto, nome, per);
     a.nome = nome.slice(0, 120);
     if (a.tipo === 'texto') { a.conteudo = String(a.conteudo || '').slice(0, 120000); if (!a.conteudo.trim()) throw new Error('A planilha está vazia.'); }
-    return window.__lideresSupa.functions.invoke('escala-ia', { body: { modo: 'importar', regra_id: +document.getElementById('el-regra').value, inicio: per.inicio, fim: per.fim, arquivo: a } });
-  }).then(function(res){
-    if (res.data && res.data.error) { hideLoading(); toast('Não foi possível ler o arquivo: ' + res.data.error); return; }
-    if (res.error || !res.data) { hideLoading(); elabIaErro(res, function(m){ toast('Não foi possível ler o arquivo: ' + m); }); return; }
-    var imp = res.data;
-    return elabContexto(per, elabParams()).then(function(){
-      var P = EscalaMotor.preparar(EL.ctx), R = EL.ctx.regra, cel = {}, livres = 0, semDia = 0, lidos = {};
-      // horário do arquivo igual a um horário da regra vira o horário da regra; senão fica como horário livre
-      var porMarc = {}; Object.keys(R.turnos || {}).forEach(function(k){ if (!R.turnos[k].jor) { var c = JSON.stringify(R.turnos[k].marc || []); if (!porMarc[c]) porMarc[c] = k; } });
-      (imp.pessoas || []).forEach(function(x){ if (x.matricula) lidos[String(x.matricula)] = x; });
-      P.pessoas.forEach(function(p){
-        var x = lidos[p.mat], linha = {}; if (!x) return;
-        P.dias.forEach(function(d, k){
-          if (p.fora[k]) { linha[d] = { s: p.fora[k] }; return; }      // férias, não admitido e desligado vêm do cadastro
-          var c = (x.dias || {})[d];
-          if (!c) { semDia++; return; }
-          if (c.s === 'T' && c.t && R.turnos[c.t]) linha[d] = { s: 'T', t: c.t };
-          else if (c.s === 'T' && c.m) { var kk = porMarc[JSON.stringify(c.m)]; if (kk) linha[d] = { s: 'T', t: kk }; else { linha[d] = { s: 'T', m: c.m }; livres++; } }
-          else if (EL_ROT[c.s] && c.s !== 'NA' && c.s !== 'DL') linha[d] = { s: c.s };
-          else semDia++;
-        });
-        cel[p.mat] = linha;
-      });
-      var ausentes = P.pessoas.filter(function(p){ return !lidos[p.mat]; }).map(function(p){ return p.nome; });
-      EL.grade = { cel: cel, extras: {}, antesFx: {}, semente: null };
-      EL.id = null; EL.status = null;
-      EL.imp = { arquivo: nome, modelo: imp.modelo || '', lidas: Object.keys(cel).length, naoEncontrados: imp.nao_encontrados || [], ausentes: ausentes, livres: livres, semDia: semDia, avisos: imp.avisos || [] };
-      document.getElementById('el-btn-salvar').disabled = false;
-      hideLoading(); elabRender(); elStatus('Escala importada — confira e salve o rascunho');
+    return window.__lideresSupa.functions.invoke('escala-ia', { body: { modo: 'importar', regra_id: +document.getElementById('el-regra').value, inicio: per.inicio, fim: per.fim, arquivo: a } }).then(function(res){
+      if (res.data && res.data.error) { hideLoading(); toast('Não foi possível ler o arquivo: ' + res.data.error); return; }
+      if (res.error || !res.data) { hideLoading(); elabIaErro(res, function(m){ toast('Não foi possível ler o arquivo: ' + m); }); return; }
+      return elabImpAplicar(res.data, nome, per);
     });
   }).then(null, function(e){ hideLoading(); toast((e && e.message) || 'Não foi possível ler o arquivo.'); });
 }
