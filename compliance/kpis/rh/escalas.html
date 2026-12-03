@@ -775,6 +775,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
       <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
       <button class="btn btn--primary" id="el-btn-rasc" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
+      <button class="btn btn--primary" id="el-btn-prog" data-botao-id="governanca-app-escala::programar-escala" onclick="elabProgramar()">Programar escala</button>
       <button class="btn btn--primary" id="rg-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="rgSalvar()" style="display:none">Salvar regra</button>
       <span class="results-count" id="el-status" style="display:none"></span>
     </div>
@@ -1694,6 +1695,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
           <option value="Folga Aniversário">Folga Aniversário</option>
           <option value="Banco de Horas">Banco de Horas</option>
           <option value="Folga Feriado">Folga Feriado</option>
+          <option value="Loja Fechada">Loja Fechada</option>
+          <option value="Curso">Curso</option>
         </select>
       </div>
       <div id="pt-folga-aniv"></div>
@@ -2394,6 +2397,7 @@ function loadDrawerMeta() {
 // liberado no painel de admin. GOV_BTN_OK guarda o resultado p/ travar a ação
 // abrirPadrao (o "Editar semana" abre pelo botão no mobile e pelo nome no desktop).
 var GOV_BOTOES = [
+  'governanca-app-escala::programar-escala',
   'governanca-app-escala::cadastrar-horario',
   'governanca-app-escala::imprimir-escala',
   'governanca-app-escala::editar-semana',
@@ -2940,13 +2944,59 @@ function elabSalvar(){
   if (!elPode() || !EL.grade || !EL.ctx) return;
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
-  TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
+  return TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
     p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
-    if (r.error) { erroRPC(r.error); return; }
+    if (r.error) { erroRPC(r.error); return false; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
     elStatus('Rascunho salvo às ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
-  }, function(e){ setBtnLoading(btn, false, 'Salvar rascunho'); erroRPC(e); });
+    return true;
+  }, function(e){ setBtnLoading(btn, false, 'Salvar rascunho'); erroRPC(e); return false; });
+}
+/* ── Programar: leva a escala elaborada para a Programação (o que o colaborador vê) ──
+   Salva o rascunho, mostra o que vai ser gravado e, ao confirmar, o servidor grava.
+   Só de amanhã em diante: hoje e os dias passados não são sobrescritos. As correções são
+   feitas aqui na Elaboração; programar de novo troca os dias futuros do período. */
+function elabProgramar(){
+  if (GOV_BTN_OK['governanca-app-escala::programar-escala'] !== true) { toast('Sem permissão para programar a escala.'); return; }
+  if (!EL.grade || !EL.ctx) { toast('Gere a escala ou abra um rascunho antes de programar.'); return; }
+  var pr = elabSalvar(); if (!pr) return;
+  pr.then(function(ok){
+    if (!ok || !EL.id) return;
+    showLoading();
+    return TP().rpc('escala_elab_programar', { p_id: EL.id, p_simular: true }).then(function(r){
+      hideLoading();
+      if (r.error) { erroRPC(r.error); return; }
+      var x = r.data || {}, dma = function(v){ var d9 = elD(v); return ddmm(d9) + '/' + d9.getFullYear(); }, av = EL.av || {}, rs = av.resumo || {};
+      var li = function(rot, txt, ruim){ return '<li><span class="el-niv '+(ruim ? 'aviso' : 'info')+'">'+rot+'</span><span>'+txt+'</span></li>'; };
+      var h = '<div class="el-alertas" style="margin-top:0;border:none;padding:0;box-shadow:none"><ul>'
+        + li('Período', dma(EL.ctx.inicio) + ' a ' + dma(EL.ctx.fim))
+        + li('Grava', 'a partir de <b>'+dma(x.a_partir_de)+'</b>: <b>'+(x.dias_gravados || 0)+'</b> dia(s) de <b>'+(x.pessoas || 0)+'</b> pessoa(s)')
+        + (x.dias_passados ? li('Passado', '<b>'+x.dias_passados+'</b> dia(s) de hoje para trás não são alterados') : '')
+        + (x.ajustes_trocados ? li('Troca', '<b>'+x.ajustes_trocados+'</b> dia(s) que já estavam na Programação serão trocados', true) : '')
+        + (x.pessoas_fora ? li('Fora', '<b>'+x.pessoas_fora+'</b> pessoa(s) da grade não são gravadas (a admitir, fora do departamento ou fora do seu time)', true) : '')
+        + (x.sem_horario ? li('Horário', '<b>'+x.sem_horario+'</b> dia(s) com horário que não existe mais na regra não são gravados', true) : '')
+        + ((rs.erros || rs.furos) ? li('Conferência', 'a escala tem <b>'+(rs.erros || 0)+'</b> regra(s) quebrada(s) e <b>'+(rs.furos || 0)+'</b> furo(s) no quadro', true) : '')
+        + li('Extras', 'as vagas de extra não vão para a Programação: inclua os freelancers por lá')
+        + '</ul></div>';
+      if (!x.dias_gravados) h += '<p style="font-size:13px;color:var(--mid);margin-top:12px">Não há nenhum dia de amanhã em diante para gravar neste período.</p>';
+      else h += '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="elabFecharLista()">Cancelar</button>'
+        + '<button class="btn btn--primary" id="el-prog-ok" style="flex:1" onclick="elabProgramarAgora()">Confirmar e programar</button></div>';
+      elabAbrirLista('Programar escala', h);
+    });
+  }).then(null, function(e){ hideLoading(); erroRPC(e); });
+}
+function elabProgramarAgora(){
+  if (!EL.id) return;
+  setBtnLoading('el-prog-ok', true, 'Programando');
+  TP().rpc('escala_elab_programar', { p_id: EL.id, p_simular: false }).then(function(r){
+    setBtnLoading('el-prog-ok', false, 'Confirmar e programar');
+    if (r.error) { erroRPC(r.error); return; }
+    elabFecharLista();
+    var x = r.data || {};
+    elStatus('Escala programada: ' + (x.dias_gravados || 0) + ' dia(s) gravados');
+    toast('Escala programada: ' + (x.dias_gravados || 0) + ' dia(s) de ' + (x.pessoas || 0) + ' pessoa(s). Já aparece na Programação.');
+  }, function(e){ setBtnLoading('el-prog-ok', false, 'Confirmar e programar'); erroRPC(e); });
 }
 function elabFecharLista(){ document.getElementById('el-lista-overlay').classList.remove('open'); document.body.style.overflow = ''; }
 function elabAbrirLista(titulo, html){
