@@ -74,3 +74,6 @@ begin
 end $function$;
 revoke all on function tata_plus.escala_elab_programar(bigint, boolean) from public, anon;
 grant execute on function tata_plus.escala_elab_programar(bigint, boolean) to authenticated;
+
+-- o botão passou a se chamar "Compartilhar escala" na tela (o id continua programar-escala)
+update tata_plus.governanca_abas set label = 'Compartilhar escala' where aba_id = 'governanca-app-escala::programar-escala';
