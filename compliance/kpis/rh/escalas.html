@@ -3000,7 +3000,7 @@ function elabImportar(){
     + EL.regras.map(function(x){ return '<option value="'+x.id+'"'+(String(x.id) === String(atual) ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('') + '</select></div>'
     + '<div style="margin-top:12px"><div class="modal-field-label">Período</div><div id="el-imp-per" style="font-size:13px"></div>'
     + '<p style="font-size:11px;color:var(--muted);margin-top:4px">Para mudar o período, feche e ajuste em Parâmetros de período.</p></div>'
-    + '<p style="font-size:12px;color:var(--mid);margin-top:12px"><b>Jeito mais seguro:</b> baixe o modelo de planilha, que já vem com a matrícula e o nome de cada pessoa e uma coluna por dia. Preencha e anexe: cada pessoa é reconhecida pela matrícula, sem depender do nome.</p>'
+    + '<p style="font-size:12px;color:var(--mid);margin-top:12px"><b>Jeito mais seguro:</b> baixe o modelo de planilha, que já vem com a matrícula e o nome de cada pessoa, uma coluna por dia e o que o cadastro já sabe do período (férias, folga de aniversário, compensação de feriado marcada). Preencha e anexe: cada pessoa é reconhecida pela matrícula, sem depender do nome.</p>'
     + '<p style="margin-top:6px"><button class="btn-link" id="el-imp-modelo" onclick="elabImpModelo()">Baixar modelo de planilha</button></p>'
     + '<p style="font-size:12px;color:var(--mid);margin-top:12px">Também dá para anexar uma escala em outro formato (planilha, PDF ou foto, até 4 MB): a IA lê e casa os nomes, e o que ela não reconhecer aparece para você conferir. Em qualquer caso, a escala abre na grade como rascunho antes de salvar.</p>'
     + '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="elabFecharLista()">Cancelar</button>'
@@ -3041,6 +3041,7 @@ function elabXlsx(){
 function elabSemAcento(t){ return String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
 var EL_IMP_COD = { F: 'F', FOLGA: 'F', FA: 'FA', ANIV: 'FA', ANIVERSARIO: 'FA', 'FOLGA ANIVERSARIO': 'FA', 'FOLGA DE ANIVERSARIO': 'FA', CF: 'CF', COMP: 'CF', COMPENSACAO: 'CF', 'FOLGA FERIADO': 'CF',
   BH: 'BH', BCH: 'BH', 'BANCO DE HORAS': 'BH', FX: 'FX', FECHADO: 'FX', 'LOJA FECHADA': 'FX', CU: 'CU', CURSO: 'CU', FE: 'FE', FERIAS: 'FE' };
+var EL_IMP_IGNORA = { 'NAO ADMITIDO': 1, DESLIGADO: 1 };   // vêm do cadastro: a grade preenche sozinha
 /* Modelo de planilha: sai com a matrícula e o nome de cada pessoa do departamento e uma coluna por dia do período.
    Como a pessoa é identificada pela matrícula, a importação do modelo não depende de a IA reconhecer nomes. */
 function elabImpModelo(){
@@ -3048,13 +3049,27 @@ function elabImpModelo(){
   var p = RG.p || {}, pes = (RG.pessoas || []).filter(function(x){ return (RG.vinc[String(x.matricula)] || {}).e; });
   if (!pes.length) { toast('Aponte a equipe das pessoas na regra antes de baixar o modelo.'); return; }
   showLoading();
+  // o modelo já sai com o que o cadastro sabe do período: férias, folga de aniversário, compensação de feriado
+  // com data marcada, e os dias em que a pessoa ainda não foi admitida ou já saiu
+  var cad = {};
   elabXlsx().then(function(){
-    var dias = [], d = elD(per.inicio), f = elD(per.fim);
-    for (; d <= f; d = addDias(d, 1)) dias.push(EL_DOW[d.getDay()] + ' ' + ddmm(d) + '/' + d.getFullYear());
+    return TP().rpc('escala_elab_contexto', { p_regra_id: RG.id, p_inicio: per.inicio, p_fim: per.fim });
+  }).then(function(rc){
+    if (rc && !rc.error && rc.data) (rc.data.pessoas || []).forEach(function(x){ cad[String(x.matricula)] = x; });
+    var dias = [], isos = [], d = elD(per.inicio), f = elD(per.fim);
+    for (; d <= f; d = addDias(d, 1)) { dias.push(EL_DOW[d.getDay()] + ' ' + ddmm(d) + '/' + d.getFullYear()); isos.push(isoLocal(d)); }
+    var pre = function(m){ var c = cad[String(m)] || {};
+      return isos.map(function(iso){
+        if (c.admissao && iso < c.admissao) return 'NÃO ADMITIDO';
+        if (c.demissao && iso > c.demissao) return 'DESLIGADO';
+        if ((c.ferias || []).some(function(fe){ return iso >= fe[0] && iso <= fe[1]; })) return 'FÉRIAS';
+        if (EL.anivFolga !== false && c.aniv_folga === iso) return 'FA';
+        if ((c.comp_datas || []).indexOf(iso) >= 0) return 'CF';
+        return ''; }); };
     var eqNome = function(k){ var e = (p.equipes || {})[k] || {}; return (p.turnos[e.normal] || {}).nome || e.nome || k; };
     var linhas = [['Matrícula', 'Nome', 'Equipe'].concat(dias)];
     pes.slice().sort(function(x, y){ var ex = eqNome(RG.vinc[String(x.matricula)].e), ey = eqNome(RG.vinc[String(y.matricula)].e); return ex.localeCompare(ey) || String(x.nome).localeCompare(String(y.nome)); })
-      .forEach(function(x){ linhas.push([String(x.matricula), x.nome, eqNome(RG.vinc[String(x.matricula)].e)]); });
+      .forEach(function(x){ linhas.push([String(x.matricula), x.nome, eqNome(RG.vinc[String(x.matricula)].e)].concat(pre(x.matricula))); });
     var ws = XLSX.utils.aoa_to_sheet(linhas);
     ws['!cols'] = [{ wch: 11 }, { wch: 34 }, { wch: 14 }].concat(dias.map(function(){ return { wch: 16 }; }));
     var leg = [['COMO PREENCHER'], ['Não altere as colunas Matrícula, Nome e Equipe nem a linha de datas. Preencha uma célula por pessoa e dia.'], [],
@@ -3062,7 +3077,9 @@ function elabImpModelo(){
     Object.keys(p.turnos || {}).forEach(function(k){ var t = p.turnos[k]; if ((t.marc || []).length) leg.push([String(t.nome || k).toUpperCase(), (t.marc || []).map(function(m){ return m[0] + '-' + m[1]; }).join(' / ')]); });
     leg.push(['08:00-12:00 / 13:00-17:00', 'Horário livre: entrada-saída de cada período, até 3 períodos']);
     [['F', 'Folga'], ['FA', 'Folga de aniversário'], ['CF', 'Folga / compensação de feriado'], ['BH', 'Banco de horas'], ['FX', 'Loja fechada'], ['CU', 'Curso'], ['(em branco)', 'Dia sem informação: fica em branco na grade para você preencher']].forEach(function(l){ leg.push(l); });
-    leg.push([], ['Férias, pessoa ainda não admitida e desligada vêm do cadastro: não precisa preencher.']);
+    leg.push([], ['JÁ VEM PREENCHIDO PELO CADASTRO'], ['FÉRIAS', 'Férias aprovadas no período'], ['FA', 'Folga de aniversário de quem tem direito (pode trocar o dia, se combinado)'],
+      ['CF', 'Compensação de feriado com data já marcada'], ['NÃO ADMITIDO / DESLIGADO', 'Dias em que a pessoa ainda não entrou ou já saiu'],
+      [], ['Férias, não admitido e desligado valem sempre o que está no cadastro, mesmo que a célula seja alterada.']);
     var wl = XLSX.utils.aoa_to_sheet(leg); wl['!cols'] = [{ wch: 34 }, { wch: 70 }];
     var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Escala'); XLSX.utils.book_append_sheet(wb, wl, 'Legenda');
     XLSX.writeFile(wb, 'modelo-escala-' + rgSlug(RG.unidade + '-' + RG.departamento) + '-' + per.inicio + '.xlsx');
@@ -3091,6 +3108,7 @@ function elabImpLerModelo(wb, per){
     Object.keys(cols).forEach(function(c){
       var bruto = String(lin[c] == null ? '' : lin[c]).trim(); if (!bruto) return;
       var t = elabSemAcento(bruto), hs;
+      if (EL_IMP_IGNORA[t]) return;
       if (EL_IMP_COD[t]) { dias[cols[c]] = { s: EL_IMP_COD[t] }; return; }
       if (porNome[t]) { dias[cols[c]] = { s: 'T', t: porNome[t] }; return; }
       hs = (bruto.match(/\d{1,2}\s*[:hH]\s*\d{2}/g) || []).map(function(x){ var q = x.replace(/\s/g, '').split(/[:hH]/); return +q[0] < 24 && +q[1] < 60 ? pad(+q[0]) + ':' + q[1] : null; });
