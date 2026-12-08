@@ -652,7 +652,9 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       dias: outD, pessoas: outP, alertas: alertas, resumo: resumo,
       semanas: P.semanas.map(function (s, k) { return { n: k + 1, ini: P.dias[s.ini], fim: P.dias[s.fim] }; }),
       domingos: P.domingos.map(function (x) { return P.dias[x]; }),
-      quadro: P.quadro, ordem: P.pessoas.map(function (p) { return p.mat; }),
+      quadro: P.quadro,
+      // ordem de exibição: por equipe e, dentro dela, alfabética pelo nome (a ordem interna do gerador não muda)
+      ordem: P.pessoas.slice().sort(function (a, b) { return (P.eqK.indexOf(a.equipe) - P.eqK.indexOf(b.equipe)) || a.nome.localeCompare(b.nome, 'pt', { sensitivity: 'base' }); }).map(function (p) { return p.mat; }),
       equipes: P.eqK.filter(function (k) { return P.pessoas.some(function (x) { return x.equipe === k; }); }).map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
     };
   }
