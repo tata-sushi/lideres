@@ -661,6 +661,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-cel.dobra { background: var(--carbon); color: var(--citric); }
 span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.el-extra { background: #FFF4D6; color: #7A5A00; border: 1px dashed #D9B84A; }
+.el-cel .el-ex-inf { display: block; font-family: 'DM Sans', sans-serif; font-size: 9px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .el-cel.F { background: #EDEDED; color: var(--mid); }
 .el-cel.FA { background: var(--blue-bg); color: var(--blue); }
 .el-cel.CF { background: #FFF4D6; color: #7A5A00; }
@@ -1565,6 +1566,12 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
     </div>
     <div class="modal-body">
       <div><div class="modal-field-label">Neste dia</div><select class="modal-select" id="el-cel-valor" onchange="elabCelLivreMostra()"></select></div>
+      <div id="el-cel-exinfo" style="display:none;margin-top:12px">
+        <div class="modal-field-label">Nome do extra</div>
+        <input class="el-input" id="el-cel-exnome" maxlength="60" placeholder="Quem vem fazer a diária" style="width:100%">
+        <div class="modal-field-label" style="margin-top:12px">Cobre quem</div>
+        <select class="modal-select" id="el-cel-excobre"></select>
+      </div>
       <div id="el-cel-livre" style="display:none;margin-top:12px">
         <div class="modal-field-label">Horário livre: entrada e saída de cada período</div>
         <div class="el-livre"><input class="el-input" type="time" data-l="e0" aria-label="Entrada do 1º período"><input class="el-input" type="time" data-l="s0" aria-label="Saída do 1º período"></div>
@@ -2775,8 +2782,9 @@ function elabRender(){
         var c = '', v = ((d.vagas || {})[k] || [])[n - 1], abre = ' onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+trava;
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
-        else if (v) { tot++; var tx = turnos[v] || {};
-          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
+        else if (v) { tot++; var tx = turnos[v] || {}, inf = ((EL.grade.extrasInfo || {})[k + '|' + n + '|' + d.dia]) || {}, cob = inf.cobre && porMat[inf.cobre] ? porMat[inf.cobre].nome : '';
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+(inf.nome ? ' · '+esc(inf.nome) : '')+(cob ? ' · cobre '+esc(cob) : '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])
+            + (inf.nome ? '<span class="el-ex-inf"><b>'+esc(elabNomeCurto(inf.nome))+'</b></span>' : '') + (cob ? '<span class="el-ex-inf">cobre '+esc(elabNomeCurto(cob))+'</span>' : '') + '</button>'; }
         else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
         h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
       });
@@ -2893,7 +2901,10 @@ function elabAbrirCel(b){
   elabCelLivreMostra();
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
-function elabCelLivreMostra(){ var bx = document.getElementById('el-cel-livre'); if (bx) bx.style.display = (document.getElementById('el-cel-valor').value === 'M' && EL.cel && !EL.cel.dia && !EL.cel.extra) ? '' : 'none'; }
+function elabCelLivreMostra(){ var bx = document.getElementById('el-cel-livre'); if (bx) bx.style.display = (document.getElementById('el-cel-valor').value === 'M' && EL.cel && !EL.cel.dia && !EL.cel.extra) ? '' : 'none';
+  // nome do extra e de quem é a cobertura: só na vaga de extra que está valendo
+  var ex = document.getElementById('el-cel-exinfo'); if (ex) ex.style.display = (EL.cel && EL.cel.extra && document.getElementById('el-cel-valor').value !== '-') ? '' : 'none'; }
+function elabNomeCurto(n){ var p = String(n || '').trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0]; }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
 // tipo do dia, pelo cabeçalho da grade: padrão da regra, dia normal, dia forte ou loja fechada (vale só para aquela data)
 function elabAbrirDia(d){
@@ -2914,6 +2925,13 @@ function elabAbrirExtra(k, n, d){
   document.getElementById('el-cel-valor').innerHTML = '<option value="-"'+(atual === '-' ? ' selected' : '')+'>Não necessário (sem extra neste dia)</option>'
     + Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
     return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
+  // quem o extra cobre: as pessoas da equipe, primeiro as que não trabalham nesse dia
+  var inf = ((EL.grade.extrasInfo || {})[k + '|' + n + '|' + d]) || {}, daEq = EL.ctx.pessoas.filter(function(p9){ return p9.equipe === k; }).map(function(p9){
+    var c9 = ((EL.grade.cel || {})[String(p9.matricula)] || {})[d] || {}; return { m: String(p9.matricula), nome: p9.nome, fora: c9.s && c9.s !== 'T' ? (EL_ROT[c9.s] || c9.s) : '' }; });
+  daEq.sort(function(a9, b9){ return (a9.fora ? 0 : 1) - (b9.fora ? 0 : 1) || a9.nome.localeCompare(b9.nome, 'pt', { sensitivity: 'base' }); });
+  document.getElementById('el-cel-exnome').value = inf.nome || '';
+  document.getElementById('el-cel-excobre').innerHTML = '<option value="">— ninguém em especial —</option>' + daEq.map(function(x9){
+    return '<option value="'+esc(x9.m)+'"'+(String(inf.cobre || '') === x9.m ? ' selected' : '')+'>'+esc(x9.nome + (x9.fora ? ' (' + x9.fora + ')' : ''))+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
   elabCelLivreMostra(); document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
@@ -2951,6 +2969,9 @@ function elabSalvarCel(){
     var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
     // vaga calculada: padrão = nada a guardar; "não necessário" = tirar. Vaga livre: "não necessário" = nada; horário = incluir
     if (EL.cel.auto ? v === EL.cel.padrao : v === '-') delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    EL.grade.extrasInfo = EL.grade.extrasInfo || {};
+    var exN = document.getElementById('el-cel-exnome').value.trim().slice(0, 60), exC = document.getElementById('el-cel-excobre').value;
+    if (v === '-' || (!exN && !exC)) delete EL.grade.extrasInfo[ch]; else EL.grade.extrasInfo[ch] = { nome: exN, cobre: exC };
     elabFecharCel();
     var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
     elabRender();
@@ -2977,7 +2998,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   return TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, extrasInfo: EL.grade.extrasInfo || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return false; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -3267,7 +3288,7 @@ function elabAbrir(id){
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga, dias_tipo: pr.dias_tipo || {} }).then(function(){
-      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, extrasInfo: (e.grade && e.grade.extrasInfo) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
