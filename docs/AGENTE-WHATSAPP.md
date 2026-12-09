@@ -262,6 +262,10 @@ Página sam.html (celular/notebook na mesa, dentro do app Plus)
     vez. Cada chamada cadastra as vozes da rodada ou separa até 2 blocos e grava em `dp_rh.agente_reuniao_blocos`; a
     seguinte é chamada pela própria edge (`?k=` `continuar_ata`), e a última faz a ata. Reunião parada em
     "gerando_ata": `?k=` `{"acao":"refazer_ata","reuniao":"<id>","forcar":true}` continua de onde parou.
+  - **Um bloco por vez** (09/12): com 2 blocos ao mesmo tempo, o OpenRouter recusou um deles com 402 ("would exceed
+    your available credits given your current in-flight requests") mesmo com US$ 39 de saldo — ele reserva crédito para
+    cada pedido em andamento —, e a ata, que começou com o outro bloco ainda em andamento, também levou 402. Agora a
+    separação vai um bloco por etapa e, se vier esse 402, espera 20 s e tenta de novo (até 2 vezes; vale também na ata).
   - **Cadastro**: rodada de nomes — pelo comando de voz **"Sam, se apresente"** (ele conta o que faz e pede a rodada; a
     página abre a rodada logo depois da fala, por até 3 min ou até "Terminar rodada") e pelo botão "Rodada de nomes"
     (alguém novo). É uma vez só por pessoa: a fala deixa claro que depois disso ele reconhece sozinho. Os dois textos

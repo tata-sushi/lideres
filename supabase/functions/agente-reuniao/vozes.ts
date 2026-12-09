@@ -60,9 +60,22 @@ function lev(a: string, b: string): number {
   return d[b.length];
 }
 
+// 402 "in-flight": o OpenRouter reserva crédito para cada pedido em andamento e recusa o seguinte, mesmo com saldo
+// (09/12, US$ 39). Espera os pedidos em andamento terminarem e tenta de novo (até 2 vezes, 20 s cada).
+export async function comEspera402(pedir: () => Promise<Response>): Promise<Response> {
+  for (let i = 0; ; i++) {
+    const r = await pedir();
+    if (r.status !== 402) return r;
+    const txt = await r.text();
+    if (i >= 2 || !/in-flight/i.test(txt)) return new Response(txt, { status: r.status });
+    console.log("openrouter 402 em andamento, esperando", i + 1);
+    await new Promise((ok) => setTimeout(ok, 20_000));
+  }
+}
+
 // separa as vozes de um áudio μ-law; devolve as palavras com o falante
 export async function separar(base: string, chave: string, modelo: string, ulaw: Uint8Array): Promise<Palavra[]> {
-  const r = await fetch(`${base}/audio/transcriptions`, {
+  const r = await comEspera402(() => fetch(`${base}/audio/transcriptions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -73,7 +86,7 @@ export async function separar(base: string, chave: string, modelo: string, ulaw:
       provider: { options: { elevenlabs: { diarize: true } } },
     }),
     signal: AbortSignal.timeout(90_000),
-  });
+  }));
   const txt = await r.text();
   if (!r.ok) throw new Error(`vozes ${r.status}: ${txt.slice(0, 200)}`);
   const j = JSON.parse(txt);

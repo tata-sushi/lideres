@@ -35,7 +35,8 @@
 // reuniao_modelo_transcricao, reuniao_modelo_voz, reuniao_voz.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
-  blocosDeAudio, cadastroDaRodada, comPrefixo, deBase64, falasDoBloco, juntar, type Linha, nomesDasVozes, type Parte, separar,
+  blocosDeAudio, cadastroDaRodada, comEspera402, comPrefixo, deBase64, falasDoBloco, juntar, type Linha, nomesDasVozes, type Parte,
+  separar,
   TAXA, type Voz,
 } from "./vozes.ts";
 
@@ -348,7 +349,7 @@ const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZon
 async function chamarClaude(sistema: string, usuario: string): Promise<string> {
   let ultimo = "";
   for (const modelo of MODELOS_ATA) {
-    const r = await fetch(LLM_URL, {
+    const r = await comEspera402(() => fetch(LLM_URL, {
       method: "POST",
       signal: AbortSignal.timeout(280_000),
       headers: {
@@ -359,7 +360,7 @@ async function chamarClaude(sistema: string, usuario: string): Promise<string> {
         model: modelo, max_tokens: 16000, reasoning: { effort: "medium" },
         messages: [{ role: "system", content: sistema }, { role: "user", content: usuario }],
       }),
-    });
+    }));
     const txt = await r.text();
     if (r.ok) {
       let j: any = null;
@@ -540,7 +541,9 @@ async function transcricaoComVozes(reuniao: any, gravarVozes = true): Promise<st
 // vez. Agora em etapas: cada chamada faz uma coisa — cadastra as vozes da rodada (marca bloco -1) ou separa até
 // BLOCOS_POR_ETAPA blocos de 10 min — e grava em dp_rh.agente_reuniao_blocos; gerarAta chama a próxima etapa
 // (?k= continuar_ata). Quando todos os blocos estão gravados, devolve a transcrição com nomes.
-const BLOCOS_POR_ETAPA = 2;
+// 09/12: com 2 blocos ao mesmo tempo, o OpenRouter recusou um deles (402: "would exceed your available credits given
+// your current in-flight requests") com US$ 39 de saldo — ele reserva crédito por pedido em andamento. Agora 1 por vez.
+const BLOCOS_POR_ETAPA = 1;
 async function vozesEmEtapas(reuniao: any): Promise<{ pronto: boolean; texto: string }> {
   const t0 = Date.now();
   const { data: lp } = await supa.rpc("agente_reuniao_audio_listar", { p_id: reuniao.id });
@@ -566,12 +569,12 @@ async function vozesEmEtapas(reuniao: any): Promise<{ pronto: boolean; texto: st
     const vozes = await vozesCadastradas();
     const sam = (reuniao.sam ?? []) as Array<[number, number]>;
     const agora = faltam.slice(0, BLOCOS_POR_ETAPA);
-    await Promise.all(agora.map(async (k) => {
+    for (const k of agora) { // um de cada vez: nada fica em andamento no OpenRouter quando a ata começa
       const g = grupos[k];
       const { audio, marcas, inicio } = comPrefixo(vozes, juntar(await Promise.all(g.map(baixar))));
       const palavras = await separar(AUDIO_BASE, LLM_KEY, modeloVozes, audio);
       await gravarBloco(k, falasDoBloco(palavras, nomesDasVozes(palavras, marcas), inicio, g[0].ms, sam));
-    }));
+    }
     console.log("vozes etapa", JSON.stringify({ reuniao: reuniao.id, blocos: agora, faltam: faltam.length - agora.length, total: grupos.length, ms: Date.now() - t0 }));
     return { pronto: false, texto: "" };
   }
