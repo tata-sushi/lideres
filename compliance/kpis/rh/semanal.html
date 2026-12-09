@@ -227,11 +227,13 @@ body.cf-active #tbody-analitico tr:not(.cf-selected) { opacity: 0.45; }
 /* Super painel: cabeçalho de seção (linha por área) */
 .dash-section { font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--carbon); display: flex; align-items: center; gap: 12px; margin: 10px 0 0; }
 .dash-section:first-child { margin-top: 0; }
-.dash-section::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.dash-section::after { content: ''; flex: 1; height: 1px; background: var(--border); order: 1; }
 @media (min-width: 768px) { .dashboard .dash-section { grid-column: 1 / -1; } }
-.dash-section.hc-head::after { order: 1; }
-.dash-section .dash-section-sel { order: 2; margin-left: 10px; max-width: 58%; font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500; letter-spacing: .3px; text-transform: none; color: var(--carbon); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; cursor: pointer; }
-.dash-section .dash-section-sel:focus { outline: none; border-color: var(--carbon); }
+/* Barra de filtro global do painel (Unidade/Departamento) */
+.dashboard > #dash-filters { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 2px; }
+/* Selo "empresa toda": seção cujo número ainda é agregado da empresa (não filtra por unidade) */
+.dash-emp { order: 2; display: none; align-items: center; margin-left: 10px; font-family: 'DM Mono', monospace; font-size: 9px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase; color: var(--mid); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap; cursor: help; }
+body.cf-active .dash-emp { display: inline-flex; }
 /* Linha de cards KPI dentro do painel (sempre 2 colunas) */
 .dash-kpi-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (min-width: 768px) { .dashboard .dash-kpi-row { grid-column: 1 / -1; } }
@@ -530,6 +532,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 
 <div class="dashboard" id="dashboard">
 
+  <div id="dash-filters"></div>
+
   <!-- ══ LINHA: RECRUTAMENTO & SELEÇÃO ══ -->
   <div class="dash-section">Recrutamento &amp; Seleção</div>
   <div class="dash-line dash-line--eq">
@@ -596,7 +600,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   </div>
   </div>
   <!-- ══ LINHA: HEADCOUNT ══ -->
-  <div class="dash-section hc-head">Headcount<select id="hc-unidade-sel" class="dash-section-sel" onchange="setHcUnidade(this.value)" aria-label="Filtrar Headcount por unidade"></select></div>
+  <div class="dash-section dash-filtra">Headcount</div>
   <div class="dash-line dash-line--wide dash-line--eq">
     <div class="dash-line-kpis">
     <div class="kpi-card">
@@ -1345,7 +1349,22 @@ function renderDashFilters() {
     '</div>' +
     (hasFilter ? '<div class="filters-actions"><button class="btn-link" onclick="setDashFilter(\'unidade\',\'Todos\')">Limpar filtros</button></div>' : '');
 }
+function renderEmpresaBadges() {
+  var secs = document.querySelectorAll('#dashboard > .dash-section');
+  for (var i = 0; i < secs.length; i++) {
+    var s = secs[i];
+    if (s.classList.contains('dash-filtra')) continue;   // Headcount filtra por unidade de verdade
+    if (s.querySelector('.dash-emp')) continue;
+    var b = document.createElement('span');
+    b.className = 'dash-emp';
+    b.textContent = 'empresa toda';
+    b.title = 'Esta seção mostra o número da empresa inteira; o filtro de unidade ainda não se aplica aqui.';
+    s.appendChild(b);
+  }
+}
 function renderDashboard() {
+  renderDashFilters();
+  renderEmpresaBadges();
   renderRecrutamentoLinha();
   renderTurnoverLinha();
   renderDemandasLinha();
@@ -1708,31 +1727,7 @@ function loadReportCusto() {
     }).catch(function(){ _repCusto = null; renderTurnoverLinha(); });
   });
 }
-var HC_FILTRO_ORDEM = ['Itaim','Pinheiros','Poke - Pinheiros','Tatá House','Administrativo'];
-function hcUnidadesDisponiveis(){
-  var set = {};
-  (_colabs||[]).forEach(function(c){ var u=(c && c.unidade||'').trim(); if(u) set[u]=1; });
-  (dados||[]).forEach(function(d){ var u=(d && d.unidade||'').trim(); if(u) set[u]=1; });
-  var arr = Object.keys(set);
-  if(!arr.length) arr = HC_FILTRO_ORDEM.slice();
-  arr.sort(function(a,b){ var ia=HC_FILTRO_ORDEM.indexOf(a), ib=HC_FILTRO_ORDEM.indexOf(b); if(ia<0)ia=99; if(ib<0)ib=99; return (ia-ib) || a.localeCompare(b); });
-  return arr;
-}
-function renderHcUnidadeFiltro(){
-  var sel = document.getElementById('hc-unidade-sel'); if(!sel) return;
-  var cur = (state.dashFilters && state.dashFilters.unidade) || 'Todos';
-  var html = '<option value="Todos"'+(cur==='Todos'?' selected':'')+'>Todas as unidades</option>';
-  hcUnidadesDisponiveis().forEach(function(u){ html += '<option value="'+escH(u)+'"'+(cur===u?' selected':'')+'>'+escH(u)+'</option>'; });
-  sel.innerHTML = html;
-}
-function setHcUnidade(val){
-  if(!state.dashFilters) state.dashFilters = { unidade:'Todos', departamento:'Todos' };
-  state.dashFilters.unidade = val || 'Todos';
-  state.dashFilters.departamento = 'Todos';
-  renderTurnoverLinha();
-}
 function renderTurnoverLinha() {
-  renderHcUnidadeFiltro();
   var atual = getHcAtualFiltered();
   var prog  = getHcProgramadoFiltered();
   var el = function(id){ return document.getElementById(id); };
@@ -2256,6 +2251,7 @@ function loadHeadcountBase() {
       total:        parseInt(x.total) || 0
     }; });
     renderTurnoverLinha();
+    renderDashFilters();
   });
 }
 
