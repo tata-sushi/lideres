@@ -46,10 +46,10 @@
     for (var i = 0; i < D; i++) { var d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i); dias.push(iso(d)); dow.push(d.getDay()); }
     var idx = {}; dias.forEach(function (s, k) { idx[s] = k; });
 
-    // semanas de domingo a sábado (a 1ª pode ser parcial se o período não começar no domingo)
+    // semanas de segunda a domingo (a 1ª pode ser parcial se o período não começar na segunda)
     var semDe = [], semanas = [];
     for (i = 0; i < D; i++) {
-      if (i === 0 || dow[i] === 0) semanas.push({ ini: i, fim: i });
+      if (i === 0 || dow[i] === 1) semanas.push({ ini: i, fim: i });   // a semana da escala vai de segunda a domingo
       semanas[semanas.length - 1].fim = i; semDe.push(semanas.length - 1);
     }
     var domingos = []; for (i = 0; i < D; i++) if (dow[i] === 0) domingos.push(i);
@@ -211,9 +211,11 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       if (P.fxFolga) for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && P.fechado[d]) out.push(d);
       if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv]) out.push(p.aniv);
       for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && out.indexOf(df) < 0) out.push(df);
-      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !p.trabFixo[sw.ini] && out.indexOf(sw.ini) < 0) {
-        var k = P.domingos.indexOf(sw.ini);
-        if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sw.ini);
+      // o domingo é o último dia da semana (segunda a domingo); semana cortada antes do domingo não tem folga de domingo
+      var sd = P.dow[sw.fim] === 0 ? sw.fim : -1;
+      if (sd >= 0 && !p.fora[sd] && !p.trabFixo[sd] && out.indexOf(sd) < 0) {
+        var k = P.domingos.indexOf(sd);
+        if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sd);
       }
       return out;
     }
