@@ -46,10 +46,10 @@
     for (var i = 0; i < D; i++) { var d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i); dias.push(iso(d)); dow.push(d.getDay()); }
     var idx = {}; dias.forEach(function (s, k) { idx[s] = k; });
 
-    // semanas de domingo a sábado (a 1ª pode ser parcial se o período não começar no domingo)
+    // semanas de segunda a domingo (a 1ª pode ser parcial se o período não começar na segunda)
     var semDe = [], semanas = [];
     for (i = 0; i < D; i++) {
-      if (i === 0 || dow[i] === 0) semanas.push({ ini: i, fim: i });
+      if (i === 0 || dow[i] === 1) semanas.push({ ini: i, fim: i });   // a semana da escala vai de segunda a domingo
       semanas[semanas.length - 1].fim = i; semDe.push(semanas.length - 1);
     }
     var domingos = []; for (i = 0; i < D; i++) if (dow[i] === 0) domingos.push(i);
@@ -211,9 +211,11 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       if (P.fxFolga) for (var d = sw.ini; d <= sw.fim; d++) if (!p.fora[d] && P.fechado[d]) out.push(d);
       if (p.aniv >= sw.ini && p.aniv <= sw.fim && !p.fora[p.aniv]) out.push(p.aniv);
       for (var df = sw.ini; df <= sw.fim; df++) if (p.folgaFixa[df] && !p.fora[df] && out.indexOf(df) < 0) out.push(df);
-      if (P.dow[sw.ini] === 0 && !p.fora[sw.ini] && !p.trabFixo[sw.ini] && out.indexOf(sw.ini) < 0) {
-        var k = P.domingos.indexOf(sw.ini);
-        if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sw.ini);
+      // o domingo é o último dia da semana (segunda a domingo); semana cortada antes do domingo não tem folga de domingo
+      var sd = P.dow[sw.fim] === 0 ? sw.fim : -1;
+      if (sd >= 0 && !p.fora[sd] && !p.trabFixo[sd] && out.indexOf(sd) < 0) {
+        var k = P.domingos.indexOf(sd);
+        if (k % P.domCada === dom[i] && out.length < Math.max(1, cota[i][w])) out.push(sd);
       }
       return out;
     }
@@ -652,7 +654,9 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       dias: outD, pessoas: outP, alertas: alertas, resumo: resumo,
       semanas: P.semanas.map(function (s, k) { return { n: k + 1, ini: P.dias[s.ini], fim: P.dias[s.fim] }; }),
       domingos: P.domingos.map(function (x) { return P.dias[x]; }),
-      quadro: P.quadro, ordem: P.pessoas.map(function (p) { return p.mat; }),
+      quadro: P.quadro,
+      // ordem de exibição: por equipe e, dentro dela, alfabética pelo nome (a ordem interna do gerador não muda)
+      ordem: P.pessoas.slice().sort(function (a, b) { return (P.eqK.indexOf(a.equipe) - P.eqK.indexOf(b.equipe)) || a.nome.localeCompare(b.nome, 'pt', { sensitivity: 'base' }); }).map(function (p) { return p.mat; }),
       equipes: P.eqK.filter(function (k) { return P.pessoas.some(function (x) { return x.equipe === k; }); }).map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
     };
   }

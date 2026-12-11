@@ -661,6 +661,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .el-cel.dobra { background: var(--carbon); color: var(--citric); }
 span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.el-extra { background: #FFF4D6; color: #7A5A00; border: 1px dashed #D9B84A; }
+.el-cel .el-ex-inf { display: block; font-family: 'DM Sans', sans-serif; font-size: 9px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .el-cel.F { background: #EDEDED; color: var(--mid); }
 .el-cel.FA { background: var(--blue-bg); color: var(--blue); }
 .el-cel.CF { background: #FFF4D6; color: #7A5A00; }
@@ -1565,6 +1566,12 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
     </div>
     <div class="modal-body">
       <div><div class="modal-field-label">Neste dia</div><select class="modal-select" id="el-cel-valor" onchange="elabCelLivreMostra()"></select></div>
+      <div id="el-cel-exinfo" style="display:none;margin-top:12px">
+        <div class="modal-field-label">Nome do extra</div>
+        <input class="el-input" id="el-cel-exnome" maxlength="60" placeholder="Quem vem fazer a diária" style="width:100%">
+        <div class="modal-field-label" style="margin-top:12px">Cobre quem</div>
+        <select class="modal-select" id="el-cel-excobre"></select>
+      </div>
       <div id="el-cel-livre" style="display:none;margin-top:12px">
         <div class="modal-field-label">Horário livre: entrada e saída de cada período</div>
         <div class="el-livre"><input class="el-input" type="time" data-l="e0" aria-label="Entrada do 1º período"><input class="el-input" type="time" data-l="s0" aria-label="Saída do 1º período"></div>
@@ -1855,7 +1862,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=29"></script>
+<script src="escala-motor.js?v=31"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2451,7 +2458,7 @@ function elStatus(t){ var e = document.getElementById('el-status'); if (e) e.tex
 function elabInit(){
   if (EL.pronto) return;
   EL.pronto = true;
-  var ini = inicioSemana(1);
+  var ini = addDias(inicioSemana(1), 1);   // próxima segunda: a escala vai de segunda a domingo
   EL.inicio = isoLocal(ini); EL.fim = isoLocal(addDias(ini, 34));
   elabLimites();
   document.getElementById('el-content').innerHTML = '<div class="esc-empty-state"><p>Carregando regras…</p></div>';
@@ -2480,7 +2487,7 @@ function elabPerSinc(){
 }
 function elabAjustaInicio(){
   var i = document.getElementById('el-inicio'); if (!i || !i.value) return;
-  var d = elD(i.value); if (d.getDay() !== 0) d = addDias(d, -d.getDay());
+  var d = elD(i.value); if (d.getDay() !== 1) d = addDias(d, -((d.getDay() + 6) % 7));   // a escala começa na segunda
   EL.inicio = isoLocal(d);
   var n = EL.fim ? Math.round((elD(EL.fim) - d) / 86400000) : -1;
   if (n < 0 || n > 34) EL.fim = isoLocal(addDias(d, 34));
@@ -2496,7 +2503,7 @@ function elabLimites(){
 function elabAjustaFim(){
   var f = document.getElementById('el-fim'); if (!f || !f.value || !EL.inicio) return;
   var ini = elD(EL.inicio), d = elD(f.value);
-  if (d.getDay() !== 6) d = addDias(d, 6 - d.getDay());
+  if (d.getDay() !== 0) d = addDias(d, 7 - d.getDay());   // e termina no domingo
   if (d < ini) d = addDias(ini, 6);
   if (Math.round((d - ini) / 86400000) > 34) d = addDias(ini, 34);
   EL.fim = isoLocal(d); elabPerSinc(); elabPerMudou();
@@ -2550,7 +2557,10 @@ function elabEstadoCarregar(rid, depois){
     EL.notas = e && Array.isArray(e.notas) ? e.notas.filter(function(n){ return n && n.data && n.texto; }).map(function(n){ return { data: n.data, texto: n.texto }; }) : [];
     EL.anivFolga = e ? e.aniv_folga !== false : true; EL.diasTipo = (e && e.dias_tipo) || {};
     // o período guardado só volta se ainda não passou; senão fica o padrão (próximo domingo)
-    if (e && e.inicio && e.fim && e.fim >= isoLocal(new Date())) { EL.inicio = e.inicio; EL.fim = e.fim; }
+    if (e && e.inicio && e.fim && e.fim >= isoLocal(new Date())) { EL.inicio = e.inicio; EL.fim = e.fim;
+      // período guardado no formato antigo (domingo a sábado) passa para segunda a domingo
+      if (elD(EL.inicio).getDay() === 0) EL.inicio = isoLocal(addDias(elD(EL.inicio), 1));
+      if (elD(EL.fim).getDay() === 6) EL.fim = isoLocal(addDias(elD(EL.fim), 1)); }
     EL.ia = null; EL.estadoDe = rid; depois();
   }, function(){ EL.estadoDe = rid; depois(); });
 }
@@ -2753,7 +2763,7 @@ function elabRender(){
 
   h += '<div class="el-scroll"><table class="el-tab"><thead><tr><th class="el-nome">Colaborador</th>';
   av.dias.forEach(function(d){
-    var dt = elD(d.dia), f = fer[d.dia], cls = (d.dow === 0 ? 'dom ' : '') + (d.tipo === 'FECHADO' ? 'fech' : d.tipo === 'FORTE' ? 'forte' : '');
+    var dt = elD(d.dia), f = fer[d.dia], cls = (d.dow === 1 ? 'dom ' : '') + (d.tipo === 'FECHADO' ? 'fech' : d.tipo === 'FORTE' ? 'forte' : '');
     var man = (EL.diasTipo || {})[d.dia];
     h += '<th class="'+cls+'" style="padding:0"><button class="el-dia" onclick="elabAbrirDia(\''+d.dia+'\')" title="'+esc((d.tipo === 'FECHADO' ? 'Loja fechada' : 'Dia ' + d.tipo.toLowerCase())+(man ? ' (definido à mão)' : '')+(f ? ' · ' + f.map(function(z){ return z.nome; }).join(', ') : '')+' — toque para mudar')+'"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+EL_DOW[d.dow]+(f ? ' •' : '')+(man ? ' *' : '')+'<br>'+ddmm(dt)+'</button></th>';
   });
@@ -2775,10 +2785,11 @@ function elabRender(){
         var c = '', v = ((d.vagas || {})[k] || [])[n - 1], abre = ' onclick="elabAbrirExtra(\''+esc(k)+'\','+n+',\''+d.dia+'\')"'+trava;
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
-        else if (v) { tot++; var tx = turnos[v] || {};
-          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])+'</button>'; }
+        else if (v) { tot++; var tx = turnos[v] || {}, inf = ((EL.grade.extrasInfo || {})[k + '|' + n + '|' + d.dia]) || {}, cob = inf.cobre && porMat[inf.cobre] ? porMat[inf.cobre].nome : '';
+          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+(inf.nome ? ' · '+esc(inf.nome) : '')+(cob ? ' · cobre '+esc(cob) : '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])
+            + (inf.nome ? '<span class="el-ex-inf"><b>'+esc(elabNomeCurto(inf.nome))+'</b></span>' : '') + (cob ? '<span class="el-ex-inf">cobre '+esc(elabNomeCurto(cob))+'</span>' : '') + '</button>'; }
         else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
-        h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+c+'</td>';
+        h += '<td'+(d.dow === 1 ? ' class="dom"' : '')+'>'+c+'</td>';
       });
       h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
     }
@@ -2790,7 +2801,7 @@ function elabRender(){
     var ini = p.subequipe ? '(' + String(p.subequipe).trim().charAt(0).toUpperCase() + ')' : '';          // inicial da subequipe depois do nome
     if (g !== grupo) { if (eqAnt != null) linhasExtra(eqAnt); eqAnt = p.equipe; grupo = g; h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>'+esc(g)+'</span></td></tr>'; }
     h += '<tr><td class="el-nome" title="'+esc(p.nome + (p.subequipe ? ' — ' + p.subequipe : ''))+'"><span class="el-nm"><span>'+esc(p.nome)+'</span>'+(ini ? '<b>'+esc(ini)+'</b>' : '')+(r.jorNome ? '<b title="Jornada: '+esc(r.jorNome)+(r.ctrl === false ? ' — sem controle de horas' : ' — '+EscalaMotor.fmtH(r.jSem)+' por semana')+'">'+esc(String(r.jorNome).trim().slice(0, 3).toUpperCase())+'</b>' : '')+'</span></td>';
-    av.dias.forEach(function(d){ h += '<td'+(d.dow === 0 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
+    av.dias.forEach(function(d){ h += '<td'+(d.dow === 1 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     if (r.ctrl === false) {   // sem controle de horas (liderança): não confere horas
       r.semanas.forEach(function(hs, k){ h += '<td class="tot'+(k === 0 ? ' dom' : '')+'" title="Sem controle de horas">—</td>'; });
       h += '<td class="tot" title="Sem controle de horas">—</td><td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
@@ -2813,7 +2824,7 @@ function elabRender(){
     h += '<tr class="el-pe"><td class="el-nome">'+esc(rot)+'</td>';
     var soma = 0;
     av.dias.forEach(function(d){ var v = fn(d); if (v && typeof v.n === 'number') soma += v.n;
-      h += '<td class="'+(d.dow === 0 ? 'dom ' : '')+(v && v.cls ? v.cls : '')+'"'+(v && v.dica ? ' title="'+esc(v.dica)+'"' : '')+'>'+(v ? v.t : '')+'</td>'; });
+      h += '<td class="'+(d.dow === 1 ? 'dom ' : '')+(v && v.cls ? v.cls : '')+'"'+(v && v.dica ? ' title="'+esc(v.dica)+'"' : '')+'>'+(v ? v.t : '')+'</td>'; });
     h += '<td colspan="'+(av.semanas.length)+'" class="dom"></td><td class="tot" title="Total do período">'+(total ? soma : '')+'</td><td colspan="2"></td></tr>';
   }
   h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>Conferência do dia (fixos + extras / necessário) — vermelho: falta gente · amarelo: sobra gente</span></td></tr>';
@@ -2893,7 +2904,10 @@ function elabAbrirCel(b){
   elabCelLivreMostra();
   document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
 }
-function elabCelLivreMostra(){ var bx = document.getElementById('el-cel-livre'); if (bx) bx.style.display = (document.getElementById('el-cel-valor').value === 'M' && EL.cel && !EL.cel.dia && !EL.cel.extra) ? '' : 'none'; }
+function elabCelLivreMostra(){ var bx = document.getElementById('el-cel-livre'); if (bx) bx.style.display = (document.getElementById('el-cel-valor').value === 'M' && EL.cel && !EL.cel.dia && !EL.cel.extra) ? '' : 'none';
+  // nome do extra e de quem é a cobertura: só na vaga de extra que está valendo
+  var ex = document.getElementById('el-cel-exinfo'); if (ex) ex.style.display = (EL.cel && EL.cel.extra && document.getElementById('el-cel-valor').value !== '-') ? '' : 'none'; }
+function elabNomeCurto(n){ var p = String(n || '').trim().split(/\s+/); return p.length > 1 ? p[0] + ' ' + p[p.length - 1] : p[0]; }
 function elabFecharCel(){ document.getElementById('el-cel-overlay').classList.remove('open'); document.body.style.overflow = ''; }
 // tipo do dia, pelo cabeçalho da grade: padrão da regra, dia normal, dia forte ou loja fechada (vale só para aquela data)
 function elabAbrirDia(d){
@@ -2914,6 +2928,13 @@ function elabAbrirExtra(k, n, d){
   document.getElementById('el-cel-valor').innerHTML = '<option value="-"'+(atual === '-' ? ' selected' : '')+'>Não necessário (sem extra neste dia)</option>'
     + Object.keys(R.turnos || {}).map(function(tk){ var t = R.turnos[tk];
     return '<option value="'+esc(tk)+'"'+(tk === atual ? ' selected' : '')+'>'+esc((t.nome || tk) + ' (' + (t.marc || []).map(function(x){ return x[0] + '–' + x[1]; }).join(' / ') + ')' + (tk === eq.normal ? ' — padrão' : ''))+'</option>'; }).join('');
+  // quem o extra cobre: as pessoas da equipe, primeiro as que não trabalham nesse dia
+  var inf = ((EL.grade.extrasInfo || {})[k + '|' + n + '|' + d]) || {}, daEq = EL.ctx.pessoas.filter(function(p9){ return p9.equipe === k; }).map(function(p9){
+    var c9 = ((EL.grade.cel || {})[String(p9.matricula)] || {})[d] || {}; return { m: String(p9.matricula), nome: p9.nome, fora: c9.s && c9.s !== 'T' ? (EL_ROT[c9.s] || c9.s) : '' }; });
+  daEq.sort(function(a9, b9){ return (a9.fora ? 0 : 1) - (b9.fora ? 0 : 1) || a9.nome.localeCompare(b9.nome, 'pt', { sensitivity: 'base' }); });
+  document.getElementById('el-cel-exnome').value = inf.nome || '';
+  document.getElementById('el-cel-excobre').innerHTML = '<option value="">— ninguém em especial —</option>' + daEq.map(function(x9){
+    return '<option value="'+esc(x9.m)+'"'+(String(inf.cobre || '') === x9.m ? ' selected' : '')+'>'+esc(x9.nome + (x9.fora ? ' (' + x9.fora + ')' : ''))+'</option>'; }).join('');
   var dt = elD(d);
   document.getElementById('el-cel-titulo').textContent = 'Extra ' + n + ' · ' + EL_DOW[dt.getDay()] + ' ' + ddmm(dt);
   elabCelLivreMostra(); document.getElementById('el-cel-overlay').classList.add('open'); document.body.style.overflow = 'hidden';
@@ -2951,6 +2972,9 @@ function elabSalvarCel(){
     var ch = EL.cel.k + '|' + EL.cel.n + '|' + EL.cel.d;
     // vaga calculada: padrão = nada a guardar; "não necessário" = tirar. Vaga livre: "não necessário" = nada; horário = incluir
     if (EL.cel.auto ? v === EL.cel.padrao : v === '-') delete EL.grade.extras[ch]; else EL.grade.extras[ch] = v;
+    EL.grade.extrasInfo = EL.grade.extrasInfo || {};
+    var exN = document.getElementById('el-cel-exnome').value.trim().slice(0, 60), exC = document.getElementById('el-cel-excobre').value;
+    if (v === '-' || (!exN && !exC)) delete EL.grade.extrasInfo[ch]; else EL.grade.extrasInfo[ch] = { nome: exN, cobre: exC };
     elabFecharCel();
     var sc0 = document.querySelector('.el-scroll'), x0 = sc0 ? sc0.scrollLeft : 0, y0 = sc0 ? sc0.scrollTop : 0;
     elabRender();
@@ -2977,7 +3001,7 @@ function elabSalvar(){
   var btn = document.getElementById('el-btn-salvar');
   setBtnLoading(btn, true, 'Salvando');
   return TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
-    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
+    p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, extrasInfo: EL.grade.extrasInfo || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
     setBtnLoading(btn, false, 'Salvar rascunho');
     if (r.error) { erroRPC(r.error); return false; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
@@ -3000,8 +3024,8 @@ function elabImportar(){
   elabAbrirLista('Importar escala',
     '<div><div class="modal-field-label">Unidade · departamento da escala</div><select class="modal-select" id="el-imp-regra" onchange="elabImpTrocaRegra()">'
     + EL.regras.map(function(x){ return '<option value="'+x.id+'"'+(String(x.id) === String(atual) ? ' selected' : '')+'>'+esc(x.unidade+' · '+x.departamento)+'</option>'; }).join('') + '</select></div>'
-    + '<div style="margin-top:12px;display:flex;gap:8px"><div style="flex:1"><div class="modal-field-label">Início (domingo)</div><input class="el-input" type="date" id="el-imp-ini" style="width:100%" onchange="elabImpPerMuda(true)"></div>'
-    + '<div style="flex:1"><div class="modal-field-label">Término (sábado)</div><input class="el-input" type="date" id="el-imp-fim" style="width:100%" onchange="elabImpPerMuda(false)"></div></div>'
+    + '<div style="margin-top:12px;display:flex;gap:8px"><div style="flex:1"><div class="modal-field-label">Início (segunda)</div><input class="el-input" type="date" id="el-imp-ini" style="width:100%" onchange="elabImpPerMuda(true)"></div>'
+    + '<div style="flex:1"><div class="modal-field-label">Término (domingo)</div><input class="el-input" type="date" id="el-imp-fim" style="width:100%" onchange="elabImpPerMuda(false)"></div></div>'
     + '<div id="el-imp-per" style="font-size:11px;color:var(--muted);margin-top:4px"></div>'
     + '<p style="font-size:12px;color:var(--mid);margin-top:12px"><b>Jeito mais seguro:</b> baixe o modelo de planilha, que já vem com a matrícula e o nome de cada pessoa, uma coluna por dia e o que o cadastro já sabe do período (férias, folga de aniversário, compensação de feriado marcada). Preencha e anexe: cada pessoa é reconhecida pela matrícula, sem depender do nome.</p>'
     + '<button class="btn btn--primary btn--block" id="el-imp-modelo" style="margin-top:10px" onclick="elabImpModelo()">Baixar modelo pré-escrito</button>'
@@ -3017,7 +3041,7 @@ function elabImpPer(){
   var dma = function(v){ var d9 = elD(v); return ddmm(d9) + '/' + d9.getFullYear(); };
   if (e) e.textContent = (EL.inicio && EL.fim) ? dma(EL.inicio) + ' a ' + dma(EL.fim) + ' · ' + (Math.round((elD(EL.fim) - elD(EL.inicio)) / 86400000) + 1) + ' dias (máximo 35)' : '';
 }
-// o período escolhido no modal é o mesmo de Parâmetros de período: vale as mesmas regras (começa no domingo, termina no sábado, até 35 dias)
+// o período escolhido no modal é o mesmo de Parâmetros de período: vale as mesmas regras (começa na segunda, termina no domingo, até 35 dias)
 function elabImpPerMuda(ini){
   var m = document.getElementById(ini ? 'el-imp-ini' : 'el-imp-fim'), p = document.getElementById(ini ? 'el-inicio' : 'el-fim');
   if (!m || !m.value || !p) { elabImpPer(); return; }
@@ -3267,7 +3291,7 @@ function elabAbrir(id){
       : (pr.fechados || []).map(function(d){ return { data: d, texto: 'Loja fechada' }; }).concat((pr.sem_extras || []).map(function(x){ return { data: x.de, texto: 'Sem extras até ' + ddmm(elD(x.ate)) }; }));
     elabChips();
     return elabContexto({ inicio: e.inicio, fim: e.fim }, { fechados: pr.fechados || [], sem_extras: pr.sem_extras || [], fechado_conta_folga: pr.fechado_conta_folga, notas: pr.notas || EL.notas, aniv_folga: pr.aniv_folga, dias_tipo: pr.dias_tipo || {} }).then(function(){
-      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
+      EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, extrasInfo: (e.grade && e.grade.extrasInfo) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
       hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
@@ -3526,8 +3550,8 @@ function rgRender(){
     + '<li>A folga de aniversário é a única que se sobrepõe à folga da semana, e aparece identificada na escala ("Aniv."). Quem monta a escala decide, no campo acima, se quer usar essa função neste período; se não usar, a folga da semana pode cair em outro dia.</li>'
     + '</ul></div>';
   h += sec('Parâmetros de período', 'Período da escala que você está elaborando, de até 35 dias. Vale para esta elaboração e fica guardado no rascunho.')
-    + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Início (domingo)</span><input class="el-input" type="date" id="el-inicio" value="'+esc(EL.inicio || '')+'" onchange="elabAjustaInicio()"></div>'
-    + '<div class="esc-uni"><span class="esc-uni-label">Término (sábado)</span><input class="el-input" type="date" id="el-fim" value="'+esc(EL.fim || '')+'" onchange="elabAjustaFim()"></div></div></div>';
+    + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Início (segunda)</span><input class="el-input" type="date" id="el-inicio" value="'+esc(EL.inicio || '')+'" onchange="elabAjustaInicio()"></div>'
+    + '<div class="esc-uni"><span class="esc-uni-label">Término (domingo)</span><input class="el-input" type="date" id="el-fim" value="'+esc(EL.fim || '')+'" onchange="elabAjustaFim()"></div></div></div>';
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
     + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
@@ -3634,6 +3658,7 @@ function rgRender(){
   //  nas particularidades do período são reconhecidos mesmo sem a IA — regra que vale, mas não é listada na tela)
   h += sec('Regras fixas da escala')
     + '<ol class="el-rg-lista">'
+    + '<li><b>Semana:</b> a escala vai de segunda a domingo. Folgas por semana, dobras por semana e horas da semana são contadas nesse intervalo.</li>'
     + '<li><b>Domingo:</b> a folga de domingo vem só do rodízio "1 a cada N semanas", dividido por igual dentro de cada equipe; cada equipe começa o rodízio num domingo diferente, para não folgarem todas no mesmo domingo. As outras folgas da semana nunca caem no domingo.</li>'
     + '<li><b>Folgas que contam na semana:</b> folga de aniversário (para quem está elegível) e folga em data pedida contam como uma das folgas da semana.</li>'
     + '<li><b>Semana incompleta:</b> quem tem menos de 6 dias disponíveis na semana (férias, admissão, desligamento) recebe 1 folga a menos; com menos de 3 dias, nenhuma. Semana cortada pelo período recebe folgas na proporção dos dias.</li>'
