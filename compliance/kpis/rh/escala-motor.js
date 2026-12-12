@@ -650,14 +650,17 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
     resumo.erros = alertas.filter(function (a) { return a.nivel === 'erro'; }).length;
     resumo.avisos = alertas.filter(function (a) { return a.nivel === 'aviso'; }).length;
 
+    var eqIni = function (k) { var t = P.turnos[(P.equipes[k] || {}).normal]; return t && t.ini != null ? t.ini : 9999; };
+    var eqVis = P.eqK.slice().sort(function (a, b) { return (eqIni(a) - eqIni(b)) || (P.eqK.indexOf(a) - P.eqK.indexOf(b)); });
     return {
       dias: outD, pessoas: outP, alertas: alertas, resumo: resumo,
       semanas: P.semanas.map(function (s, k) { return { n: k + 1, ini: P.dias[s.ini], fim: P.dias[s.fim] }; }),
       domingos: P.domingos.map(function (x) { return P.dias[x]; }),
       quadro: P.quadro,
-      // ordem de exibição: por equipe e, dentro dela, alfabética pelo nome (a ordem interna do gerador não muda)
-      ordem: P.pessoas.slice().sort(function (a, b) { return (P.eqK.indexOf(a.equipe) - P.eqK.indexOf(b.equipe)) || a.nome.localeCompare(b.nome, 'pt', { sensitivity: 'base' }); }).map(function (p) { return p.mat; }),
-      equipes: P.eqK.filter(function (k) { return P.pessoas.some(function (x) { return x.equipe === k; }); }).map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
+      // ordem de exibição: as equipes pela hora em que começam (manhã, intermediário, jantar) e, dentro de cada
+      // uma, as pessoas em ordem alfabética (a ordem interna do gerador não muda)
+      ordem: P.pessoas.slice().sort(function (a, b) { return (eqVis.indexOf(a.equipe) - eqVis.indexOf(b.equipe)) || a.nome.localeCompare(b.nome, 'pt', { sensitivity: 'base' }); }).map(function (p) { return p.mat; }),
+      equipes: eqVis.filter(function (k) { return P.pessoas.some(function (x) { return x.equipe === k; }); }).map(function (k) { return { chave: k, nome: (P.equipes[k] || {}).nome || k }; })
     };
   }
 
