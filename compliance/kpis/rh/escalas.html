@@ -861,21 +861,24 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .ptm-dif-neg{ color:#8B1A1A; }
 .ptm-dif-0{ color:var(--muted); font-weight:400; }
 .ptm-hoje{ background:#FCFCE8; }
-/* cartão do Ponto no celular, no desenho do cartão da Programação: dia à esquerda, programado à direita;
-   embaixo, a situação do dia e as marcações reais com o + e o − de cada uma */
-.ptc-day{ padding:10px 16px 10px 13px; }
-.ptc-lin{ display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:10px; }
-.ptc-lin2{ margin-top:4px; }
-.ptc-prog, .ptc-real{ justify-self:end; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:baseline; font-family:'DM Mono',monospace; font-size:11px; color:var(--carbon); font-variant-numeric:tabular-nums; }
-.ptc-prog{ font-weight:600; }
-.ptc-real{ font-weight:500; }
-.ptc-par{ white-space:nowrap; }
-.ptc-par + .ptc-par::before{ content:'|'; color:var(--muted); margin:0 5px; font-weight:400; }
-.ptc-txt{ font-family:'DM Mono',monospace; font-size:11px; font-weight:600; text-transform:uppercase; }
+/* cartão do Ponto no celular, no desenho do cartão da Programação. Cada dia tem 3 linhas: dia + situação,
+   programado e real. Sem a borda colorida lateral. Programado e real dividem a mesma grade (uma coluna por
+   período), então as barras verticais ficam alinhadas uma embaixo da outra. */
+.ptc-day{ padding:10px 16px; border-left:none; }
+.ptc-top{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:5px; }
+.ptc-grade{ display:grid; justify-content:start; align-items:baseline; column-gap:0; row-gap:3px; overflow-x:auto; padding-bottom:2px; }
+.ptc-grade::-webkit-scrollbar{ height:4px; } .ptc-grade::-webkit-scrollbar-thumb{ background:var(--border); border-radius:4px; }
+.ptc-grade .ptm-lbl{ width:auto; padding:0 10px 0 0; }
+.ptc-cel{ font-family:'DM Mono',monospace; font-size:11px; color:var(--carbon); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ptc-cel.ptc-prog{ font-weight:600; }
+.ptc-cel.ptc-real{ font-weight:500; }
+.ptc-cel.ptc-sep::before{ content:'|'; color:var(--muted); margin:0 6px; font-weight:400; }
+.ptc-cel.ptc-oco::before{ visibility:hidden; }
+.ptc-txt{ font-weight:600; text-transform:uppercase; }
 .ptc-vazio{ color:var(--muted); font-weight:400; }
-.ptc-real .ptm-dif{ font-size:9.5px; margin-left:0; }
-.ptc-day.pt-bad .ptc-real{ color:#8B1A1A; }
-.ptc-day.pt-folga .ptc-prog{ color:var(--carbon); }
+.ptc-cel .ptm-dif{ font-size:9.5px; margin-left:0; }
+.ptc-day.pt-bad .ptc-cel.ptc-real{ color:#8B1A1A; }
+.ptc-day .ptc-vazio .ptc-txt{ color:var(--carbon); }
 .esc-pcard-total .ptm-wsum{ font-size:12px; }
 
 /* ── Estados do confronto (verde=ok, vermelho=atraso/falta, âmbar=fora, cinza=folga, azul=feriado) ── */
@@ -4452,25 +4455,31 @@ function _ptCell(real, plan, isHoje){
 // horizontal, nunca quebra).
 function _ptDayRowMobile(real, plan, d){
   var st = _ptStatus(real, plan);
-  // programado no mesmo formato da Programação: 09:00-11:00 | 12:00-17:30
-  var pares = (ST.pontoPlanOk && plan && !plan.folga) ? _ptPlanPairs(plan) : [];
-  var prog = pares.length ? pares.map(function(p){ return '<span class="ptc-par">'+esc(p.e)+'-'+esc(p.s)+'</span>'; }).join('')
-           : (st.progTxt && st.progTxt !== '—' ? '<span class="ptc-txt">'+esc(st.progTxt)+'</span>' : '<span class="ptc-vazio">—</span>');
+  // 3 linhas: dia + situação · programado · real. Programado e real ficam na mesma grade, uma coluna por período,
+  // para a barra vertical de um ficar embaixo da do outro e as batidas se compararem de cima para baixo.
+  var pp = (ST.pontoPlanOk && plan && !plan.folga) ? _ptPlanPairs(plan).map(function(p){ return esc(p.e)+'-'+esc(p.s); }) : [];
+  var rp = _ptRealPares(real, plan), k = Math.max(pp.length, rp.length, 1);
+  function linha(rot, pares, vazio, cls){
+    var h = '<span class="ptm-lbl">'+rot+'</span>';
+    if (!pares.length) return h + '<span class="ptc-cel ptc-vazio '+cls+'" style="grid-column:2 / -1">'+vazio+'</span>';
+    for (var i = 0; i < k; i++) h += '<span class="ptc-cel '+cls+(i ? ' ptc-sep' : '')+(pares[i] ? '' : ' ptc-oco')+'">'+(pares[i] || '')+'</span>';
+    return h;
+  }
+  var progVazio = (st.progTxt && st.progTxt !== '—') ? '<b class="ptc-txt">'+esc(st.progTxt)+'</b>' : '—';
   return '<div class="ptm-day ptc-day '+st.cls+(d.hoje?' ptm-hoje':'')+'">'+
-           '<div class="ptc-lin">'+
+           '<div class="ptc-top">'+
              '<span class="epd-daycol"><span class="epd-dow">'+String(d.dow).toUpperCase()+'</span><span class="epd-date">('+d.dd+')</span></span>'+
-             '<span class="ptc-prog">'+prog+'</span>'+
+             (st.tag ? '<span class="ptm-status">'+st.tag+'</span>' : '')+
            '</div>'+
-           '<div class="ptc-lin ptc-lin2">'+
-             '<span class="ptm-status">'+(st.tag || '')+'</span>'+
-             '<span class="ptc-real">'+_ptRealPares(real, plan)+'</span>'+
+           '<div class="ptc-grade" style="grid-template-columns:auto repeat('+k+', max-content)">'+
+             linha('Prog', pp, progVazio, 'ptc-prog') + linha('Real', rp, (real && real.folga) ? 'Folga' : '—', 'ptc-real')+
            '</div>'+
          '</div>';
 }
-// Marcações reais em pares entrada-saída, cada uma com a diferença para o programado: 09:02(-2)-11:00(0) | 12:01(-1)-17:35(+5)
+// Marcações reais em pares entrada-saída, cada uma com a diferença para o programado: 09:02(-2)-11:00(0)
 function _ptRealPares(real, plan){
   var ms = (real && Array.isArray(real.marcacoes)) ? real.marcacoes : [];
-  if(!ms.length) return '<span class="ptc-vazio">'+((real && real.folga) ? 'Folga' : '—')+'</span>';
+  if(!ms.length) return [];
   var progFlat = [];
   if(ST.pontoPlanOk){ _ptPlanPairs(plan).forEach(function(p){ progFlat.push(p.e, p.s); }); }
   var mk = ms.map(function(t, i){
@@ -4478,8 +4487,8 @@ function _ptRealPares(real, plan){
     if(progFlat[i]){ var pm=_hhmmMin(progFlat[i]), rm=_hhmmMin(t); if(pm!=null && rm!=null) out += _ptDiffTxt((i%2===0) ? (pm-rm) : (rm-pm)); }
     return out;
   });
-  var pares = []; for (var i=0; i<mk.length; i+=2) pares.push('<span class="ptc-par">'+mk[i]+(mk[i+1] != null ? '-'+mk[i+1] : '')+'</span>');
-  return pares.join('');
+  var pares = []; for (var i=0; i<mk.length; i+=2) pares.push(mk[i]+(mk[i+1] != null ? '-'+mk[i+1] : ''));
+  return pares;
 }
 // Soma dos + e − da semana (saldo de minutos) do colaborador. null sem programado.
 function _ptSemanaSaldo(realP, planP, dias){
