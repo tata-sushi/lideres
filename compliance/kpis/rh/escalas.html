@@ -4912,8 +4912,17 @@ function salvarPadrao(){
       p_matricula: mat, p_efetivo_desde: efetivo, p_semanas_ciclo: ciclo, p_dias: dias, p_unidade: ST.unidade
     });
   }).then(function(r){
-    hideLoading(); btn.disabled = false;
     if (r.error) throw r.error;
+    // o padrão não sobrescreve dias lançados à mão nem os compartilhados pela Elaboração: aplica o que foi editado
+    // também na semana que está na tela (do "vale a partir de" em diante), para a alteração aparecer
+    if (!controla || isoLocal(addDias(ST.inicio, 6)) < efetivo) return { data: null };
+    var e0 = elD(efetivo), anc = addDias(e0, -((e0.getDay() + 6) % 7));
+    var sc = ((Math.round((ST.inicio - anc) / 604800000) % ciclo) + ciclo) % ciclo;   // semana do revezamento que cai na tela
+    return TP().rpc('escala_semana_aplicar', { p_matricula: mat, p_inicio: isoLocal(ST.inicio), p_desde: efetivo,
+      p_dias: dias.filter(function(x){ return x.semana_ciclo === sc; }).map(function(x){ return { dia_semana: x.dia_semana, folga: x.folga, marcacoes: x.marcacoes }; }) });
+  }).then(function(r){
+    hideLoading(); btn.disabled = false;
+    if (r && r.error) throw r.error;
     toast('Semana salva.');
     confirmarMembroSemana(mat);
     fecharPadrao();
