@@ -610,6 +610,8 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   .epdf-header-right { text-align: right; font-size: 10px; color: #444; line-height: 1.7; flex-shrink: 0; }
   .epdf-meta-line { font-size: 10px; }
   .epdf-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+  .epdf-bloco { page-break-inside: avoid; break-inside: avoid; margin-bottom: 18px; }
+  .epdf-bloco-tit { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 4px; font-weight: 600; }
   .epdf-table thead tr { background: #35383F !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   .epdf-table th { padding: 6px 5px; color: #fff !important; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; text-align: center; }
   .epdf-th-nome { text-align: left; width: 150px; }
@@ -695,6 +697,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-regra-card .el-rg { gap: 0; margin-top: 8px !important; }
 .el-regra-card .el-rg-sec { background: none; border: none; border-top: 1px solid var(--border); border-radius: 0; padding: 12px 0; }
 .el-regra-acoes { border-top: 1px solid var(--border); padding: 14px 0 6px; }
+.el-regra-acoes > .el-acoes { justify-content: flex-end; }
 .el-rg-sec { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .el-rg-sec-cab { display: flex; align-items: center; gap: 8px; }
 .el-rg-seta { background: none; border: none; padding: 2px; cursor: pointer; color: var(--carbon); display: inline-flex; }
@@ -787,9 +790,9 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
     <div id="el-regra-cab"></div>
     <div class="el-acoes">
       <button class="btn btn--primary" id="el-btn-gerar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabGerar()">Gerar escala</button>
-      <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar rascunho</button>
-      <button class="btn btn--primary" id="el-btn-rasc" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Rascunhos salvos</button>
-      <button class="btn btn--primary" id="el-btn-prog" data-botao-id="governanca-app-escala::programar-escala" onclick="elabProgramar()">Compartilhar escala</button>
+      <button class="btn btn--primary" id="el-btn-salvar" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabSalvar()" disabled>Salvar escala</button>
+      <button class="btn btn--primary" id="el-btn-rasc" data-botao-id="governanca-app-escala::elaborar-escala" onclick="elabAbrirRascunhos()">Escala salva</button>
+      <button class="btn btn--primary" id="el-btn-prog" data-botao-id="governanca-app-escala::programar-escala" onclick="elabProgramar()">Compartilhar</button>
     </div>
   </div>
   <div id="el-regra-box"></div>
@@ -1677,12 +1680,12 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
         <select class="esc-select" id="imp-depto" onchange="onImpDeptoChange()"><option value="Todos">Todos</option></select>
       </div>
       <div class="esc-field">
-        <span class="esc-field-label">Semana</span>
-        <div class="esc-weeknav-full">
-          <button class="btn-icon" onclick="impNavSemana(-1)" title="Semana anterior" aria-label="Semana anterior"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
-          <div class="esc-weeklabel"><b id="imp-week-range">—</b></div>
-          <button class="btn-icon" onclick="impNavSemana(1)" title="Próxima semana" aria-label="Próxima semana"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>
+        <span class="esc-field-label">Período (até 35 dias)</span>
+        <div style="display:flex;gap:8px">
+          <input class="esc-select" type="date" id="imp-ini" aria-label="Data inicial" style="flex:1" onchange="impPerMuda(true)">
+          <input class="esc-select" type="date" id="imp-fim" aria-label="Data final" style="flex:1" onchange="impPerMuda(false)">
         </div>
+        <div id="imp-per-resumo" style="font-size:11px;color:var(--muted);margin-top:4px"></div>
       </div>
     </div>
     <div class="modal-footer">
@@ -2773,8 +2776,6 @@ function elabRender(){
       + (im.livres ? li9('Horários', '<b>'+im.livres+'</b> dia(s) com horário que não existe na regra entraram como horário livre (em destaque)', true) : '')
       + im.avisos.map(function(t){ return li9('Aviso', esc(t), true); }).join('')
       + '</ul></div>'; }
-  var semEq = EL.ctx.pessoas.filter(function(p){ return !p.equipe; });
-  if (semEq.length) h += '<div class="el-aviso"><span>'+semEq.length+' pessoa(s) do departamento sem equipe definida — não entram na escala.</span><button class="btn-link" onclick="rgToggle(true)">Definir equipes</button></div>';
 
   h += '<div class="el-scroll"><table class="el-tab"><thead><tr><th class="el-nome">Colaborador</th>';
   av.dias.forEach(function(d){
@@ -2783,9 +2784,13 @@ function elabRender(){
     h += '<th class="'+cls+'" style="padding:0"><button class="el-dia" onclick="elabAbrirDia(\''+d.dia+'\')" title="'+esc((d.tipo === 'FECHADO' ? 'Loja fechada' : 'Dia ' + d.tipo.toLowerCase())+(man ? ' (definido à mão)' : '')+(f ? ' · ' + f.map(function(z){ return z.nome; }).join(', ') : '')+' — toque para mudar')+'"'+(EL.status === 'publicada' ? ' disabled' : '')+'>'+EL_DOW[d.dow]+(f ? ' •' : '')+(man ? ' *' : '')+'<br>'+ddmm(dt)+'</button></th>';
   });
   av.semanas.forEach(function(s){ h += '<th class="dom" title="Horas da semana '+s.n+'">S'+s.n+'</th>'; });
-  h += '<th>Total</th><th>Folgas</th><th>Dom.</th></tr></thead><tbody>';
+  h += '<th>Total</th><th>Folgas</th><th title="Maior sequência de dias seguidos de trabalho no período">Seguidos</th><th>Dom.</th></tr></thead><tbody>';
 
-  var ncol = av.dias.length + av.semanas.length + 4, grupo = '';
+  var ncol = av.dias.length + av.semanas.length + 5, grupo = '';
+  // dias seguidos de trabalho: passa do máximo da regra → alerta
+  var maxSeg = +(R.jornada || {}).max_dias_seguidos || 5;
+  function tdSeg(r){ var n = r.seqMax || 0, ruim = n > maxSeg;
+    return '<td class="tot'+(ruim ? ' ruim' : '')+'" title="'+(ruim ? 'Passou do máximo de '+maxSeg+' dias seguidos de trabalho' : 'Maior sequência de dias seguidos de trabalho (máximo '+maxSeg+')')+'">'+n+(ruim ? ' ✕' : '')+'</td>'; }
   var tolSem = ((R.jornada || {}).tolerancia == null ? 1 : +R.jornada.tolerancia), metaSem = +(R.jornada || {}).semanal || 42;
   // linhas de extra da equipe, como no Excel: "Extra 1", "Extra 2"… com o horário nos dias em que a vaga é necessária
   function linhasExtra(k){
@@ -2806,7 +2811,7 @@ function elabRender(){
         else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
         h += '<td'+(d.dow === 1 ? ' class="dom"' : '')+'>'+c+'</td>';
       });
-      h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td></tr>';
+      h += '<td class="tot dom" colspan="'+av.semanas.length+'"></td><td class="tot" title="Diárias">'+tot+'</td><td class="tot"></td><td class="tot"></td><td class="tot"></td></tr>';
     }
   }
   var eqAnt = null;   // as linhas de extra de cada equipe ficam logo abaixo das pessoas dela
@@ -2820,7 +2825,7 @@ function elabRender(){
     av.dias.forEach(function(d){ h += '<td'+(d.dow === 1 ? ' class="dom"' : '')+'>'+elabCelHtml(p, d.dia, linha[d.dia], turnos)+'</td>'; });
     if (r.ctrl === false) {   // sem controle de horas (liderança): não confere horas
       r.semanas.forEach(function(hs, k){ h += '<td class="tot'+(k === 0 ? ' dom' : '')+'" title="Sem controle de horas">—</td>'; });
-      h += '<td class="tot" title="Sem controle de horas">—</td><td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
+      h += '<td class="tot" title="Sem controle de horas">—</td><td class="tot">'+r.folgas+'</td>'+tdSeg(r)+'<td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
       return;
     }
     r.semanas.forEach(function(hs, k){
@@ -2830,7 +2835,7 @@ function elabRender(){
       h += '<td class="tot'+(k === 0 ? ' dom' : '')+(ruim ? ' ruim' : fora ? ' sobra' : '')+'"'+(sd != null ? ' title="Meta da semana: '+EscalaMotor.fmtH(mSem)+' · saldo acumulado: '+(sd > 0 ? '+' : '')+EscalaMotor.fmtH(sd)+'"' : '')+'>'+EscalaMotor.fmtH(hs)+'</td>';
     });
     h += '<td class="tot'+(r.meta != null && Math.abs(r.dif) > tolSem * av.semanas.length + 1e-9 ? ' ruim' : '')+'"'+(r.meta != null ? ' title="Meta '+EscalaMotor.fmtH(r.meta)+'"' : '')+'>'+EscalaMotor.fmtH(r.total)+'</td>'
-       + '<td class="tot">'+r.folgas+'</td><td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
+       + '<td class="tot">'+r.folgas+'</td>'+tdSeg(r)+'<td class="tot">'+(r.domingos.length ? r.domingos.map(function(n){ return n + 'º'; }).join(' ') : '—')+'</td></tr>';
   });
   if (eqAnt != null) linhasExtra(eqAnt);   // extras da última equipe
 
@@ -2841,7 +2846,7 @@ function elabRender(){
     var soma = 0;
     av.dias.forEach(function(d){ var v = fn(d); if (v && typeof v.n === 'number') soma += v.n;
       h += '<td class="'+(d.dow === 1 ? 'dom ' : '')+(v && v.cls ? v.cls : '')+'"'+(v && v.dica ? ' title="'+esc(v.dica)+'"' : '')+'>'+(v ? v.t : '')+'</td>'; });
-    h += '<td colspan="'+(av.semanas.length)+'" class="dom"></td><td class="tot" title="Total do período">'+(total ? soma : '')+'</td><td colspan="2"></td></tr>';
+    h += '<td colspan="'+(av.semanas.length)+'" class="dom"></td><td class="tot" title="Total do período">'+(total ? soma : '')+'</td><td colspan="3"></td></tr>';
   }
   h += '<tr class="el-grupo"><td colspan="'+ncol+'"><span>Conferência do dia (fixos + extras / necessário) — vermelho: falta gente · amarelo: sobra gente</span></td></tr>';
   av.quadro.forEach(function(q, k){
@@ -3018,12 +3023,12 @@ function elabSalvar(){
   setBtnLoading(btn, true, 'Salvando');
   return TP().rpc('escala_elab_salvar', { p_id: EL.id, p_regra_id: +document.getElementById('el-regra').value, p_inicio: EL.ctx.inicio, p_fim: EL.ctx.fim,
     p_params: { fechados: EL.ctx.fechados, sem_extras: EL.ctx.sem_extras, fechado_conta_folga: EL.ctx.fxFolga, notas: EL.ctx.notas, dias_tipo: EL.ctx.dias_tipo || {}, ia: EL.ia || null, aniv_folga: EL.ctx.anivFolga !== false, semente: EL.grade.semente || null }, p_grade: { cel: EL.grade.cel, extras: EL.grade.extras || {}, extrasInfo: EL.grade.extrasInfo || {}, antesFx: EL.grade.antesFx || {} } }).then(function(r){
-    setBtnLoading(btn, false, 'Salvar rascunho');
+    setBtnLoading(btn, false, 'Salvar escala');
     if (r.error) { erroRPC(r.error); return false; }
     EL.id = r.data && r.data.id; EL.status = 'rascunho';
-    elStatus('Rascunho salvo às ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
+    elStatus('Escala salva às ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes()));
     return true;
-  }, function(e){ setBtnLoading(btn, false, 'Salvar rascunho'); erroRPC(e); return false; });
+  }, function(e){ setBtnLoading(btn, false, 'Salvar escala'); erroRPC(e); return false; });
 }
 /* ── Importar: o líder sobe a escala que montou por fora (planilha, PDF ou foto) ──────────
    A IA (edge function escala-ia, modo "importar") lê o arquivo e devolve horário ou folga de cada
@@ -3197,7 +3202,7 @@ function elabImpAplicar(imp, nome, per){
     EL.id = null; EL.status = null;
     EL.imp = { arquivo: nome, modelo: imp.modelo || '', semIa: /sem IA/.test(imp.modelo || ''), lidas: Object.keys(cel).length, naoEncontrados: imp.nao_encontrados || [], ausentes: ausentes, livres: livres, semDia: semDia, avisos: imp.avisos || [] };
     document.getElementById('el-btn-salvar').disabled = false;
-    hideLoading(); elabRender(); elStatus('Escala importada — confira e salve o rascunho');
+    hideLoading(); elabRender(); elStatus('Escala importada — confira e salve a escala');
   });
 }
 function elabImportarArquivo(inp){
@@ -3234,7 +3239,7 @@ function elabImportarArquivo(inp){
    feitas aqui na Elaboração; programar de novo troca os dias futuros do período. */
 function elabProgramar(){
   if (GOV_BTN_OK['governanca-app-escala::programar-escala'] !== true) { toast('Sem permissão para compartilhar a escala.'); return; }
-  if (!EL.grade || !EL.ctx) { toast('Gere a escala ou abra um rascunho antes de compartilhar.'); return; }
+  if (!EL.grade || !EL.ctx) { toast('Gere a escala ou abra uma escala salva antes de compartilhar.'); return; }
   var pr = elabSalvar(); if (!pr) return;
   pr.then(function(ok){
     if (!ok || !EL.id) return;
@@ -3286,10 +3291,10 @@ function elabAbrirRascunhos(){
     hideLoading();
     if (r.error) { erroRPC(r.error); return; }
     var l = r.data || [];
-    elabAbrirLista('Rascunhos salvos', l.length ? l.map(function(x){
+    elabAbrirLista('Escala salva', l.length ? l.map(function(x){
       return '<div class="el-lista-item"><div>'+ddmm(elD(x.inicio))+' a '+ddmm(elD(x.fim))+'<small>'+esc(x.status)+' · '+esc(x.autor || '')+'</small></div>'
         + '<button class="btn btn--primary btn--sm" onclick="elabAbrir('+(+x.id)+')">Abrir</button></div>';
-    }).join('') : '<p style="font-size:13px;color:var(--mid)">Nenhum rascunho salvo para esta regra.</p>');
+    }).join('') : '<p style="font-size:13px;color:var(--mid)">Nenhuma escala salva para esta regra.</p>');
   }, function(e){ hideLoading(); erroRPC(e); });
 }
 function elabAbrir(id){
@@ -3310,7 +3315,7 @@ function elabAbrir(id){
       EL.grade = { cel: (e.grade && e.grade.cel) || {}, extras: (e.grade && e.grade.extras) || {}, extrasInfo: (e.grade && e.grade.extrasInfo) || {}, antesFx: (e.grade && e.grade.antesFx) || {}, semente: pr.semente }; EL.id = e.id; EL.status = e.status;
       if (!RG || RG.id !== e.regra_id) elabAbrirRegras(true);
       EL.estadoDe = e.regra_id; elabEstadoSalvar();   // o rascunho aberto passa a ser o que está em elaboração
-      hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Rascunho aberto');
+      hideLoading(); elabRender(); elStatus(e.status === 'publicada' ? 'Escala já programada (somente leitura)' : 'Escala aberta');
     });
   }).then(null, function(e){ hideLoading(); erroRPC(e); });
 }
@@ -4142,8 +4147,8 @@ function abrirModalImprimir(){
     if (uField) uField.style.display = 'none'; // líder: sem seleção de unidade (vê a própria equipe)
   }
   _impPopularDepto();
-  var fim = addDias(ST.inicio, 6);
-  var wr = document.getElementById('imp-week-range'); if (wr) wr.textContent = ddmm(ST.inicio)+' – '+ddmm(fim);
+  // período da impressão: começa na semana que está na tela; dá para escolher de 1 a 35 dias
+  IMP.ini = isoLocal(ST.inicio); IMP.fim = isoLocal(addDias(ST.inicio, 6)); impPerSinc();
   document.getElementById('imp-overlay').classList.add('open');
   document.body.style.overflow = 'hidden';
 }
@@ -4181,47 +4186,96 @@ function impNavSemana(delta){
   _impAtualizaSemanaLabel();
   carregarSemana(); // recarrega a semana; hook em carregarSemana sincroniza o depto do modal
 }
+var IMP = { ini: null, fim: null };
+function impPerSinc(){
+  var i = document.getElementById('imp-ini'), f = document.getElementById('imp-fim'), r = document.getElementById('imp-per-resumo'); if (!i || !f) return;
+  i.value = IMP.ini || ''; f.value = IMP.fim || '';
+  if (IMP.ini) { f.min = IMP.ini; f.max = isoLocal(addDias(elD(IMP.ini), 34)); }
+  var dma = function(v){ var d = elD(v); return ddmm(d) + '/' + d.getFullYear(); };
+  if (r) r.textContent = (IMP.ini && IMP.fim) ? dma(IMP.ini) + ' a ' + dma(IMP.fim) + ' · ' + (Math.round((elD(IMP.fim) - elD(IMP.ini)) / 86400000) + 1) + ' dia(s)' : '';
+}
+// data inicial livre; a final fica entre a inicial e 34 dias depois (35 dias no total)
+function impPerMuda(ini){
+  var i = document.getElementById('imp-ini'), f = document.getElementById('imp-fim');
+  if (ini && i.value) { IMP.ini = i.value; var n = IMP.fim ? Math.round((elD(IMP.fim) - elD(IMP.ini)) / 86400000) : -1; if (n < 0 || n > 34) IMP.fim = isoLocal(addDias(elD(IMP.ini), 6)); }
+  if (!ini && f.value && IMP.ini) { var d = elD(f.value), a0 = elD(IMP.ini); if (d < a0) d = a0; if (Math.round((d - a0) / 86400000) > 34) d = addDias(a0, 34); IMP.fim = isoLocal(d); }
+  impPerSinc();
+}
 function confirmarImprimir(){
   if (ST.carregando){ toast('Carregando escala…'); return; }
+  if (!IMP.ini || !IMP.fim) { toast('Escolha a data inicial e a final.'); return; }
   ST.depto = (document.getElementById('imp-depto')||{}).value || 'Todos';
-  fecharModalImprimir();
-  imprimirEscala();
+  var ini = elD(IMP.ini), fim = elD(IMP.fim);
+  // busca as semanas que cobrem o período (no mesmo alinhamento de semana da Programação) e junta tudo por data
+  var semanas = [], w = addDias(ini, -ini.getDay()); for (; w <= fim; w = addDias(w, 7)) semanas.push(isoLocal(w));
+  setBtnLoading('imp-btn', true, 'Carregando');
+  Promise.all(semanas.map(function(si){
+    return Promise.all([
+      TP().rpc('escala_equipe_semana', { p_inicio: si, p_unidade: ST.unidade }),
+      TP().rpc('escala_freelancers_semana', { p_inicio: si, p_unidade: ST.unidade }).then(function(x){ return x; }, function(){ return { data: [] }; }),
+      TP().rpc('escala_ausencias_equipe_semana', { p_inicio: si, p_unidade: ST.unidade }).then(function(x){ return x; }, function(){ return { data: {} }; })
+    ]);
+  })).then(function(res){
+    setBtnLoading('imp-btn', false, 'Imprimir');
+    var falha = res.filter(function(r){ return r[0] && r[0].error; })[0]; if (falha) { erroRPC(falha[0].error); return; }
+    var porMat = {}, ordem = [], aus = {};
+    res.forEach(function(r){
+      var base = Array.isArray(r[0].data) ? r[0].data : [], frees = (r[1] && !r[1].error && Array.isArray(r[1].data)) ? r[1].data : [];
+      base.concat(frees.map(function(f){ f.freelance = true; return f; })).forEach(function(p){
+        var k = String(p.matricula) + (p.freelance ? ':f' : '');
+        if (!porMat[k]) { porMat[k] = { matricula: p.matricula, nome: p.nome, departamento: p.departamento, freelance: !!p.freelance, dia: {} }; ordem.push(k); }
+        (p.dias || []).forEach(function(d){ if (d && d.data) porMat[k].dia[String(d.data).slice(0, 10)] = d; });
+      });
+      var a = (r[2] && r[2].data && typeof r[2].data === 'object') ? r[2].data : {};
+      Object.keys(a).forEach(function(m){ aus[m] = Object.assign(aus[m] || {}, a[m]); });
+    });
+    fecharModalImprimir();
+    imprimirEscala(ordem.map(function(k){ return porMat[k]; }), aus, ini, fim);
+  }, function(e){ setBtnLoading('imp-btn', false, 'Imprimir'); erroRPC(e); });
 }
 
-function imprimirEscala(){
-  var vis=ST.equipe.filter(_deptoOk);   // PDF inclui freelancers (cobertura da semana)
+// imprime o período em blocos de 7 dias a partir da data inicial
+function imprimirEscala(pessoas, aus, ini, fim){
+  var vis = (pessoas || []).filter(_deptoOk);   // inclui freelancers (cobertura)
   if(!vis.length){ toast('Nada para imprimir.'); return; }
-  var fim=addDias(ST.inicio,6);
-  var thDias=DIAS_FULL.map(function(x,i){ var d=addDias(ST.inicio,i); return '<th>'+x+'<br><span class="epdf-th-data">'+ddmm(d)+'</span></th>'; }).join('');
-  var totais=[]; for(var i=0;i<7;i++){ var tr=0,fo=0; vis.forEach(function(p){ var d=(p.dias||[])[i]; if(!d||!d.definido) return; if(d.folga) fo++; else tr++; }); totais.push({tr:tr,fo:fo}); }
-  var rows=vis.map(function(p, idx){
-    var tds=''; for(var j=0;j<7;j++){ var d=(p.dias||[])[j];
-      var au=ausDoDia(p.matricula, isoLocal(addDias(ST.inicio,j)));
-      if(au){ var ac = au.grupo==='vermelho' ? '#7A1A1A' : au.grupo==='ambar' ? '#7A4A00' : '#b26200';
-        tds+='<td class="epdf-turno" style="color:'+ac+';font-weight:700;">'+esc(ausCurto(au.tipo))+'</td>'; }
-      else if(!d||!d.definido) tds+='<td class="epdf-livre">—</td>';
-      else if(d.folga) tds+='<td class="epdf-folga">FOLGA</td>';
-      else if(d.entrada==null) tds+='<td class="epdf-turno">Trab.</td>';
-      else { var _pr = (Array.isArray(d.marcacoes) && d.marcacoes.length)
-          ? d.marcacoes.map(function(m){ return hm(m.entrada)+'–'+hm(m.saida); })
-          : [hm(d.entrada)+'–'+hm(d.saida)];
-        tds+='<td class="epdf-turno">'+_pr.join('<br>')+'</td>'; }
-    }
-    return '<tr'+(idx%2?' class="epdf-row-alt"':'')+'><td class="epdf-nome">'+esc(p.nome)+'</td>'+tds+'<td class="epdf-total">'+fmtH(horasPessoa(p))+'</td></tr>';
-  }).join('');
-  var tf=totais.map(function(t){ return '<td class="epdf-tf-cnt"><span class="epdf-tf-trab">'+t.tr+' trab.</span><br><span class="epdf-tf-folg">'+t.fo+' folgas</span></td>'; }).join('');
+  var blocos = '';
+  for (var b0 = new Date(ini); b0 <= fim; b0 = addDias(b0, 7)) {
+    var dias = []; for (var k = 0; k < 7; k++) { var dd = addDias(b0, k); if (dd <= fim) dias.push(dd); }
+    var isos = dias.map(function(d){ return isoLocal(d); });
+    var thDias = dias.map(function(d){ return '<th>'+DIAS_FULL[d.getDay()]+'<br><span class="epdf-th-data">'+ddmm(d)+'</span></th>'; }).join('');
+    var totais = isos.map(function(){ return { tr: 0, fo: 0 }; });
+    var rows = vis.filter(function(p){ return isos.some(function(iso){ return p.dia[iso]; }); }).map(function(p, idx){
+      var tds = '', horas = 0;
+      isos.forEach(function(iso, j){ var d = p.dia[iso], au = (aus[p.matricula] || {})[iso];
+        if (d && d.definido) { if (d.folga) totais[j].fo++; else totais[j].tr++; horas += horasDia(d); }
+        if(au){ var ac = au.grupo==='vermelho' ? '#7A1A1A' : au.grupo==='ambar' ? '#7A4A00' : '#b26200';
+          tds+='<td class="epdf-turno" style="color:'+ac+';font-weight:700;">'+esc(ausCurto(au.tipo))+'</td>'; }
+        else if(!d||!d.definido) tds+='<td class="epdf-livre">—</td>';
+        else if(d.folga) tds+='<td class="epdf-folga">'+esc(String(d.tipo_folga || 'Folga').toUpperCase())+'</td>';
+        else if(d.entrada==null) tds+='<td class="epdf-turno">Trab.</td>';
+        else { var _pr = (Array.isArray(d.marcacoes) && d.marcacoes.length)
+            ? d.marcacoes.map(function(m){ return hm(m.entrada)+'–'+hm(m.saida); })
+            : [hm(d.entrada)+'–'+hm(d.saida)];
+          tds+='<td class="epdf-turno">'+_pr.join('<br>')+'</td>'; }
+      });
+      return '<tr'+(idx%2?' class="epdf-row-alt"':'')+'><td class="epdf-nome">'+esc(p.nome)+'</td>'+tds+'<td class="epdf-total">'+fmtH(horas)+'</td></tr>';
+    }).join('');
+    var tf = totais.map(function(t){ return '<td class="epdf-tf-cnt"><span class="epdf-tf-trab">'+t.tr+' trab.</span><br><span class="epdf-tf-folg">'+t.fo+' folgas</span></td>'; }).join('');
+    blocos += '<div class="epdf-bloco"><div class="epdf-bloco-tit">'+ddmm(dias[0])+' – '+ddmm(dias[dias.length - 1])+'</div>'
+      + '<table class="epdf-table"><thead><tr><th class="epdf-th-nome">Colaborador</th>'+thDias+'<th>Total</th></tr></thead>'
+      + '<tbody>'+rows+'</tbody><tfoot><tr><td></td>'+tf+'<td></td></tr></tfoot></table></div>';
+  }
+  var dma = function(d){ return ddmm(d) + '/' + d.getFullYear(); };
   var div=document.getElementById('escala-pdf-print');
   if(!div){ div=document.createElement('div'); div.id='escala-pdf-print'; document.body.appendChild(div); }
   div.innerHTML=
-    '<div class="epdf-header"><div class="epdf-header-center"><div class="epdf-title">Escala Semanal</div></div>'+
+    '<div class="epdf-header"><div class="epdf-header-center"><div class="epdf-title">Escala</div></div>'+
     '<div class="epdf-header-right">'+
       '<div class="epdf-meta-line">Unidade: <strong>'+esc(ST.unidade||'—')+'</strong></div>'+
       '<div class="epdf-meta-line">Departamento: <strong>'+esc(ST.depto||'Todos')+'</strong></div>'+
-      '<div class="epdf-meta-line">Semana: <strong>'+ddmm(ST.inicio)+' – '+ddmm(fim)+'</strong></div>'+
+      '<div class="epdf-meta-line">Período: <strong>'+dma(ini)+' – '+dma(fim)+'</strong></div>'+
       '<div class="epdf-meta-line">Emitido em: '+new Date().toLocaleString('pt-BR')+'</div>'+
-    '</div></div>'+
-    '<table class="epdf-table"><thead><tr><th class="epdf-th-nome">Colaborador</th>'+thDias+'<th>Total</th></tr></thead>'+
-    '<tbody>'+rows+'</tbody><tfoot><tr><td></td>'+tf+'<td></td></tr></tfoot></table>';
+    '</div></div>' + blocos;
   window.print();
 }
 
