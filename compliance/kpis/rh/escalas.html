@@ -4347,8 +4347,13 @@ function _ptPlanPairs(dia){
 }
 /* Confronto do dia → { cls, tag, progTxt, realTxt, hasReal }.
    Sem programação disponível (plano não carregou): cai no modo só-real. */
-function _ptStatus(real, plan){
+function _ptStatus(real, plan, aus){
   var ms = (real && Array.isArray(real.marcacoes)) ? real.marcacoes : [];
+  // Ausência lançada (férias, atestado, licença…) vale sobre o programado, como na Programação.
+  if (aus && aus.tipo){
+    var ac = aus.grupo === 'vermelho' ? 'pt-bad' : (aus.grupo === 'ambar' ? 'pt-extra' : 'pt-folga');
+    return { cls:ac, tag:esc(aus.tipo), progTxt:aus.tipo, realTxt: ms.length ? ms.join(' · ') : '—', hasReal:ms.length>0, semProg:true };
+  }
   var realTxt = ms.length ? ms.join(' · ') : ((real && real.folga) ? 'Folga' : '—');
   if(!ST.pontoPlanOk){
     var c='pt-none', t='';
@@ -4359,11 +4364,12 @@ function _ptStatus(real, plan){
   }
   var planFolga = !!(plan && plan.folga);
   var pairs = _ptPlanPairs(plan);
-  var progTxt = planFolga ? 'Folga' : (pairs.length ? pairs.map(function(p){ return p.e+'–'+p.s; }).join(' · ') : '—');
+  var tipoF = planFolga ? (plan.tipo_folga || 'Folga') : '';   // o mesmo nome que vem da Elaboração e aparece na Programação
+  var progTxt = planFolga ? tipoF : (pairs.length ? pairs.map(function(p){ return p.e+'–'+p.s; }).join(' · ') : '—');
   var cls='pt-none', tag='';
   if(planFolga){
-    if(ms.length){ cls='pt-extra'; tag='Trabalhou na folga'; }
-    else { cls='pt-folga'; tag='Folga'; }
+    if(ms.length && tipoF !== 'Curso'){ cls='pt-extra'; tag='Trabalhou na folga'; }
+    else { cls='pt-folga'; tag=esc(tipoF); }
   } else if(pairs.length){
     if(real && real.falta){ cls='pt-bad'; tag='Falta'; }
     else if(!ms.length){ cls='pt-bad'; tag='Sem marcação'; }
@@ -4421,6 +4427,7 @@ function carregarPonto(){
   var ini = isoLocal(ST.inicio);
   var pPlan = TP().rpc('escala_equipe_semana', { p_inicio: ini, p_unidade: ST.unidade });
   var pReal = TP().rpc('escala_ponto_semana',  { p_inicio: ini, p_unidade: ST.unidade });
+  var pAusP = TP().rpc('escala_ausencias_equipe_semana', { p_inicio: ini, p_unidade: ST.unidade }).then(function(x){ return x; }, function(){ return null; });
   pReal.then(function(r){
     hideLoading();
     if (r.error){ erroRPC(r.error); if(box) box.innerHTML = '<div class="esc-empty-state"><p>Não foi possível carregar o ponto.</p></div>'; return; }
@@ -4431,7 +4438,8 @@ function carregarPonto(){
       ST.pontoPlan = (rp && !rp.error && Array.isArray(rp.data)) ? rp.data : [];
       ST.pontoPlanOk = !!(rp && !rp.error && Array.isArray(rp.data));
       _ptPopularDeptos();
-      renderPonto();
+      pAusP.then(function(ra){ ST.pontoAus = (ra && !ra.error && ra.data && typeof ra.data === 'object') ? ra.data : {}; renderPonto(); },
+                 function(){ ST.pontoAus = {}; renderPonto(); });
     }, function(){ ST.pontoPlan=[]; ST.pontoPlanOk=false; _ptPopularDeptos(); renderPonto(); });
   }, function(e){ hideLoading(); erroRPC(e); if(box) box.innerHTML = '<div class="esc-empty-state"><p>Não foi possível carregar o ponto.</p></div>'; });
 }
@@ -4445,8 +4453,8 @@ function _ptPopularDeptos(){
   sel.value = ST.depto;
 }
 // Célula desktop (grade horizontal), colorida pelo confronto.
-function _ptCell(real, plan, isHoje){
-  var st = _ptStatus(real, plan);
+function _ptCell(real, plan, isHoje, aus){
+  var st = _ptStatus(real, plan, aus);
   var cls = 'pt-cell '+st.cls+(isHoje?' pt-hoje':'');
   var body;
   if(st.hasReal){
@@ -4463,11 +4471,11 @@ function _ptCell(real, plan, isHoje){
 // Linha de dia no card mobile (vertical): confronta Prog × Real.
 // Dia + status na linha de cima; Prog/Real em largura cheia (Real rola na
 // horizontal, nunca quebra).
-function _ptDayRowMobile(real, plan, d){
-  var st = _ptStatus(real, plan);
+function _ptDayRowMobile(real, plan, d, aus){
+  var st = _ptStatus(real, plan, aus);
   // 3 linhas: dia + situação · programado · real. Programado e real ficam na mesma grade, uma coluna por período,
   // para a barra vertical de um ficar embaixo da do outro e as batidas se compararem de cima para baixo.
-  var pp = (ST.pontoPlanOk && plan && !plan.folga) ? _ptPlanPairs(plan).map(function(p){ return esc(p.e)+'-'+esc(p.s); }) : [];
+  var pp = (ST.pontoPlanOk && plan && !plan.folga && !st.semProg) ? _ptPlanPairs(plan).map(function(p){ return esc(p.e)+'-'+esc(p.s); }) : [];
   var rp = _ptRealPares(real, plan), k = Math.max(pp.length, rp.length, 1);
   function linha(rot, pares, vazio, cls){
     var h = '<span class="ptm-lbl">'+rot+'</span>';
@@ -4487,6 +4495,7 @@ function _ptDayRowMobile(real, plan, d){
          '</div>';
 }
 // Marcações reais em pares entrada-saída, cada uma com a diferença para o programado: 09:02(-2)-11:00(0)
+function _ptAus(mat, iso){ var m = ST.pontoAus && ST.pontoAus[mat]; return (m && m[iso]) || null; }
 function _ptRealPares(real, plan){
   var ms = (real && Array.isArray(real.marcacoes)) ? real.marcacoes : [];
   if(!ms.length) return [];
@@ -4531,7 +4540,7 @@ function renderPonto(){
   // ── Mobile (< 768px): um card por colaborador (scroll vertical, só nome) ──
   var cards = lista.map(function(p){
     var plan = planByMat[String(p.matricula)];
-    var linhas = dias.map(function(d){ return _ptDayRowMobile(_ptDiaDe(p, d.iso), _ptDiaDe(plan, d.iso), d); }).join('');
+    var linhas = dias.map(function(d){ return _ptDayRowMobile(_ptDiaDe(p, d.iso), _ptDiaDe(plan, d.iso), d, _ptAus(p.matricula, d.iso)); }).join('');
     var saldo = _ptSemanaSaldo(p, plan, dias);
     var sumHtml = '';
     if(saldo){
@@ -4559,7 +4568,7 @@ function renderPonto(){
     dias.map(function(d){ return '<div class="pt-colh'+(d.hoje?' pt-hoje':'')+'">'+d.dow+'<span>'+d.dd+'</span></div>'; }).join('')+'</div>';
   var rows = lista.map(function(p){
     var plan = planByMat[String(p.matricula)];
-    var cells = dias.map(function(d){ return _ptCell(_ptDiaDe(p, d.iso), _ptDiaDe(plan, d.iso), d.hoje); }).join('');
+    var cells = dias.map(function(d){ return _ptCell(_ptDiaDe(p, d.iso), _ptDiaDe(plan, d.iso), d.hoje, _ptAus(p.matricula, d.iso)); }).join('');
     return '<div class="pt-row"><div class="pt-name"><b>'+esc(primeiroNome(p.nome))+'</b></div>'+cells+'</div>';
   }).join('');
   var desk = '<div class="esc-desk"><div class="pt-grid">'+head+rows+'</div></div>';
