@@ -419,7 +419,14 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 .epd-state { justify-self: end; display: flex; align-items: center; gap: 6px; }
 /* No card mobile o horário fica lado a lado: 09:00 – 18:00 */
 .epd-state .ec-hours { flex-direction: row; align-items: baseline; gap: 0; }
-.epd-state .ec-hours span::before { content: '–'; color: var(--carbon); font-weight: 600; margin: 0 6px; }
+.epd-state .ec-hours span::before { content: '-'; color: var(--carbon); font-weight: 600; margin: 0 1px; }
+/* vários períodos no card do celular: tudo em linha — 09:00-11:00 / 12:00-17:30 */
+.epd-state .ec-hours-multi { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0; }
+.epd-state .ec-hours-multi > .ec-pair { display: inline-flex; flex-direction: row; align-items: baseline; white-space: nowrap; }
+.epd-state .ec-hours-multi > .ec-pair + .ec-pair { border-left: none; padding-left: 0; }
+.epd-state .ec-hours-multi > .ec-pair + .ec-pair::before { content: '/'; color: var(--muted); margin: 0 5px; font-family: 'DM Mono', monospace; font-size: 12px; }
+.epd-state .ec-hours-multi > .ec-pair i::before { content: '-'; margin: 0 1px; font-style: normal; }
+.epd-state .ec-hours b, .epd-state .ec-hours span, .epd-state .ec-pair b, .epd-state .ec-pair i { font-size: 11px; }   /* mesmo tamanho com um ou vários períodos */
 
 /* BOTTOM-SHEET (reusa .modal-overlay/.modal-box do shell) — campos escala */
 .esc-sheet-hd { align-items: center; gap: 10px; }
@@ -1910,7 +1917,7 @@ function inicioSemana(offset){
   offset = offset || 0;
   var h = new Date();
   var x = new Date(h.getFullYear(), h.getMonth(), h.getDate());
-  x.setDate(x.getDate() - x.getDay() + offset*7);   // domingo da semana (semana começa no domingo)
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7) + offset*7);   // segunda da semana (a semana da escala vai de segunda a domingo)
   return x;
 }
 var hm = function(t){ return t ? String(t).slice(0,5) : ''; };
@@ -1929,10 +1936,10 @@ function fmtH(h){
   return mm ? (hh+'h'+(mm<10?'0':'')+mm) : (hh+'h');
 }
 
-var DIAS_CURTO = ['DOM','SEG','TER','QUA','QUI','SEX','SÁB'];
-// Reordenação visual do editor de ciclo: coluna visual (domingo-primeiro) -> índice interno
-// dia_semana do banco (0=Seg..6=Dom, via isodow). O armazenamento continua ancorado na segunda.
-var SUN_ORDER = [6,0,1,2,3,4,5];
+var DIAS_CURTO = ['SEG','TER','QUA','QUI','SEX','SÁB','DOM'];   // posição na semana: 0 = segunda … 6 = domingo
+// Editor de ciclo: coluna visual -> dia_semana do banco (0=Seg..6=Dom, via isodow). Com a semana de segunda
+// a domingo, a ordem da tela é a mesma do banco.
+var SUN_ORDER = [0,1,2,3,4,5,6];
 var DIAS_NOME  = ['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 // Cada preset agora é {marc:[[entrada,saida],...]} (até 3 pares = 6 marcações).
 // Fonte no banco (dp_rh.escala_horarios); estes valores são só fallback.
@@ -2484,7 +2491,7 @@ function elStatus(t){ var e = document.getElementById('el-status'); if (e) e.tex
 function elabInit(){
   if (EL.pronto) return;
   EL.pronto = true;
-  var ini = addDias(inicioSemana(1), 1);   // próxima segunda: a escala vai de segunda a domingo
+  var ini = inicioSemana(1);   // próxima segunda: a escala vai de segunda a domingo
   EL.inicio = isoLocal(ini); EL.fim = isoLocal(addDias(ini, 34));
   elabLimites();
   document.getElementById('el-content').innerHTML = '<div class="esc-empty-state"><p>Carregando regras…</p></div>';
@@ -3973,7 +3980,7 @@ function setTab(tab){
    KPIs — Grade Visual, Mapa de Calor e Resumo Semanal (adaptados do app de
    escalas ao modelo entrada/saída/folga). + Impressão (PDF) no drawer.
    ══════════════════════════════════════════════════════════════════════════ */
-var DIAS_FULL = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+var DIAS_FULL = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];   // posição na semana: 0 = segunda … 6 = domingo
 var META_H = 40;
 var ICON_GRADE  = '<svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>';
 var ICON_MAPA   = '<svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>';
@@ -4215,7 +4222,7 @@ function confirmarImprimir(){
   ST.depto = (document.getElementById('imp-depto')||{}).value || 'Todos';
   var ini = elD(IMP.ini), fim = elD(IMP.fim);
   // busca as semanas que cobrem o período (no mesmo alinhamento de semana da Programação) e junta tudo por data
-  var semanas = [], w = addDias(ini, -ini.getDay()); for (; w <= fim; w = addDias(w, 7)) semanas.push(isoLocal(w));
+  var semanas = [], w = addDias(ini, -((ini.getDay() + 6) % 7)); for (; w <= fim; w = addDias(w, 7)) semanas.push(isoLocal(w));
   setBtnLoading('imp-btn', true, 'Carregando');
   Promise.all(semanas.map(function(si){
     return Promise.all([
@@ -4250,7 +4257,7 @@ function imprimirEscala(pessoas, aus, ini, fim){
   for (var b0 = new Date(ini); b0 <= fim; b0 = addDias(b0, 7)) {
     var dias = []; for (var k = 0; k < 7; k++) { var dd = addDias(b0, k); if (dd <= fim) dias.push(dd); }
     var isos = dias.map(function(d){ return isoLocal(d); });
-    var thDias = dias.map(function(d){ return '<th>'+DIAS_FULL[d.getDay()]+'<br><span class="epdf-th-data">'+ddmm(d)+'</span></th>'; }).join('');
+    var thDias = dias.map(function(d){ return '<th>'+_PT_DOW[d.getDay()]+'<br><span class="epdf-th-data">'+ddmm(d)+'</span></th>'; }).join('');
     var totais = isos.map(function(){ return { tr: 0, fo: 0 }; });
     var rows = vis.filter(function(p){ return isos.some(function(iso){ return p.dia[iso]; }); }).map(function(p, idx){
       var tds = '', horas = 0;
@@ -4728,7 +4735,7 @@ function novaSemanaCiclo(){ var a=[]; for(var i=0;i<7;i++) a.push(novoDia()); re
 function abrirPadrao(pi){
   if (GOV_BTN_OK['governanca-app-escala::editar-semana'] === false){ toast('Sem acesso para editar a semana.'); return; }
   var p = ST.equipe[pi]; if(!p) return;
-  PD = { matricula:p.matricula, nome:p.nome, cargo:p.cargo||'', controla:true, efetivo:isoLocal(addDias(ST.inicio,1)), ciclo:1, grid:[novaSemanaCiclo()] };
+  PD = { matricula:p.matricula, nome:p.nome, cargo:p.cargo||'', controla:true, efetivo:isoLocal(ST.inicio), ciclo:1, grid:[novaSemanaCiclo()] };   // vale a partir da segunda da semana na tela
   document.getElementById('pd-nome').textContent = p.nome;
   document.getElementById('pd-efetivo').value = PD.efetivo;
   document.getElementById('pd-overlay').classList.add('open');
@@ -4756,6 +4763,17 @@ function abrirPadrao(pi){
       });
       document.getElementById('pd-efetivo').value = PD.efetivo;
     }
+    // sem padrão semanal cadastrado (ex.: a escala veio da Elaboração): o editor abre com a semana que está na tela,
+    // em vez de em branco
+    var temPadrao = !!(r && !r.error && r.data && (r.data.dias || []).length);
+    if (!temPadrao) (p.dias || []).forEach(function(d, di){
+      var ds = SUN_ORDER[di]; if (!d || !d.definido || !PD.grid[0] || !PD.grid[0][ds]) return;
+      if (d.folga) { PD.grid[0][ds] = { folga: true, marc: PD.grid[0][ds].marc }; return; }
+      var pares = (Array.isArray(d.marcacoes) && d.marcacoes.length)
+        ? d.marcacoes.slice(0, 3).map(function(mm){ return { entrada: hm(mm.entrada), saida: hm(mm.saida) }; })
+        : (d.entrada != null ? [{ entrada: hm(d.entrada), saida: hm(d.saida) }] : null);
+      if (pares) PD.grid[0][ds] = { folga: false, marc: pares };
+    });
     pintarSeg('pd-ciclo', 'c', String(PD.ciclo));
     renderPdGrid();
   }, function(){ pintarSeg('pd-ciclo','c',String(PD.ciclo)); renderPdGrid(); });
@@ -4790,7 +4808,7 @@ function renderPdGrid(){
             '</select>'+
             '<button type="button" class="btn-icon" onclick="pdLimpar('+c+')" title="Limpar" aria-label="Limpar"><svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button></span></div>';
     for (var vc=0; vc<7; vc++){
-      var d = SUN_ORDER[vc];   // coluna visual (domingo-primeiro) -> dia_semana interno (0=Seg)
+      var d = SUN_ORDER[vc];   // coluna visual (segunda primeiro) -> dia_semana interno (0=Seg)
       var cell = PD.grid[c][d];
       if (!cell.marc || !cell.marc.length) cell.marc = [{ entrada:'', saida:'' }];
       var trab = !cell.folga;
