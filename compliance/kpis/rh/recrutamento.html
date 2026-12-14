@@ -2310,20 +2310,44 @@ function _recMontarListas(rows) {
 // leva de 2 a 8 s e, chamada a cada salvamento, derrubou o banco em 16/11). Busca só a linha alterada
 // (rec_candidatura_listar_uma), troca na lista em memória e redesenha a aba atual, sem overlay.
 // Se a busca falhar (função ausente, sem rede), cai no carregamento completo.
-function refreshCandidatura(id) {
+//
+// Consulta processual automática: o banco chama o Escavador quando o candidato passa a "Aprovado para teste"
+// (ou o CPF muda) e o resultado chega alguns segundos DEPOIS do salvamento. Nesse caso a linha é buscada de
+// novo algumas vezes (~2 min no total) até a ficha de processos ser preenchida, sem precisar recarregar a página.
+var _REC_CONSULTA_ESPERA = [4000, 8000, 12000, 20000, 30000, 40000];
+function _recAguardandoConsulta(r) {
+  var p = String((r && r.processos) || '').trim();
+  return !!r && r.status_entrevista === 'Aprovado para teste' && !r.processos_fonte && (!p || p === '—' || p === 'Não consultado');
+}
+function refreshCandidatura(id, _espera) {
   var SB = window.__lideresSupa;
-  if (!SB || !id) { loadAllData(); return; }
+  var n = _espera || 0;
+  if (!SB || !id) { if (!n) loadAllData(); return; }
   SB.rpc('rec_candidatura_listar_uma', { p_id: id }).then(function (res) {
-    if (res.error) { loadAllData(); return; }
+    if (res.error) { if (!n) loadAllData(); return; }
     var novo = Array.isArray(res.data) ? res.data[0] : res.data;
     var lista = (analitico || []).slice();
     var pos = -1;
     for (var i = 0; i < lista.length; i++) { if (String(lista[i].id) === String(id)) { pos = i; break; } }
+    var antes = pos >= 0 ? lista[pos] : null;
+    var aguardar = n
+      ? _recAguardandoConsulta(novo)
+      : _recAguardandoConsulta(novo) && (!antes || antes.status_entrevista !== 'Aprovado para teste' || String(antes.cpf || '') !== String(novo.cpf || ''));
+    if (aguardar && n < _REC_CONSULTA_ESPERA.length) setTimeout(function () { refreshCandidatura(id, n + 1); }, _REC_CONSULTA_ESPERA[n]);
+    if (n && aguardar) return;                                                 // ainda sem resultado: não redesenha à toa
     if (novo) { if (pos >= 0) lista[pos] = novo; else lista.unshift(novo); }   // nova candidatura entra no topo
     else if (pos >= 0) lista.splice(pos, 1);                                   // excluída no servidor: sai da lista
     _recMontarListas(lista);
     render();
-  }, function () { loadAllData(); });
+    // resultado da consulta chegou com o Fluxo de Etapas aberto nesse candidato: atualiza a aba Processos,
+    // desde que o recrutador não tenha mexido nela
+    var ov = document.getElementById('ae-overlay'), aeId = document.getElementById('ae-id');
+    if (n && novo && ov && aeId && ov.classList.contains('active') && String(aeId.value) === String(id)) {
+      var sit = document.getElementById('ae-p-situacao'), rz = document.getElementById('ae-p-resumo');
+      var rzv = rz ? rz.value.trim() : '';
+      if (sit && sit.value === 'Não consultado' && (!rzv || rzv === '—')) _aeInitProcessos(novo);
+    }
+  }, function () { if (!n) loadAllData(); });
 }
 
 // Recarrega só as vagas (rec_vagas_listar é leve) depois de salvar/excluir uma vaga.
