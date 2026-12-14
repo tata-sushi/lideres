@@ -485,6 +485,7 @@ function req(P, q, d) { return P.forteD[d] ? q.max : q.min; }
       for (var d2 = 0; d2 < D; d2++) {
         antT = proxT; proxT = null;
         var x = c(p.mat, d2) || { s: p.fora[d2] || 'T' }, w2 = P.semDe[d2], od = outD[d2];
+        if (x.s === 'SP') x = { s: 'T', t: p.tn };   // sem controle de ponto: dia de trabalho no horário habitual (conta no quadro)
         if (x.s === 'T') {
           var t = (x.m && x.m.length) ? P.livre(x.m) : (P.turnos[x.t] || P.turnos[p.tn]);
           var h = p.hDia != null ? p.hDia : (t ? t.horas : 0); proxT = t ? t.chave : null;
