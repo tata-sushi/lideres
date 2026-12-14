@@ -673,6 +673,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.el-extra { background: #FFF4D6; color: #7A5A00; border: 1px dashed #D9B84A; }
 .el-cel .el-ex-inf { display: block; font-family: 'DM Sans', sans-serif; font-size: 9px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .el-cel.F { background: #EDEDED; color: var(--mid); }
+.el-cel.SP { color: var(--carbon); font-weight: 500; }   /* trabalha sem controle de ponto (liderança) */
 .el-cel.FA { background: var(--blue-bg); color: var(--blue); }
 .el-cel.CF { background: #FFF4D6; color: #7A5A00; }
 .el-cel.BH { background: #EDE7F6; color: #4A2F7A; font-weight: 500; }
@@ -1916,7 +1917,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
   </div>
 </div>
 
-<script src="escala-motor.js?v=32"></script>
+<script src="escala-motor.js?v=33"></script>
 <script>
 /* ══════════════════════════════════════════════════════════════════════════
    ESCALA — visão do líder. Backend: Supabase RPCs tata_plus.* (handoff dp_rh).
@@ -2502,8 +2503,8 @@ function aplicarBotoes(){
    ══════════════════════════════════════════════════════════════════════════ */
 var EL_BTN = 'governanca-app-escala::elaborar-escala';
 var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: null, id: null, status: null, notas: [], ia: null, anivFolga: true, diasTipo: {}, cel: null };
-var EL_ROT = { F: 'Folga', FA: 'Aniv.', CF: 'Comp.', BH: 'BCH', CU: 'Curso', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
-var EL_NOME = { F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', BH: 'Banco de horas (BCH)', CU: 'Dia de curso (conta como jornada)', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
+var EL_ROT = { SP: 'Sem ponto', F: 'Folga', FA: 'Aniv.', CF: 'Comp.', BH: 'BCH', CU: 'Curso', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
+var EL_NOME = { SP: 'Sem controle de ponto (trabalha, sem horário)', F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', BH: 'Banco de horas (BCH)', CU: 'Dia de curso (conta como jornada)', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
 var EL_DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 function elD(s){ var p = String(s).split('-'); return new Date(+p[0], +p[1]-1, +p[2]); }
 function elPode(){ if (GOV_BTN_OK[EL_BTN] === true) return true; toast('Sem permissão para elaborar a escala.'); return false; }
@@ -2769,6 +2770,10 @@ function elabGerarAgora(){ EL.imp = null;
     try {
       var semente = (Date.now() % 2000000000) | 0;
       EL.grade = EscalaMotor.gerar(EL.ctx, { semente: semente, iteracoes: 25000 });
+      // liderança (jornada sem controle de horas): os dias de trabalho saem sem horário
+      var jr9 = (EL.ctx.regra && EL.ctx.regra.jornadas) || {};
+      EL.ctx.pessoas.forEach(function(p9){ if (!(p9.jornada && jr9[p9.jornada] && jr9[p9.jornada].controle === false)) return;
+        var l9 = (EL.grade.cel || {})[String(p9.matricula)] || {}; Object.keys(l9).forEach(function(d9){ if (l9[d9] && l9[d9].s === 'T') l9[d9] = { s: 'SP' }; }); });
       EL.params = params; EL.params.semente = semente;
       if (EL.status !== 'rascunho') EL.id = null;
       EL.status = 'rascunho';
@@ -2950,7 +2955,7 @@ function elabAbrirCel(b){
   });
   ops.sort(function(a, b2){ return a.ord - b2.ord; });
   ops.push({ v: 'M', t: 'Horário livre (digitar entrada e saída)' });
-  ['F', 'FA', 'CF', 'BH', 'CU', 'FX', 'FE'].forEach(function(s){ ops.push({ v: s, t: EL_NOME[s] }); });
+  ['SP', 'F', 'FA', 'CF', 'BH', 'CU', 'FX', 'FE'].forEach(function(s){ ops.push({ v: s, t: EL_NOME[s] }); });
   var livre9 = atual.s === 'T' && atual.m && atual.m.length ? atual.m : null;
   var cur = livre9 ? 'M' : atual.s === 'T' ? 'T:' + atual.t : (atual.s || '');
   [0, 1, 2].forEach(function(n){ var par = (livre9 || [])[n] || ['', '']; document.querySelector('#el-cel-livre [data-l="e'+n+'"]').value = par[0]; document.querySelector('#el-cel-livre [data-l="s'+n+'"]').value = par[1]; });
@@ -3012,7 +3017,7 @@ function elabSalvarCel(){
     var g0 = EL.grade;
     if (g0 && v === 'X' && era !== 'X') {
       g0.antesFx = g0.antesFx || {}; g0.antesFx[dd] = {};
-      Object.keys(g0.cel || {}).forEach(function(m){ var x = g0.cel[m][dd]; if (x && x.s === 'T') { g0.antesFx[dd][m] = x; g0.cel[m][dd] = { s: 'FX' }; } });
+      Object.keys(g0.cel || {}).forEach(function(m){ var x = g0.cel[m][dd]; if (x && (x.s === 'T' || x.s === 'SP')) { g0.antesFx[dd][m] = x; g0.cel[m][dd] = { s: 'FX' }; } });
     } else if (g0 && era === 'X' && v !== 'X') {
       var ant = (g0.antesFx || {})[dd] || {};
       Object.keys(ant).forEach(function(m){ if (g0.cel[m] && g0.cel[m][dd] && g0.cel[m][dd].s === 'FX') g0.cel[m][dd] = ant[m]; });
@@ -4390,6 +4395,7 @@ function _ptStatus(real, plan, aus){
     }
   } else {
     if(real && real.feriado && !ms.length){ cls='pt-feriado'; tag='Feriado'; }
+    else if(plan && plan.definido){ cls='pt-none'; tag=''; }   // programado sem horário (sem controle de ponto)
     else if(ms.length){ cls='pt-extra'; tag='Fora da escala'; }
     else { cls='pt-none'; tag=''; }
   }
