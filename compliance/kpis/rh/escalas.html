@@ -2506,6 +2506,7 @@ var EL = { pronto: false, regras: [], ctx: null, bruto: null, grade: null, av: n
 var EL_ROT = { SP: 'Sem ponto', F: 'Folga', FA: 'Aniv.', CF: 'Comp.', BH: 'BCH', CU: 'Curso', FX: 'Fechado', FE: 'Férias', NA: '—', DL: 'Deslig.' };
 var EL_NOME = { SP: 'Sem controle de ponto (trabalha, sem horário)', F: 'Folga', FA: 'Folga de aniversário', CF: 'Compensação de feriado', BH: 'Banco de horas (BCH)', CU: 'Dia de curso (conta como jornada)', FX: 'Loja fechada', FE: 'Férias', NA: 'Não admitido', DL: 'Desligado' };
 var EL_DOW = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+var EL_DOW_ORD = [1, 2, 3, 4, 5, 6, 0];   // ordem na tela: segunda a domingo (o valor gravado continua 0 = domingo)
 function elD(s){ var p = String(s).split('-'); return new Date(+p[0], +p[1]-1, +p[2]); }
 function elPode(){ if (GOV_BTN_OK[EL_BTN] === true) return true; toast('Sem permissão para elaborar a escala.'); return false; }
 function elStatus(t){ var e = document.getElementById('el-status'); if (e) e.textContent = t || ''; }
@@ -2798,7 +2799,8 @@ function elabCelHtml(p, dia, x, turnos){
     var hab = ((EL.ctx.regra.equipes || {})[p.equipe] || {}).normal, fora = !!hab && x.t !== hab && x.t !== p.sab_turno;   // carbon/citric só quando sai do horário habitual da pessoa
     return '<button class="el-cel'+(fora ? ' dobra' : '')+'" title="'+esc((t.nome || x.t) + (fora ? ' — fora do horário habitual' : ''))+'"'+at+'>'+elabMarcHtml(m)+'</button>';
   }
-  return '<button class="el-cel '+x.s+'" title="'+esc(EL_NOME[x.s] || x.s)+'"'+at+'>'+esc(EL_ROT[x.s] || x.s)+'</button>';
+  var rot9 = (x.s === 'SP' && p.jornada === 'lid') ? 'Liderança' : (x.s === 'SP' && p.jornada === 'pj') ? 'PJ' : (EL_ROT[x.s] || x.s);   // sem ponto: mostra a jornada da pessoa
+  return '<button class="el-cel '+x.s+'" title="'+esc(EL_NOME[x.s] || x.s)+'"'+at+'>'+esc(rot9)+'</button>';
 }
 function elabRender(){
   var c = document.getElementById('el-content');
@@ -3625,7 +3627,7 @@ function rgRender(){
     + '<div class="el-campos"><div class="esc-uni"><span class="esc-uni-label">Início (segunda)</span><input class="el-input" type="date" id="el-inicio" value="'+esc(EL.inicio || '')+'" onchange="elabAjustaInicio()"></div>'
     + '<div class="esc-uni"><span class="esc-uni-label">Término (domingo)</span><input class="el-input" type="date" id="el-fim" value="'+esc(EL.fim || '')+'" onchange="elabAjustaFim()"></div></div></div>';
   h += sec('Parâmetros de dias fortes', 'Nos dias fortes vale o máximo do quadro; nos outros, o mínimo.') + '<div class="el-rg-dias">'
-    + EL_DOW.map(function(n, i){ return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
+    + EL_DOW_ORD.map(function(i){ var n = EL_DOW[i]; return '<label><input type="checkbox" class="rg-forte" value="'+i+'"'+((p.dias_fortes || []).indexOf(i) >= 0 ? ' checked' : '')+dis+'> '+n+'</label>'; }).join('') + '</div></div>';
 
   h += sec('Parâmetros de equipe', 'Dê um nome à equipe e preencha entrada e saída de cada período. Use só os que precisar: 1 período = 2 marcações, 2 períodos = 4 marcações, 3 períodos = 6 marcações. O total de horas aparece ao lado. Em "Dobra na semana", diga se quem é dessa equipe faz dobra e quando ela cai: antes da folga, depois da folga ou em qualquer dia; quando tem, aparece logo abaixo o horário de compensação, que é o que a equipe faz no dia da dobra.');
   tk.forEach(function(k, i){ var t = p.turnos[k], m = t.marc || [], cps = '', eqT = p.equipes[rgEqDeTurno(p, k)] || {}, qd = eqT.dobra ? (eqT.dobra_quando || 'antes_folga') : '';
@@ -3691,9 +3693,9 @@ function rgRender(){
     + PJ.map(function(x, i){
         return '<div class="el-rg-linha el-rg-rot rg-jp">' + cp('Colaborador', '<select class="esc-select" data-c="p1"'+dis+'>'+optP(x.matricula)+'</select>')
           + cp('Jornada', '<select class="esc-select" data-c="j" onchange="rgColher();rgRender()"'+dis+'><option value="">— jornada —</option>'+jk.map(function(k){ return '<option value="'+k+'"'+(x.j === k ? ' selected' : '')+'>'+EL_JOR[k].rot+'</option>'; }).join('')+'</select>')
-          + (x.j === 'apr' ? cp('Dia do curso', '<select class="esc-select" data-c="curso"'+dis+'><option value="">—</option>'+EL_DOW.map(function(nm, w){ return '<option value="'+w+'"'+(x.curso != null && x.curso !== '' && +x.curso === w ? ' selected' : '')+'>'+nm+'</option>'; }).join('')+'</select>', true) : '')
+          + (x.j === 'apr' ? cp('Dia do curso', '<select class="esc-select" data-c="curso"'+dis+'><option value="">—</option>'+EL_DOW_ORD.map(function(w){ var nm = EL_DOW[w]; return '<option value="'+w+'"'+(x.curso != null && x.curso !== '' && +x.curso === w ? ' selected' : '')+'>'+nm+'</option>'; }).join('')+'</select>', true) : '')
           + '<div class="el-rg-cp" style="flex:2 1 300px"><span class="esc-uni-label">Dias de folga fixos</span><div class="el-rg-dias" style="justify-content:flex-start;min-height:38px;align-items:center">'
-          + EL_DOW.map(function(nm, w){ return '<label><input type="checkbox" data-c="fg" value="'+w+'"'+((x.folgas || []).indexOf(w) >= 0 ? ' checked' : '')+dis+'> '+nm+'</label>'; }).join('') + '</div></div>' + rm('rgRemJp', i) + '</div>'; }).join('')
+          + EL_DOW_ORD.map(function(w){ var nm = EL_DOW[w]; return '<label><input type="checkbox" data-c="fg" value="'+w+'"'+((x.folgas || []).indexOf(w) >= 0 ? ' checked' : '')+dis+'> '+nm+'</label>'; }).join('') + '</div></div>' + rm('rgRemJp', i) + '</div>'; }).join('')
     + add('rgAddJp', 'pessoa'))
     + '<h4 style="margin-top:10px">Preferências de pessoas</h4><p>' + (RG.id ? 'Escolha o colaborador, a prioridade e escreva a preferência. A operação tem prioridade: elas aparecem na conferência da escala para você considerar ao ajustar.' : 'Salve a regra primeiro; depois dá para incluir as preferências das pessoas.') + '</p>';
   if (RG.id) {
@@ -3767,12 +3769,12 @@ function rgColher(){
   if (usaAntes) p.pessoas_jornada = [].map.call(document.querySelectorAll('.rg-jp'), function(l){
     var q = function(k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? e.value : ''; }, o = { matricula: q('p1'), j: q('j') }, cu = q('curso');
     if (o.j === 'apr' && cu !== '') o.curso = +cu;
-    o.folgas = [].filter.call(l.querySelectorAll('[data-c="fg"]'), function(c9){ return c9.checked; }).map(function(c9){ return +c9.value; });
+    o.folgas = [].filter.call(l.querySelectorAll('[data-c="fg"]'), function(c9){ return c9.checked; }).map(function(c9){ return +c9.value; }).sort();
     return o; });
   delete p.jornadas; delete p.jornada_pessoas;   // formato antigo
   p.dobras_semana = n('rg-dobras', 0);
   p.folgas = Object.assign({}, p.folgas, { por_semana: n('rg-f-sem', 2), domingo_cada: n('rg-f-dom', 4), max_seguidas: n('rg-f-seg', 2), casada_janela: (function(){ var v = parseInt(g('rg-f-cas'), 10); return isNaN(v) ? 15 : v; })(), max_sub: n('rg-f-sub', 2), um_de_folga_por_dia: g('rg-f-um') === '1' });
-  p.dias_fortes = [].slice.call(document.querySelectorAll('.rg-forte:checked')).map(function(c){ return +c.value; });
+  p.dias_fortes = [].slice.call(document.querySelectorAll('.rg-forte:checked')).map(function(c){ return +c.value; }).sort();
   function c(l, k){ var e = l.querySelector('[data-c="'+k+'"]'); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; }
   var turnos = {};
   [].forEach.call(document.querySelectorAll('.rg-turno'), function(l){
