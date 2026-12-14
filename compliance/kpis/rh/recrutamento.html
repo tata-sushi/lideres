@@ -419,10 +419,6 @@ body[data-view="analitico"] .filters-wrap { border-bottom: none; }
 /* resumo preenchido automaticamente (Nada consta): travado, no mesmo cinza dos campos automáticos */
 .modal-input.ae-auto { background: #F4F4F4; color: var(--muted); cursor: default; }
 /* leitor de PDF com IA (aba Processos): botão + mensagem de andamento / aviso / pronto */
-.ae-ia { margin-top: 12px; }
-.ae-ia .ae-note { padding: 6px 2px 0; }
-.ae-ia .ae-ia-aviso { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--amber-bg); color: var(--amber); font-size: 12px; line-height: 1.45; }
-.ae-ia .ae-ia-ok { color: var(--green); }
 .ae-fonte { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--blue-bg); color: var(--blue); font-size: 12px; line-height: 1.45; }
 .ae-fonte.ae-fonte--aviso { background: var(--amber-bg); color: var(--amber); }
 .ae-fields { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
@@ -3570,13 +3566,6 @@ function _aeProcPanelHtml(r){
     '</div>'+
     // consulta automática (edge function processos-consulta, ao marcar "Aprovado para teste"): avisa a origem
     '<div class="ae-fonte" id="ae-p-fonte" style="display:none"></div>'+
-    // leitor de PDF: a IA (edge function processos-ia) marca os tipos e escreve o resumo; quem salva é o recrutador.
-    // Sem id próprio: o modal só abre pelo botão "editar-candidato", que a função também confere no servidor.
-    '<div class="ae-ia">'+
-      '<input type="file" id="ae-p-pdf" accept="application/pdf,.pdf" style="display:none" onchange="_aeProcLerPdf(this)">'+
-      '<button type="button" class="btn btn--primary" id="ae-p-ia-btn" onclick="_aeProcEscolherPdf()"><span class="btn-spin"></span><span class="btn-label">Ler PDF com IA</span></button>'+
-      '<div class="ae-note" id="ae-p-ia-msg">Anexe a consulta do Jusbrasil em PDF: a IA marca os tipos com as quantidades e escreve o resumo no padrão. Confira antes de salvar. O PDF não fica guardado.</div>'+
-    '</div>'+
     '<div id="ae-p-tipos" style="margin-top:8px;display:none">'+
       '<div class="ae-sub">Tipos de processo</div>'+
       tipos+
@@ -3594,62 +3583,6 @@ function _aeProcSituacaoChanged(){
     if(s==='Nada consta'){ rz.value=_AE_NADA_CONSTA_TXT; rz.readOnly=true; rz.classList.add('ae-auto'); }
     else if(rz.readOnly){ rz.value=''; rz.readOnly=false; rz.classList.remove('ae-auto'); }
   }
-}
-// ── Leitor de PDF com IA (edge function processos-ia) ──
-var _AE_PDF_MAX = 4 * 1024 * 1024;
-function _aeB64(buf){ var b=new Uint8Array(buf), o='', i; for(i=0;i<b.length;i+=0x8000) o+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000)); return btoa(o); }
-function _aeIaMsg(txt, tipo){
-  var m=document.getElementById('ae-p-ia-msg'); if(!m) return;
-  m.className='ae-note'+(tipo==='aviso'?' ae-ia-aviso':tipo==='ok'?' ae-ia-ok':''); m.textContent=txt;
-}
-// erro da função: o corpo da resposta traz a mensagem em { error }
-function _aeIaErro(res, cb){
-  var c=res&&res.error&&res.error.context;
-  if(c && typeof c.text==='function') c.text().then(function(t){ var m=t; try{ var b=JSON.parse(t); m=(b&&b.error)||t; }catch(e){} cb(m||res.error.message); }, function(){ cb(res.error.message); });
-  else cb((res&&res.error&&res.error.message)||'falha na chamada');
-}
-function _aeProcEscolherPdf(){
-  var rz=document.getElementById('ae-p-resumo'), atual=rz?rz.value.trim():'';
-  if(atual && atual!==_AE_NADA_CONSTA_TXT && !confirm('O resumo atual será substituído pelo que a IA escrever. Continuar?')) return;
-  var inp=document.getElementById('ae-p-pdf'); if(inp){ inp.value=''; inp.click(); }
-}
-function _aeProcLerPdf(inp){
-  var arq=inp.files&&inp.files[0]; if(!arq) return;
-  var SB=window.__lideresSupa; if(!SB){ alert('Supabase indisponível.'); return; }
-  var nome=arq.name||'consulta.pdf';
-  if(arq.type!=='application/pdf' && !/\.pdf$/i.test(nome)){ _aeIaMsg('Escolha um arquivo PDF.','aviso'); return; }
-  if(arq.size>_AE_PDF_MAX){ _aeIaMsg('PDF grande demais (máximo 4 MB).','aviso'); return; }
-  var id=document.getElementById('ae-id').value, btn=document.getElementById('ae-p-ia-btn'), save=document.getElementById('ae-save');
-  setBtnLoading(btn,true,'Lendo PDF'); if(save) save.disabled=true;
-  _aeIaMsg('Lendo a consulta. Pode levar até um minuto.');
-  function fim(){ setBtnLoading(btn,false,'Ler PDF com IA'); if(save) save.disabled=false; }
-  function falha(m){ fim(); _aeIaMsg('Não foi possível ler o PDF: '+m,'aviso'); }
-  arq.arrayBuffer().then(function(buf){
-    return SB.functions.invoke('processos-ia',{ body:{ id:id, arquivo:{ nome:nome.slice(0,120), conteudo:_aeB64(buf) } } });
-  }).then(function(res){
-    // modal fechado ou outro candidato aberto enquanto lia: descarta a leitura
-    var ov=document.getElementById('ae-overlay');
-    if(document.getElementById('ae-id').value!==id || !(ov&&ov.classList.contains('active'))){ fim(); return; }
-    if(res.data && res.data.error){ falha(res.data.error); return; }
-    if(res.error || !res.data){ _aeIaErro(res, falha); return; }
-    fim(); _aeProcAplicarIa(res.data);
-  }).then(null,function(e){ falha((e&&e.message)||String(e)); });
-}
-// preenche situação, tipos e resumo com o que a IA leu; nada é salvo até o recrutador clicar em Salvar
-function _aeProcAplicarIa(d){
-  var av=(d.avisos||[]).filter(Boolean);
-  if(!d.situacao){ _aeIaMsg('Nada foi preenchido. '+(av.join(' ')||'Confira o arquivo.'),'aviso'); return; }
-  _aeSetSelect('ae-p-situacao', d.situacao);
-  _aeProcSituacaoChanged();
-  _AE_PROC_TIPOS.forEach(function(t,i){
-    var n=+((d.tipos||{})[t.key])||0, c=document.getElementById('ae-p-t-'+i), q=document.getElementById('ae-p-q-'+i);
-    if(c) c.checked=n>0;
-    if(q){ q.disabled=!(n>0); q.value=n>0?String(n):''; }
-  });
-  var rz=document.getElementById('ae-p-resumo');
-  if(rz && d.situacao==='Sim') rz.value=d.resumo||'';
-  var txt=(d.situacao==='Sim' ? 'Preenchido pela IA: '+d.total+(d.total===1?' processo':' processos')+'.' : 'A IA não encontrou processo: marcado como Nada consta.')+' Confira e clique em Salvar.';
-  _aeIaMsg(av.length ? txt+' Atenção: '+av.join(' ') : txt, av.length ? 'aviso' : 'ok');
 }
 function _aeProcTipoChanged(i){
   var c=document.getElementById('ae-p-t-'+i), q=document.getElementById('ae-p-q-'+i);
