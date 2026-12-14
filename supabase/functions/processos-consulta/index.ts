@@ -1,10 +1,13 @@
 // processos-consulta — consulta os processos de um candidato pelo CPF na API v2 do Escavador, conta por tipo
 // (Trabalhista, Cível, Criminal, Trânsito) e escreve o resumo no padrão da base, com o mesmo prompt do
 // processos-ia (dp_rh.rec_processos_ia_config). Tudo é gravado em dp_rh.rec_processos_consultas.
-// Nesta versão (teste) a ficha do candidato não é alterada.
 //
 // Chamada só pelo banco (pg_net), como as outras rotinas: POST …/processos-consulta?k=<portal_secret>
 //   { id: <uuid da candidatura>, origem?: 'teste' | 'automatico', reusar?: true }
+// automatico (gatilho trg_rec_processos_consulta, entrevista → "Aprovado para teste"): só roda com a ficha
+//   "Não consultado"/vazia e grava o resultado nela (rec_processos_consulta_aplicar, marca 'escavador').
+//   Se houver consulta do mesmo candidato nos últimos 60 dias, reaproveita (sem custo).
+// teste: só registra em rec_processos_consultas; a ficha não é alterada.
 // reusar: refaz contagem e resumo com os processos da última consulta gravada, sem chamar o Escavador
 // (sem custo de crédito) — para quando a IA falhou ou o prompt mudou.
 // Secrets: ESCAVADOR_API_TOKEN (token da API do Escavador); IA = os mesmos do processos-ia
@@ -143,7 +146,24 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
   console.log(`processos-consulta: IA ${modelo}, fim ${fim || '?'}, ${usoIa}`)
   if (!txt) throw new Error(`IA sem texto (fim: ${fim || '?'}, ${usoIa}, modelo: ${modelo})`)
   if (fim === 'length') { const i = txt.lastIndexOf('.'); if (i > 0) txt = txt.slice(0, i + 1) }   // cortado pelo limite: fecha na última frase
-  return { resumo: cortar(limparTexto(txt), max), modelo: String(out.model || modelo) }
+  let resumo = limparTexto(txt)
+  if (resumo.length > max * 1.05) {
+    // passou do limite: uma reescrita só do texto (barata) antes de cortar, para não perder a "Conclusão:"
+    const curto = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
+      body: JSON.stringify({
+        model: modelo, max_tokens: 2000, ...(modelo.startsWith('anthropic/') ? { reasoning: { effort: 'low' } } : { temperature: 0 }),
+        messages: [
+          { role: 'system', content: `Reescreva o resumo abaixo com no máximo ${max} caracteres contando os espaços. Mantenha a abertura, a numeração dos processos e a "Conclusão:", e as informações mais importantes (processos em andamento, criminais e trabalhistas). Não acrescente nada que não esteja no texto. Devolva só o texto, sem markdown.` },
+          { role: 'user', content: resumo },
+        ],
+      }),
+    }).then((x) => x.ok ? x.json() : null).catch(() => null)
+    const novo = limparTexto(String(curto?.choices?.[0]?.message?.content ?? ''))
+    if (novo && novo.length < resumo.length) resumo = novo
+  }
+  return { resumo: cortar(resumo, max), modelo: String(out.model || modelo) }
 }
 
 // a resposta deve ser só o texto; se o modelo mandar o JSON do prompt mesmo assim, tira o campo "resumo"
@@ -174,12 +194,17 @@ Deno.serve(async (req) => {
   try {
     const { data: ctx, error: cerr } = await supa.rpc('rec_processos_consulta_dados', { p_id: id })
     if (cerr) { reg.erro = cerr.message; await gravar(); return json({ ok: false, erro: cerr.message }, 400) }
+    const automatico = origem === 'automatico'
+    // o RH preencheu a ficha antes da consulta começar: nada a fazer (e nada a pagar)
+    if (automatico && ctx?.sem_consulta !== true) return json({ ok: false, pulado: 'ficha já preenchida' })
     const nome = String(ctx?.nome || ''), cpf = String(ctx?.cpf || '')
     if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) { reg.erro = 'CPF ausente ou inválido'; await gravar(); return json({ ok: false, erro: reg.erro }) }
 
     let lista: any[], lidos: number, quantidade: number | null, creditos = 0, paginas = 0
     const ultima = ctx?.ultima
-    if (body?.reusar === true) {
+    const recente = !!ultima?.criado_em && Date.now() - Date.parse(ultima.criado_em) < 60 * 864e5
+    const reusar = Array.isArray(ultima?.dados?.processos) && (body?.reusar === true || (automatico && recente))
+    if (body?.reusar === true || reusar) {
       // sem nova consulta: os processos da última consulta paga, com a contagem e o resumo refeitos
       if (!Array.isArray(ultima?.dados?.processos)) { reg.erro = 'nenhuma consulta anterior para reaproveitar'; await gravar(); return json({ ok: false, erro: reg.erro }) }
       lista = ultima.dados.processos.map((p: any) => ({ ...p, ano: anoValido(p?.ano) }))
@@ -214,7 +239,7 @@ Deno.serve(async (req) => {
     })
     const total = TIPOS.reduce((s, t) => s + cont[t], 0)
     reg.tipos = cont
-    reg.dados = body?.reusar === true
+    reg.dados = reusar
       ? { ...ultima.dados, reuso_de: ultima.id, processos: lista }
       : { paginas, nao_lidos: Math.max(0, (quantidade ?? 0) - lidos), processos: lista }
 
@@ -226,9 +251,16 @@ Deno.serve(async (req) => {
       reg.resumo = ia.resumo; reg.modelo = ia.modelo; reg.ok = !!ia.resumo
       if (!ia.resumo) reg.erro = 'A IA não escreveu o resumo'
     }
+    if (automatico && reg.ok) {
+      // grava na ficha só se ela continua sem consulta (o banco confere de novo)
+      const { data: ap, error: aerr } = await supa.rpc('rec_processos_consulta_aplicar', { p_id: id, p_processos: reg.processos, p_resumo: reg.resumo })
+      reg.aplicado = ap === true
+      if (aerr) reg.erro = 'falha ao gravar na ficha: ' + aerr.message
+      else if (!reg.aplicado) reg.erro = 'ficha preenchida pelo RH durante a consulta: resultado não aplicado'
+    }
     const linha = await gravar()
-    console.log(`processos-consulta: ${origem}${body?.reusar === true ? ' (reuso)' : ''}, ${lidos} processo(s) lidos, ${total} contados, ${creditos} centavos`)
-    return json({ ok: reg.ok, linha, processos: reg.processos, creditos })
+    console.log(`processos-consulta: ${origem}${reusar ? ' (reuso)' : ''}, ${lidos} processo(s) lidos, ${total} contados, ${creditos} centavos, aplicado: ${!!reg.aplicado}`)
+    return json({ ok: reg.ok, linha, processos: reg.processos, creditos, aplicado: !!reg.aplicado })
   } catch (e) {
     reg.erro = String((e as Error)?.message ?? e)
     await gravar()
