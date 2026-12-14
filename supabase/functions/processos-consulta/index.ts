@@ -117,9 +117,10 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
   const preferido = String(ctx?.modelo || '') || Deno.env.get('PROCESSOS_LLM_MODEL') || Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
   const reserva = Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
   const chamar = (modelo: string) => {
-    // o resumo tem ~1200 caracteres; 2500 tokens dão folga sem pedir ao provedor o saldo de 4000
-    const corpo: any = { model: modelo, max_tokens: 2500, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
-    if (!modelo.startsWith('anthropic/')) corpo.temperature = 0
+    // os dados já vêm estruturados: raciocínio "low" deixa a maior parte dos tokens para o texto
+    // (sem isso o modelo gastou o limite inteiro raciocinando num caso de 12 processos)
+    const corpo: any = { model: modelo, max_tokens: 4000, reasoning: { effort: 'low' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
+    if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; delete corpo.reasoning }
     return fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
@@ -138,7 +139,9 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
   const escolha = out.choices?.[0] || {}
   const fim = String(escolha.finish_reason || '')
   let txt = textoDoResumo(String(escolha.message?.content ?? ''))
-  if (!txt) throw new Error(`IA sem texto (fim: ${fim || '?'}, tokens: ${out.usage?.completion_tokens ?? '?'}, modelo: ${modelo})`)
+  const usoIa = `tokens: ${out.usage?.completion_tokens ?? '?'}, raciocínio: ${out.usage?.completion_tokens_details?.reasoning_tokens ?? '?'}`
+  console.log(`processos-consulta: IA ${modelo}, fim ${fim || '?'}, ${usoIa}`)
+  if (!txt) throw new Error(`IA sem texto (fim: ${fim || '?'}, ${usoIa}, modelo: ${modelo})`)
   if (fim === 'length') { const i = txt.lastIndexOf('.'); if (i > 0) txt = txt.slice(0, i + 1) }   // cortado pelo limite: fecha na última frase
   return { resumo: cortar(limparTexto(txt), max), modelo: String(out.model || modelo) }
 }
