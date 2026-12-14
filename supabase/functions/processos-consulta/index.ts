@@ -112,13 +112,14 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
     'ATENÇÃO: os dados não trazem o desfecho das decisões. Use "status", "situacao" e "arquivado_em" para dizer se está em andamento ou encerrado e não invente acordo, condenação, absolvição nem valores pagos. Processos com papel "outro" ou "não identificado" não entram na contagem; cite-os só se forem relevantes.',
     'DOCUMENTO (JSON, um item por processo):',
     JSON.stringify(lista),
+    'FORMATO DA RESPOSTA (vale no lugar do formato JSON pedido acima, porque a contagem já está feita): responda só com o texto do resumo, em parágrafos separados por linha em branco, sem JSON, sem markdown e sem nenhum comentário antes ou depois.',
   ].join('\n')
   const preferido = String(ctx?.modelo || '') || Deno.env.get('PROCESSOS_LLM_MODEL') || Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
   const reserva = Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
   const chamar = (modelo: string) => {
-    // o resumo tem ~1200 caracteres: 1500 tokens sobram e pedem menos saldo ao provedor que 4000
-    const corpo: any = { model: modelo, max_tokens: 1500, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
-    if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
+    // o resumo tem ~1200 caracteres; 2500 tokens dão folga sem pedir ao provedor o saldo de 4000
+    const corpo: any = { model: modelo, max_tokens: 2500, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
+    if (!modelo.startsWith('anthropic/')) corpo.temperature = 0
     return fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
@@ -134,10 +135,21 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
   }
   if (!r.ok) throw new Error(`IA respondeu ${r.status} (${modelo}): ${(await r.text()).slice(0, 300)}`)
   const out = await r.json()
-  const txt = String(out.choices?.[0]?.message?.content ?? '')
-  const a = txt.indexOf('{'), b = txt.lastIndexOf('}')
-  const lido = JSON.parse(a >= 0 && b > a ? txt.slice(a, b + 1) : txt)
-  return { resumo: cortar(limparTexto(lido?.resumo), max), modelo: String(out.model || modelo) }
+  const escolha = out.choices?.[0] || {}
+  const fim = String(escolha.finish_reason || '')
+  let txt = textoDoResumo(String(escolha.message?.content ?? ''))
+  if (!txt) throw new Error(`IA sem texto (fim: ${fim || '?'}, tokens: ${out.usage?.completion_tokens ?? '?'}, modelo: ${modelo})`)
+  if (fim === 'length') { const i = txt.lastIndexOf('.'); if (i > 0) txt = txt.slice(0, i + 1) }   // cortado pelo limite: fecha na última frase
+  return { resumo: cortar(limparTexto(txt), max), modelo: String(out.model || modelo) }
+}
+
+// a resposta deve ser só o texto; se o modelo mandar o JSON do prompt mesmo assim, tira o campo "resumo"
+function textoDoResumo(bruto: string) {
+  const t = bruto.trim().replace(/^```(?:json|text)?\s*/i, '').replace(/\s*```$/, '').trim()
+  if (!t.startsWith('{')) return t
+  try { return String(JSON.parse(t.slice(0, t.lastIndexOf('}') + 1))?.resumo || '') } catch { /* JSON quebrado */ }
+  const m = t.match(/"resumo"\s*:\s*"([\s\S]*?)"\s*(?:,\s*"[a-z_]+"\s*:|\}\s*$)/)
+  return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"') : ''
 }
 
 Deno.serve(async (req) => {
