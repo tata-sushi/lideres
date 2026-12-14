@@ -43,6 +43,31 @@ function tipoDe(f: any): Tipo {
   return 'civel'
 }
 
+// CPF com os dígitos verificadores certos (pega erro de digitação antes de gastar crédito)
+function cpfValido(c: string) {
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false
+  const dv = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(c[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r }
+  return dv(9) === Number(c[9]) && dv(10) === Number(c[10])
+}
+
+// o CPF é mesmo do candidato? compara com o nome que o Escavador achou para o CPF (e os outros nomes dele).
+// Confere se o primeiro nome bate, ou se há 2 nomes em comum, ou 1 que não seja sobrenome muito comum
+// (cobre nome social e cadastro abreviado). Sem nome para comparar, não bloqueia.
+const SOBRENOMES_COMUNS = new Set(['SILVA', 'SANTOS', 'OLIVEIRA', 'SOUZA', 'SOUSA', 'RODRIGUES', 'FERREIRA', 'ALVES', 'PEREIRA',
+  'LIMA', 'GOMES', 'COSTA', 'RIBEIRO', 'MARTINS', 'CARVALHO', 'ALMEIDA', 'LOPES', 'SOARES', 'FERNANDES', 'VIEIRA', 'BARBOSA',
+  'ROCHA', 'DIAS', 'NASCIMENTO', 'ANDRADE', 'MOREIRA', 'NUNES', 'MARQUES', 'MACHADO', 'MENDES', 'FREITAS', 'CARDOSO', 'RAMOS',
+  'GONCALVES', 'SANTANA', 'TEIXEIRA', 'ARAUJO', 'JESUS', 'MOURA', 'CAVALCANTE', 'CAVALCANTI', 'BATISTA', 'MONTEIRO'])
+function nomeConfere(nome: string, variantes: string[]) {
+  const a = tokens(nome)
+  const vs = variantes.map(tokens).filter((b) => b.length)
+  if (!a.length || !vs.length) return true
+  return vs.some((b) => {
+    if (a[0] === b[0]) return true
+    const comuns = a.filter((t) => b.includes(t))
+    return comuns.length >= 2 || (comuns.length === 1 && !SOBRENOMES_COMUNS.has(comuns[0]))
+  })
+}
+
 // o candidato no processo: pelo CPF; sem CPF no tribunal, pelo nome completo
 function participacao(it: any, cpf: string, nome: string) {
   const todos = (it?.fontes || []).flatMap((f: any) => f?.envolvidos || [])
@@ -175,6 +200,12 @@ function textoDoResumo(bruto: string) {
   return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"') : ''
 }
 
+// impressão do CPF (não o CPF): a consulta só é reaproveitada se for do mesmo CPF
+async function refCpf(cpf: string) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('processos:' + cpf)))
+  return Array.from(h.slice(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 Deno.serve(async (req) => {
   const k = new URL(req.url).searchParams.get('k')
   const { data: segredo } = await supa.schema('tata_plus').rpc('agente_segredo', { p_chave: 'portal_secret' })
@@ -183,6 +214,7 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}))
   const id = String(body?.id || '')
   const origem = body?.origem === 'automatico' ? 'automatico' : 'teste'
+  const automatico = origem === 'automatico'
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, erro: 'informe a candidatura' }, 400)
   const reg: any = { candidatura_id: id, origem, ok: false }
   const gravar = async () => {
@@ -190,28 +222,42 @@ Deno.serve(async (req) => {
     if (error) console.log('processos-consulta: falha ao gravar', error.message)
     return data
   }
+  // não deu para consultar/preencher: registra e, na automática, deixa o motivo no resumo da ficha ("Não consultado")
+  const falhou = async (erro: string, motivo: string, status = 200) => {
+    reg.ok = false; reg.erro = erro
+    if (automatico) {
+      const { error: merr } = await supa.rpc('rec_processos_consulta_motivo', { p_id: id, p_motivo: motivo })
+      if (merr) console.log('processos-consulta: falha ao gravar o motivo', merr.message)
+    }
+    await gravar()
+    console.log(`processos-consulta: ${origem}, não concluída: ${erro.slice(0, 120)}`)
+    return json({ ok: false, erro }, status)
+  }
 
   try {
     const { data: ctx, error: cerr } = await supa.rpc('rec_processos_consulta_dados', { p_id: id })
     if (cerr) { reg.erro = cerr.message; await gravar(); return json({ ok: false, erro: cerr.message }, 400) }
-    const automatico = origem === 'automatico'
     // o RH preencheu a ficha antes da consulta começar: nada a fazer (e nada a pagar)
     if (automatico && ctx?.sem_consulta !== true) return json({ ok: false, pulado: 'ficha já preenchida' })
     const nome = String(ctx?.nome || ''), cpf = String(ctx?.cpf || '')
-    if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) { reg.erro = 'CPF ausente ou inválido'; await gravar(); return json({ ok: false, erro: reg.erro }) }
+    if (!cpf) return falhou('CPF ausente', 'Sem CPF: a consulta automática não foi feita. Cadastre o CPF e salve que ela roda de novo.')
+    if (!cpfValido(cpf)) return falhou('CPF inválido', 'CPF inválido: a consulta automática não foi feita. Corrija o CPF e salve que ela roda de novo.')
+    const ref = await refCpf(cpf)
 
     let lista: any[], lidos: number, quantidade: number | null, creditos = 0, paginas = 0
     const ultima = ctx?.ultima
+    const temDados = Array.isArray(ultima?.dados?.processos)
     const recente = !!ultima?.criado_em && Date.now() - Date.parse(ultima.criado_em) < 60 * 864e5
-    const reusar = Array.isArray(ultima?.dados?.processos) && (body?.reusar === true || (automatico && recente))
-    if (body?.reusar === true || reusar) {
+    // automática: reaproveita só consulta recente do MESMO CPF (CPF corrigido = consulta nova)
+    const reusar = temDados && (body?.reusar === true || (automatico && recente && ultima?.dados?.cpf_ref === ref))
+    if (body?.reusar === true && !temDados) { reg.erro = 'nenhuma consulta anterior para reaproveitar'; await gravar(); return json({ ok: false, erro: reg.erro }) }
+    if (reusar) {
       // sem nova consulta: os processos da última consulta paga, com a contagem e o resumo refeitos
-      if (!Array.isArray(ultima?.dados?.processos)) { reg.erro = 'nenhuma consulta anterior para reaproveitar'; await gravar(); return json({ ok: false, erro: reg.erro }) }
       lista = ultima.dados.processos.map((p: any) => ({ ...p, ano: anoValido(p?.ano) }))
       lidos = lista.length; quantidade = ultima.quantidade_api ?? lidos
       reg.creditos_centavos = 0; reg.quantidade_api = quantidade
     } else {
-      if (!Deno.env.get('ESCAVADOR_API_TOKEN')) { reg.erro = 'ESCAVADOR_API_TOKEN não configurado'; await gravar(); return json({ ok: false, erro: reg.erro }, 500) }
+      if (!Deno.env.get('ESCAVADOR_API_TOKEN')) return falhou('ESCAVADOR_API_TOKEN não configurado', 'Falha na consulta automática: o Escavador não está configurado. Consulte pelo Jusbrasil.', 500)
       // consulta pelo CPF, seguindo as páginas (cursor em links.next)
       let url: string | null = `${ESC}/envolvido/processos?` + new URLSearchParams({ cpf_cnpj: cpf, limit: '100' })
       const itens: any[] = []
@@ -220,8 +266,23 @@ Deno.serve(async (req) => {
       while (url && paginas < MAX_PAGINAS) {
         const r = await escavador(url); paginas++; creditos += r.cred; status = r.status
         if (r.status === 404) { quantidade = 0; break }            // envolvido não encontrado = nenhum processo
-        if (r.status !== 200) { reg.http_status = r.status; reg.creditos_centavos = creditos; reg.erro = 'Escavador respondeu ' + r.status + ': ' + JSON.stringify(r.body).slice(0, 300); await gravar(); return json({ ok: false, erro: reg.erro }) }
-        quantidade = r.body?.envolvido_encontrado?.quantidade_processos ?? quantidade
+        if (r.status !== 200) {
+          reg.http_status = r.status; reg.creditos_centavos = creditos
+          return falhou('Escavador respondeu ' + r.status + ': ' + JSON.stringify(r.body).slice(0, 300),
+            'Falha na consulta automática: ' + (r.status === 402 ? 'Escavador sem saldo' : r.status === 422 ? 'o Escavador recusou o CPF' : 'o Escavador não respondeu (' + r.status + ')') + '. Consulte pelo Jusbrasil.')
+        }
+        const enc = r.body?.envolvido_encontrado
+        if (paginas === 1 && enc) {
+          // CPF de outra pessoa (erro de digitação que passou nos dígitos): não lança processos de terceiros na ficha
+          const variantes = [enc.nome, ...((enc.outros_nomes || []) as any[]).map((o) => typeof o === 'string' ? o : o?.nome)].filter(Boolean).map(String)
+          if (!nomeConfere(nome, variantes)) {
+            reg.http_status = r.status; reg.creditos_centavos = creditos; reg.quantidade_api = enc.quantidade_processos ?? null
+            reg.dados = { divergente: true, cpf_ref: ref, paginas }          // sem os processos: são de outra pessoa
+            return falhou('CPF divergente: o nome do CPF no Escavador não confere com o do candidato',
+              'CPF divergente: no Escavador este CPF é de outra pessoa, por isso os processos não foram lançados. Confira o CPF e salve que a consulta roda de novo.')
+          }
+        }
+        quantidade = enc?.quantidade_processos ?? quantidade
         itens.push(...(r.body?.items || []))
         url = r.body?.links?.next || null
       }
@@ -239,9 +300,10 @@ Deno.serve(async (req) => {
     })
     const total = TIPOS.reduce((s, t) => s + cont[t], 0)
     reg.tipos = cont
+    // gravado antes da IA: se ela falhar, a próxima tentativa reaproveita sem pagar de novo
     reg.dados = reusar
       ? { ...ultima.dados, reuso_de: ultima.id, processos: lista }
-      : { paginas, nao_lidos: Math.max(0, (quantidade ?? 0) - lidos), processos: lista }
+      : { paginas, cpf_ref: ref, nao_lidos: Math.max(0, (quantidade ?? 0) - lidos), processos: lista }
 
     if (!total) {
       reg.processos = 'Nada consta'; reg.resumo = 'Nada Consta'; reg.ok = true
@@ -249,9 +311,9 @@ Deno.serve(async (req) => {
       reg.processos = 'Sim: ' + TIPOS.filter((t) => cont[t] > 0).map((t) => `${ROTULO[t]} (${cont[t]})`).join(', ')
       const ia = await resumir(ctx, nome, lista, cont, polos)
       reg.resumo = ia.resumo; reg.modelo = ia.modelo; reg.ok = !!ia.resumo
-      if (!ia.resumo) reg.erro = 'A IA não escreveu o resumo'
+      if (!ia.resumo) throw new Error('IA sem texto')
     }
-    if (automatico && reg.ok) {
+    if (automatico) {
       // grava na ficha só se ela continua sem consulta (o banco confere de novo)
       const { data: ap, error: aerr } = await supa.rpc('rec_processos_consulta_aplicar', { p_id: id, p_processos: reg.processos, p_resumo: reg.resumo })
       reg.aplicado = ap === true
@@ -262,8 +324,8 @@ Deno.serve(async (req) => {
     console.log(`processos-consulta: ${origem}${reusar ? ' (reuso)' : ''}, ${lidos} processo(s) lidos, ${total} contados, ${creditos} centavos, aplicado: ${!!reg.aplicado}`)
     return json({ ok: reg.ok, linha, processos: reg.processos, creditos, aplicado: !!reg.aplicado })
   } catch (e) {
-    reg.erro = String((e as Error)?.message ?? e)
-    await gravar()
-    return json({ ok: false, erro: reg.erro }, 500)
+    const msg = String((e as Error)?.message ?? e)
+    return falhou(msg, 'Falha na consulta automática: ' + (/^IA /.test(msg) ? 'a IA não escreveu o resumo' : 'erro no sistema') +
+      '. Marque de novo "Aprovado para teste" para tentar outra vez (sem novo custo) ou consulte pelo Jusbrasil.', 500)
   }
 })

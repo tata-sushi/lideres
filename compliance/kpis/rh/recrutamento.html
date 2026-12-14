@@ -424,6 +424,7 @@ body[data-view="analitico"] .filters-wrap { border-bottom: none; }
 .ae-ia .ae-ia-aviso { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--amber-bg); color: var(--amber); font-size: 12px; line-height: 1.45; }
 .ae-ia .ae-ia-ok { color: var(--green); }
 .ae-fonte { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--blue-bg); color: var(--blue); font-size: 12px; line-height: 1.45; }
+.ae-fonte.ae-fonte--aviso { background: var(--amber-bg); color: var(--amber); }
 .ae-fields { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .anl-count { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .5px; color: var(--muted); text-transform: uppercase; margin: 0 0 10px; }
 .anl-more { display: flex; align-items: center; justify-content: center; padding: 12px; border-top: 1px solid var(--border); }
@@ -3672,8 +3673,10 @@ function _aeParseProc(str){
     });
     return { situacao:'Sim', tipos:tipos };
   }
+  // "Não consultado" também começa com "não": precisa vir antes do teste de "não" (= nada consta, valor antigo)
+  if(l.indexOf('consultado')>=0 || l.indexOf('remarcar')>=0) return { situacao:'Não consultado', tipos:{} };
   if(l.indexOf('nada consta')>=0 || l.indexOf('nao')===0) return { situacao:'Nada consta', tipos:{} };
-  return { situacao:'Não consultado', tipos:{} };   // consultado / remarcar / outros
+  return { situacao:'Não consultado', tipos:{} };   // outros
 }
 function _aeInitProcessos(r){
   var p=_aeParseProc(r.processos);
@@ -3684,12 +3687,17 @@ function _aeInitProcessos(r){
     var q=document.getElementById('ae-p-q-'+i); if(q){ q.disabled=!on; q.value = on ? (p.tipos[t.key].qty||'1') : ''; }
   });
   var rz=document.getElementById('ae-p-resumo'); if(rz) rz.value=r.resumo||'';
-  // preenchido pela consulta automática do Escavador (a marca sai quando o RH altera e salva)
+  // consulta automática do Escavador (a marca sai quando o RH altera e salva):
+  // preenchida → aviso azul; não preenchida (sem CPF, CPF inválido/divergente, falha) → aviso âmbar, motivo no resumo
   var fn=document.getElementById('ae-p-fonte');
   if(fn){
     var auto = r.processos_fonte==='escavador', dt = auto && r.processos_consultado_em ? new Date(r.processos_consultado_em) : null;
-    fn.textContent = auto ? 'Preenchido automaticamente pela consulta do Escavador'+(dt && !isNaN(dt) ? ' em '+dt.toLocaleDateString('pt-BR') : '')+
-      ', ao marcar "Aprovado para teste". Confira; se ajustar e salvar, passa a valer a sua versão.' : '';
+    var quando = dt && !isNaN(dt) ? ' em '+dt.toLocaleDateString('pt-BR') : '';
+    var falhou = auto && p.situacao==='Não consultado';
+    fn.textContent = !auto ? '' : falhou
+      ? 'A consulta automática'+quando+' não preencheu a ficha. O motivo está no resumo abaixo.'
+      : 'Preenchido automaticamente pela consulta do Escavador'+quando+', ao marcar "Aprovado para teste". Confira; se ajustar e salvar, passa a valer a sua versão.';
+    fn.classList.toggle('ae-fonte--aviso', falhou);
     fn.style.display = auto ? '' : 'none';
   }
   _aeProcSituacaoChanged();
