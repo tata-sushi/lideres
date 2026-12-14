@@ -4,7 +4,9 @@
 // Nesta versão (teste) a ficha do candidato não é alterada.
 //
 // Chamada só pelo banco (pg_net), como as outras rotinas: POST …/processos-consulta?k=<portal_secret>
-//   { id: <uuid da candidatura>, origem?: 'teste' | 'automatico' }
+//   { id: <uuid da candidatura>, origem?: 'teste' | 'automatico', reusar?: true }
+// reusar: refaz contagem e resumo com os processos da última consulta gravada, sem chamar o Escavador
+// (sem custo de crédito) — para quando a IA falhou ou o prompt mudou.
 // Secrets: ESCAVADOR_API_TOKEN (token da API do Escavador); IA = os mesmos do processos-ia
 //   (PROCESSOS_LLM_* → ESCALA_LLM_* → LLM_*).
 import { createClient } from 'jsr:@supabase/supabase-js@2'
@@ -21,7 +23,7 @@ const TIPOS = ['trabalhista', 'civel', 'criminal', 'transito'] as const
 type Tipo = typeof TIPOS[number]
 const ROTULO: Record<Tipo, string> = { trabalhista: 'Trabalhista', civel: 'Cível', criminal: 'Criminal', transito: 'Trânsito' }
 
-const sem = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+const sem = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
 const PARTICULAS = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E'])
 const tokens = (s: string) => sem(s).split(/[^A-Z]+/).filter((w) => w.length > 1 && !PARTICULAS.has(w))
 const mesmoNome = (a: string, b: string) => { const x = tokens(a).join(' '), y = tokens(b).join(' '); return !!x && x === y }
@@ -46,6 +48,9 @@ function participacao(it: any, cpf: string, nome: string) {
     || null
 }
 
+// alguns processos antigos vêm com ano de início impossível (ex.: 1000): vira "não informado"
+const anoValido = (a: unknown) => { const n = Number(a); return n >= 1900 && n <= new Date().getFullYear() + 1 ? n : null }
+
 // processo em forma enxuta: o que a IA precisa, sem número do processo, documentos nem nomes de pessoas físicas
 function enxuto(it: any, cpf: string, nome: string) {
   const f = (it?.fontes || [])[0] || {}
@@ -58,7 +63,7 @@ function enxuto(it: any, cpf: string, nome: string) {
   const inativo = f.status_predito === 'INATIVO' || it?.fontes_tribunais_estao_arquivadas === true || !!capa.data_arquivamento
     || /BAIXAD|ARQUIVAD|EXTINT|ENCERRAD|TRANSITAD/.test(sem(capa.situacao))
   return {
-    ano: it?.ano_inicio ?? null,
+    ano: anoValido(it?.ano_inicio),
     tribunal: f.sigla || f.tribunal?.sigla || null,
     grau: f.grau_formatado || null,
     tipo: tipoDe(f),
@@ -108,15 +113,26 @@ async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, 
     'DOCUMENTO (JSON, um item por processo):',
     JSON.stringify(lista),
   ].join('\n')
-  const modelo = String(ctx?.modelo || '') || Deno.env.get('PROCESSOS_LLM_MODEL') || Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
-  const corpo: any = { model: modelo, max_tokens: 4000, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
-  if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
-    body: JSON.stringify(corpo),
-  })
-  if (!r.ok) throw new Error('IA respondeu ' + r.status)
+  const preferido = String(ctx?.modelo || '') || Deno.env.get('PROCESSOS_LLM_MODEL') || Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
+  const reserva = Deno.env.get('LLM_MODEL') || 'openai/gpt-4o-mini'
+  const chamar = (modelo: string) => {
+    // o resumo tem ~1200 caracteres: 1500 tokens sobram e pedem menos saldo ao provedor que 4000
+    const corpo: any = { model: modelo, max_tokens: 1500, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
+    if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
+    return fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
+      body: JSON.stringify(corpo),
+    })
+  }
+  let modelo = preferido
+  let r = await chamar(modelo)
+  if (!r.ok && reserva !== preferido) {
+    console.log(`processos-consulta: modelo ${preferido} recusado (${r.status}): ${(await r.text()).slice(0, 300)} — tentando ${reserva}`)
+    modelo = reserva
+    r = await chamar(modelo)
+  }
+  if (!r.ok) throw new Error(`IA respondeu ${r.status} (${modelo}): ${(await r.text()).slice(0, 300)}`)
   const out = await r.json()
   const txt = String(out.choices?.[0]?.message?.content ?? '')
   const a = txt.indexOf('{'), b = txt.lastIndexOf('}')
@@ -145,23 +161,35 @@ Deno.serve(async (req) => {
     if (cerr) { reg.erro = cerr.message; await gravar(); return json({ ok: false, erro: cerr.message }, 400) }
     const nome = String(ctx?.nome || ''), cpf = String(ctx?.cpf || '')
     if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) { reg.erro = 'CPF ausente ou inválido'; await gravar(); return json({ ok: false, erro: reg.erro }) }
-    if (!Deno.env.get('ESCAVADOR_API_TOKEN')) { reg.erro = 'ESCAVADOR_API_TOKEN não configurado'; await gravar(); return json({ ok: false, erro: reg.erro }, 500) }
 
-    // consulta pelo CPF, seguindo as páginas (cursor em links.next)
-    let url: string | null = `${ESC}/envolvido/processos?` + new URLSearchParams({ cpf_cnpj: cpf, limit: '100' })
-    const itens: any[] = []
-    let quantidade: number | null = null, creditos = 0, paginas = 0, status = 0
-    while (url && paginas < MAX_PAGINAS) {
-      const r = await escavador(url); paginas++; creditos += r.cred; status = r.status
-      if (r.status === 404) { quantidade = 0; break }            // envolvido não encontrado = nenhum processo
-      if (r.status !== 200) { reg.http_status = r.status; reg.creditos_centavos = creditos; reg.erro = 'Escavador respondeu ' + r.status + ': ' + JSON.stringify(r.body).slice(0, 300); await gravar(); return json({ ok: false, erro: reg.erro }) }
-      quantidade = r.body?.envolvido_encontrado?.quantidade_processos ?? quantidade
-      itens.push(...(r.body?.items || []))
-      url = r.body?.links?.next || null
+    let lista: any[], lidos: number, quantidade: number | null, creditos = 0, paginas = 0
+    const ultima = ctx?.ultima
+    if (body?.reusar === true) {
+      // sem nova consulta: os processos da última consulta paga, com a contagem e o resumo refeitos
+      if (!Array.isArray(ultima?.dados?.processos)) { reg.erro = 'nenhuma consulta anterior para reaproveitar'; await gravar(); return json({ ok: false, erro: reg.erro }) }
+      lista = ultima.dados.processos.map((p: any) => ({ ...p, ano: anoValido(p?.ano) }))
+      lidos = lista.length; quantidade = ultima.quantidade_api ?? lidos
+      reg.creditos_centavos = 0; reg.quantidade_api = quantidade
+    } else {
+      if (!Deno.env.get('ESCAVADOR_API_TOKEN')) { reg.erro = 'ESCAVADOR_API_TOKEN não configurado'; await gravar(); return json({ ok: false, erro: reg.erro }, 500) }
+      // consulta pelo CPF, seguindo as páginas (cursor em links.next)
+      let url: string | null = `${ESC}/envolvido/processos?` + new URLSearchParams({ cpf_cnpj: cpf, limit: '100' })
+      const itens: any[] = []
+      let status = 0
+      quantidade = null
+      while (url && paginas < MAX_PAGINAS) {
+        const r = await escavador(url); paginas++; creditos += r.cred; status = r.status
+        if (r.status === 404) { quantidade = 0; break }            // envolvido não encontrado = nenhum processo
+        if (r.status !== 200) { reg.http_status = r.status; reg.creditos_centavos = creditos; reg.erro = 'Escavador respondeu ' + r.status + ': ' + JSON.stringify(r.body).slice(0, 300); await gravar(); return json({ ok: false, erro: reg.erro }) }
+        quantidade = r.body?.envolvido_encontrado?.quantidade_processos ?? quantidade
+        itens.push(...(r.body?.items || []))
+        url = r.body?.links?.next || null
+      }
+      reg.http_status = status; reg.creditos_centavos = creditos; reg.quantidade_api = quantidade ?? itens.length
+      lista = itens.map((it) => enxuto(it, cpf, nome))
+      lidos = itens.length
     }
-    reg.http_status = status; reg.creditos_centavos = creditos; reg.quantidade_api = quantidade ?? itens.length
 
-    const lista = itens.map((it) => enxuto(it, cpf, nome))
     const cont: Record<Tipo, number> = { trabalhista: 0, civel: 0, criminal: 0, transito: 0 }
     const polos = { re: 0, autora: 0 }
     lista.forEach((p) => {
@@ -171,7 +199,9 @@ Deno.serve(async (req) => {
     })
     const total = TIPOS.reduce((s, t) => s + cont[t], 0)
     reg.tipos = cont
-    reg.dados = { paginas, nao_lidos: Math.max(0, (quantidade ?? 0) - itens.length), processos: lista }
+    reg.dados = body?.reusar === true
+      ? { ...ultima.dados, reuso_de: ultima.id, processos: lista }
+      : { paginas, nao_lidos: Math.max(0, (quantidade ?? 0) - lidos), processos: lista }
 
     if (!total) {
       reg.processos = 'Nada consta'; reg.resumo = 'Nada Consta'; reg.ok = true
@@ -182,7 +212,7 @@ Deno.serve(async (req) => {
       if (!ia.resumo) reg.erro = 'A IA não escreveu o resumo'
     }
     const linha = await gravar()
-    console.log(`processos-consulta: ${origem}, ${itens.length} processo(s) lidos, ${total} contados, ${creditos} centavos`)
+    console.log(`processos-consulta: ${origem}${body?.reusar === true ? ' (reuso)' : ''}, ${lidos} processo(s) lidos, ${total} contados, ${creditos} centavos`)
     return json({ ok: reg.ok, linha, processos: reg.processos, creditos })
   } catch (e) {
     reg.erro = String((e as Error)?.message ?? e)
