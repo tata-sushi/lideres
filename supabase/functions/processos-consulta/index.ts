@@ -1,0 +1,192 @@
+// processos-consulta — consulta os processos de um candidato pelo CPF na API v2 do Escavador, conta por tipo
+// (Trabalhista, Cível, Criminal, Trânsito) e escreve o resumo no padrão da base, com o mesmo prompt do
+// processos-ia (dp_rh.rec_processos_ia_config). Tudo é gravado em dp_rh.rec_processos_consultas.
+// Nesta versão (teste) a ficha do candidato não é alterada.
+//
+// Chamada só pelo banco (pg_net), como as outras rotinas: POST …/processos-consulta?k=<portal_secret>
+//   { id: <uuid da candidatura>, origem?: 'teste' | 'automatico' }
+// Secrets: ESCAVADOR_API_TOKEN (token da API do Escavador); IA = os mesmos do processos-ia
+//   (PROCESSOS_LLM_* → ESCALA_LLM_* → LLM_*).
+import { createClient } from 'jsr:@supabase/supabase-js@2'
+
+const supa = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { persistSession: false },
+})
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
+const env = (k: string) => Deno.env.get('PROCESSOS_LLM_' + k) || Deno.env.get('ESCALA_LLM_' + k) || Deno.env.get('LLM_' + k) || ''
+
+const ESC = 'https://api.escavador.com/api/v2'
+const MAX_PAGINAS = 3                        // 100 processos por página: até 300 por candidato
+const TIPOS = ['trabalhista', 'civel', 'criminal', 'transito'] as const
+type Tipo = typeof TIPOS[number]
+const ROTULO: Record<Tipo, string> = { trabalhista: 'Trabalhista', civel: 'Cível', criminal: 'Criminal', transito: 'Trânsito' }
+
+const sem = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+const PARTICULAS = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E'])
+const tokens = (s: string) => sem(s).split(/[^A-Z]+/).filter((w) => w.length > 1 && !PARTICULAS.has(w))
+const mesmoNome = (a: string, b: string) => { const x = tokens(a).join(' '), y = tokens(b).join(' '); return !!x && x === y }
+
+// tipo do processo pela capa: tribunal do trabalho → trabalhista; penal → criminal (crime de trânsito → trânsito); resto → cível
+function tipoDe(f: any): Tipo {
+  const capa = f?.capa || {}
+  const sigla = sem(f?.sigla || f?.tribunal?.sigla)
+  const txt = sem([capa.area, capa.classe, capa.classe_raiz?.nome, capa.classe_normalizada?.path_completo, capa.assunto,
+    ...(capa.materias || []).map((m: any) => m?.nome), ...(capa.assuntos_normalizados || []).map((a: any) => a?.path_completo)].join(' | '))
+  if (/TRANSITO/.test(txt) && /PENAL|CRIME|CRIMINAL/.test(txt)) return 'transito'
+  if (/PENAL|CRIMINAL|CRIME|INQUERITO|TERMO CIRCUNSTANCIADO|CONTRAVEN/.test(txt)) return 'criminal'
+  if (/^(TRT|TST)/.test(sigla) || /DIREITO DO TRABALHO|TRABALHISTA/.test(txt)) return 'trabalhista'
+  return 'civel'
+}
+
+// o candidato no processo: pelo CPF; sem CPF no tribunal, pelo nome completo
+function participacao(it: any, cpf: string, nome: string) {
+  const todos = (it?.fontes || []).flatMap((f: any) => f?.envolvidos || [])
+  return todos.find((e: any) => String(e?.cpf || '').replace(/\D/g, '') === cpf)
+    || todos.find((e: any) => e?.tipo_pessoa === 'FISICA' && e?.polo !== 'ADVOGADO' && mesmoNome(e?.nome, nome))
+    || null
+}
+
+// processo em forma enxuta: o que a IA precisa, sem número do processo, documentos nem nomes de pessoas físicas
+function enxuto(it: any, cpf: string, nome: string) {
+  const f = (it?.fontes || [])[0] || {}
+  const capa = f.capa || {}
+  const eu = participacao(it, cpf, nome)
+  const papel = eu?.polo === 'ATIVO' ? 'parte autora' : eu?.polo === 'PASSIVO' ? 'parte ré' : eu ? 'outro (' + (eu.tipo_normalizado || eu.tipo || '?') + ')' : 'não identificado'
+  const outros = (it?.fontes || []).flatMap((x: any) => x?.envolvidos || [])
+    .filter((e: any) => e && e !== eu && e.polo !== 'ADVOGADO' && e.polo !== eu?.polo && (e.polo === 'ATIVO' || e.polo === 'PASSIVO'))
+    .map((e: any) => e.tipo_pessoa === 'JURIDICA' ? String(e.nome || '').slice(0, 80) : 'uma pessoa física')
+  const inativo = f.status_predito === 'INATIVO' || it?.fontes_tribunais_estao_arquivadas === true || !!capa.data_arquivamento
+    || /BAIXAD|ARQUIVAD|EXTINT|ENCERRAD|TRANSITAD/.test(sem(capa.situacao))
+  return {
+    ano: it?.ano_inicio ?? null,
+    tribunal: f.sigla || f.tribunal?.sigla || null,
+    grau: f.grau_formatado || null,
+    tipo: tipoDe(f),
+    classe: capa.classe_normalizada?.nome || capa.classe || null,
+    assunto: capa.assunto_principal_normalizado?.nome || capa.assunto || null,
+    papel,
+    outra_parte: [...new Set(outros)].slice(0, 3),
+    situacao: capa.situacao || null,
+    status: f.status_predito === 'ATIVO' && !inativo ? 'em andamento' : inativo ? 'encerrado' : 'não informado',
+    arquivado_em: capa.data_arquivamento || null,
+    ultima_movimentacao: it?.data_ultima_movimentacao || null,
+    valor_causa: capa.valor_causa?.valor_formatado || null,
+    vinculo: it?.match_documento_por || null,
+  }
+}
+
+async function escavador(url: string) {
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${Deno.env.get('ESCAVADOR_API_TOKEN')}`, 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' } })
+  const cred = Number(r.headers.get('Creditos-Utilizados') || 0) || 0
+  let body: any = null
+  try { body = await r.json() } catch { /* sem corpo */ }
+  return { status: r.status, cred, body }
+}
+
+const limparTexto = (t: string) => String(t || '')
+  .replace(/\r/g, '').replace(/\*\*|__/g, '').replace(/^#+\s*/gm, '')
+  .split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, ' ').replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n\n')
+const cortar = (t: string, max: number) => {
+  if (t.length <= max) return t
+  const c = t.slice(0, max), i = Math.max(c.lastIndexOf('. '), c.lastIndexOf('.\n'))
+  return (i > max * 0.6 ? c.slice(0, i + 1) : c.replace(/\s+\S*$/, '') + '…').trim()
+}
+
+async function resumir(ctx: any, nome: string, lista: any[], cont: Record<Tipo, number>, polos: { re: number; autora: number }) {
+  const url = env('API_URL'), chave = env('API_KEY')
+  if (!url || !chave) throw new Error('IA não configurada no servidor')
+  const max = Math.min(4000, Math.max(300, Number(ctx?.max_chars) || 1200))
+  // o prompt é o mesmo do leitor de PDF; aqui a fonte é o Escavador
+  const system = String(ctx?.prompt || '').split('{MAX}').join(String(max)).replace(/Jusbrasil/g, 'Escavador')
+  const total = TIPOS.reduce((s, k) => s + cont[k], 0)
+  const user = [
+    `CANDIDATO: ${nome}`,
+    `LIMITE DO RESUMO: ${max} caracteres.`,
+    'FONTE: consulta processual do Escavador pelo CPF, em dados estruturados (sem o texto das decisões).',
+    `CONTAGEM JÁ FEITA (use exatamente estes números): total ${total}; trabalhista ${cont.trabalhista}, cível ${cont.civel}, criminal ${cont.criminal}, trânsito ${cont.transito}; ${polos.re} como parte ré e ${polos.autora} como parte autora.`,
+    'ATENÇÃO: os dados não trazem o desfecho das decisões. Use "status", "situacao" e "arquivado_em" para dizer se está em andamento ou encerrado e não invente acordo, condenação, absolvição nem valores pagos. Processos com papel "outro" ou "não identificado" não entram na contagem; cite-os só se forem relevantes.',
+    'DOCUMENTO (JSON, um item por processo):',
+    JSON.stringify(lista),
+  ].join('\n')
+  const modelo = String(ctx?.modelo || '') || Deno.env.get('PROCESSOS_LLM_MODEL') || Deno.env.get('ESCALA_LLM_MODEL') || 'anthropic/claude-opus-5.5'
+  const corpo: any = { model: modelo, max_tokens: 4000, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }
+  if (!modelo.startsWith('anthropic/')) { corpo.temperature = 0; corpo.response_format = { type: 'json_object' } }
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://plus.tatasushi.tech', 'X-Title': 'Tata Recrutamento' },
+    body: JSON.stringify(corpo),
+  })
+  if (!r.ok) throw new Error('IA respondeu ' + r.status)
+  const out = await r.json()
+  const txt = String(out.choices?.[0]?.message?.content ?? '')
+  const a = txt.indexOf('{'), b = txt.lastIndexOf('}')
+  const lido = JSON.parse(a >= 0 && b > a ? txt.slice(a, b + 1) : txt)
+  return { resumo: cortar(limparTexto(lido?.resumo), max), modelo: String(out.model || modelo) }
+}
+
+Deno.serve(async (req) => {
+  const k = new URL(req.url).searchParams.get('k')
+  const { data: segredo } = await supa.schema('tata_plus').rpc('agente_segredo', { p_chave: 'portal_secret' })
+  if (!segredo || k !== segredo) return json({ ok: false, erro: 'nao_autorizado' }, 401)
+
+  const body = await req.json().catch(() => ({}))
+  const id = String(body?.id || '')
+  const origem = body?.origem === 'automatico' ? 'automatico' : 'teste'
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, erro: 'informe a candidatura' }, 400)
+  const reg: any = { candidatura_id: id, origem, ok: false }
+  const gravar = async () => {
+    const { data, error } = await supa.rpc('rec_processos_consulta_gravar', { p: reg })
+    if (error) console.log('processos-consulta: falha ao gravar', error.message)
+    return data
+  }
+
+  try {
+    const { data: ctx, error: cerr } = await supa.rpc('rec_processos_consulta_dados', { p_id: id })
+    if (cerr) { reg.erro = cerr.message; await gravar(); return json({ ok: false, erro: cerr.message }, 400) }
+    const nome = String(ctx?.nome || ''), cpf = String(ctx?.cpf || '')
+    if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) { reg.erro = 'CPF ausente ou inválido'; await gravar(); return json({ ok: false, erro: reg.erro }) }
+    if (!Deno.env.get('ESCAVADOR_API_TOKEN')) { reg.erro = 'ESCAVADOR_API_TOKEN não configurado'; await gravar(); return json({ ok: false, erro: reg.erro }, 500) }
+
+    // consulta pelo CPF, seguindo as páginas (cursor em links.next)
+    let url: string | null = `${ESC}/envolvido/processos?` + new URLSearchParams({ cpf_cnpj: cpf, limit: '100' })
+    const itens: any[] = []
+    let quantidade: number | null = null, creditos = 0, paginas = 0, status = 0
+    while (url && paginas < MAX_PAGINAS) {
+      const r = await escavador(url); paginas++; creditos += r.cred; status = r.status
+      if (r.status === 404) { quantidade = 0; break }            // envolvido não encontrado = nenhum processo
+      if (r.status !== 200) { reg.http_status = r.status; reg.creditos_centavos = creditos; reg.erro = 'Escavador respondeu ' + r.status + ': ' + JSON.stringify(r.body).slice(0, 300); await gravar(); return json({ ok: false, erro: reg.erro }) }
+      quantidade = r.body?.envolvido_encontrado?.quantidade_processos ?? quantidade
+      itens.push(...(r.body?.items || []))
+      url = r.body?.links?.next || null
+    }
+    reg.http_status = status; reg.creditos_centavos = creditos; reg.quantidade_api = quantidade ?? itens.length
+
+    const lista = itens.map((it) => enxuto(it, cpf, nome))
+    const cont: Record<Tipo, number> = { trabalhista: 0, civel: 0, criminal: 0, transito: 0 }
+    const polos = { re: 0, autora: 0 }
+    lista.forEach((p) => {
+      if (p.papel !== 'parte autora' && p.papel !== 'parte ré') return
+      cont[p.tipo]++
+      if (p.papel === 'parte ré') polos.re++; else polos.autora++
+    })
+    const total = TIPOS.reduce((s, t) => s + cont[t], 0)
+    reg.tipos = cont
+    reg.dados = { paginas, nao_lidos: Math.max(0, (quantidade ?? 0) - itens.length), processos: lista }
+
+    if (!total) {
+      reg.processos = 'Nada consta'; reg.resumo = 'Nada Consta'; reg.ok = true
+    } else {
+      reg.processos = 'Sim: ' + TIPOS.filter((t) => cont[t] > 0).map((t) => `${ROTULO[t]} (${cont[t]})`).join(', ')
+      const ia = await resumir(ctx, nome, lista, cont, polos)
+      reg.resumo = ia.resumo; reg.modelo = ia.modelo; reg.ok = !!ia.resumo
+      if (!ia.resumo) reg.erro = 'A IA não escreveu o resumo'
+    }
+    const linha = await gravar()
+    console.log(`processos-consulta: ${origem}, ${itens.length} processo(s) lidos, ${total} contados, ${creditos} centavos`)
+    return json({ ok: reg.ok, linha, processos: reg.processos, creditos })
+  } catch (e) {
+    reg.erro = String((e as Error)?.message ?? e)
+    await gravar()
+    return json({ ok: false, erro: reg.erro }, 500)
+  }
+})
