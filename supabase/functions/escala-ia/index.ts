@@ -38,6 +38,7 @@ TIPOS DE RESTRIÇÃO (use exatamente estes nomes e campos):
 - {"tipo":"trabalha_data","matricula":"…","datas":["AAAA-MM-DD"]}  pessoa não pode folgar nessas datas
 - {"tipo":"bch_data","matricula":"…","datas":["AAAA-MM-DD"]}        pessoa tira o dia por banco de horas (BCH) nessas datas
 - {"tipo":"desligado_apos","matricula":"…","data":"AAAA-MM-DD"}       pessoa trabalha só até essa data (desligamento, fim de contrato); depois fica fora da escala
+- {"tipo":"sem_ponto","matricula":"…"}                        pessoa sem controle de ponto/horário (liderança, PJ, cargo de confiança): trabalha, mas a escala não define horário para ela
 - {"tipo":"nao_coincidir_folga","matriculas":["…","…"]}      essas pessoas não folgam no mesmo dia
 - {"tipo":"fechado","datas":["AAAA-MM-DD"],"conta_folga":true|false}  loja fechada nessas datas (conta_folga só se o texto disser que o dia fechado vale como folga)
 - {"tipo":"sem_extras","de":"AAAA-MM-DD","ate":"AAAA-MM-DD"}  intervalo em que não se pode contar com extras
@@ -255,6 +256,8 @@ Deno.serve(async (req) => {
           const ds = (Array.isArray(x.datas) ? x.datas : []).filter(dataOk)
           return mats.has(m) && ds.length ? { tipo: x.tipo, matricula: m, datas: [...new Set(ds)].sort() } : null
         }
+        case 'sem_ponto':
+          return mats.has(m) ? { tipo: 'sem_ponto', matricula: m } : null
         case 'desligado_apos':
           return mats.has(m) && dataOk(x.data) ? { tipo: x.tipo, matricula: m, data: x.data } : null
         case 'nao_coincidir_folga': {

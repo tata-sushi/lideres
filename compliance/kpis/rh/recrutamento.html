@@ -416,6 +416,11 @@ body[data-view="analitico"] .filters-wrap { border-bottom: none; }
 .ae-row .ae-v { color: var(--carbon); word-break: break-word; }
 .ae-sub { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin: 14px 0 2px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .ae-note { font-size: 11px; color: var(--muted); padding: 8px 2px; }
+/* resumo preenchido automaticamente (Nada consta): travado, no mesmo cinza dos campos automáticos */
+.modal-input.ae-auto { background: #F4F4F4; color: var(--muted); cursor: default; }
+/* leitor de PDF com IA (aba Processos): botão + mensagem de andamento / aviso / pronto */
+.ae-fonte { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius); background: var(--blue-bg); color: var(--blue); font-size: 12px; line-height: 1.45; }
+.ae-fonte.ae-fonte--aviso { background: var(--amber-bg); color: var(--amber); }
 .ae-fields { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .anl-count { font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .5px; color: var(--muted); text-transform: uppercase; margin: 0 0 10px; }
 .anl-more { display: flex; align-items: center; justify-content: center; padding: 12px; border-top: 1px solid var(--border); }
@@ -2305,20 +2310,44 @@ function _recMontarListas(rows) {
 // leva de 2 a 8 s e, chamada a cada salvamento, derrubou o banco em 16/11). Busca só a linha alterada
 // (rec_candidatura_listar_uma), troca na lista em memória e redesenha a aba atual, sem overlay.
 // Se a busca falhar (função ausente, sem rede), cai no carregamento completo.
-function refreshCandidatura(id) {
+//
+// Consulta processual automática: o banco chama o Escavador quando o candidato passa a "Aprovado para teste"
+// (ou o CPF muda) e o resultado chega alguns segundos DEPOIS do salvamento. Nesse caso a linha é buscada de
+// novo algumas vezes (~2 min no total) até a ficha de processos ser preenchida, sem precisar recarregar a página.
+var _REC_CONSULTA_ESPERA = [4000, 8000, 12000, 20000, 30000, 40000];
+function _recAguardandoConsulta(r) {
+  var p = String((r && r.processos) || '').trim();
+  return !!r && r.status_entrevista === 'Aprovado para teste' && !r.processos_fonte && (!p || p === '—' || p === 'Não consultado');
+}
+function refreshCandidatura(id, _espera) {
   var SB = window.__lideresSupa;
-  if (!SB || !id) { loadAllData(); return; }
+  var n = _espera || 0;
+  if (!SB || !id) { if (!n) loadAllData(); return; }
   SB.rpc('rec_candidatura_listar_uma', { p_id: id }).then(function (res) {
-    if (res.error) { loadAllData(); return; }
+    if (res.error) { if (!n) loadAllData(); return; }
     var novo = Array.isArray(res.data) ? res.data[0] : res.data;
     var lista = (analitico || []).slice();
     var pos = -1;
     for (var i = 0; i < lista.length; i++) { if (String(lista[i].id) === String(id)) { pos = i; break; } }
+    var antes = pos >= 0 ? lista[pos] : null;
+    var aguardar = n
+      ? _recAguardandoConsulta(novo)
+      : _recAguardandoConsulta(novo) && (!antes || antes.status_entrevista !== 'Aprovado para teste' || String(antes.cpf || '') !== String(novo.cpf || ''));
+    if (aguardar && n < _REC_CONSULTA_ESPERA.length) setTimeout(function () { refreshCandidatura(id, n + 1); }, _REC_CONSULTA_ESPERA[n]);
+    if (n && aguardar) return;                                                 // ainda sem resultado: não redesenha à toa
     if (novo) { if (pos >= 0) lista[pos] = novo; else lista.unshift(novo); }   // nova candidatura entra no topo
     else if (pos >= 0) lista.splice(pos, 1);                                   // excluída no servidor: sai da lista
     _recMontarListas(lista);
     render();
-  }, function () { loadAllData(); });
+    // resultado da consulta chegou com o Fluxo de Etapas aberto nesse candidato: atualiza a aba Processos,
+    // desde que o recrutador não tenha mexido nela
+    var ov = document.getElementById('ae-overlay'), aeId = document.getElementById('ae-id');
+    if (n && novo && ov && aeId && ov.classList.contains('active') && String(aeId.value) === String(id)) {
+      var sit = document.getElementById('ae-p-situacao'), rz = document.getElementById('ae-p-resumo');
+      var rzv = rz ? rz.value.trim() : '';
+      if (sit && sit.value === 'Não consultado' && (!rzv || rzv === '—')) _aeInitProcessos(novo);
+    }
+  }, function () { if (!n) loadAllData(); });
 }
 
 // Recarrega só as vagas (rec_vagas_listar é leve) depois de salvar/excluir uma vaga.
@@ -3372,7 +3401,7 @@ function _aeBtn(onclick, label){ return '<div style="padding:12px 2px 2px"><butt
 function _aeEmBreve(){ return '<div class="ae-note" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">Edição desta seção em breve.</div>'; }
 function _aeInput(label, id){ return '<div class="ev-field"><span class="modal-section-title">'+escH(label)+'</span><input type="text" class="modal-input" id="'+id+'"></div>'; }
 function _aeSelect(label, id, onchange){ return '<div class="ev-field"><span class="modal-section-title">'+escH(label)+'</span><select class="modal-select" id="'+id+'"'+(onchange?' onchange="'+onchange+'"':'')+'><option value="">—</option></select></div>'; }
-function _aeTextarea(label, id){ return '<div class="ev-field"><span class="modal-section-title">'+escH(label)+'</span><textarea class="modal-input" id="'+id+'" rows="2"></textarea></div>'; }
+function _aeTextarea(label, id, rows){ return '<div class="ev-field"><span class="modal-section-title">'+escH(label)+'</span><textarea class="modal-input" id="'+id+'" rows="'+(rows||2)+'"></textarea></div>'; }
 function _aeOpts(arr){ return '<option value="">—</option>'+arr.map(function(o){ return '<option>'+escH(o)+'</option>'; }).join(''); }
 function _aeSetSelect(id, val){
   var sel=document.getElementById(id); if(!sel) return;
@@ -3559,15 +3588,25 @@ function _aeProcPanelHtml(r){
         '<option value="Sim">Sim, possui processo(s)</option>'+
       '</select></div>'+
     '</div>'+
+    // consulta automática (edge function processos-consulta, ao marcar "Aprovado para teste"): avisa a origem
+    '<div class="ae-fonte" id="ae-p-fonte" style="display:none"></div>'+
     '<div id="ae-p-tipos" style="margin-top:8px;display:none">'+
       '<div class="ae-sub">Tipos de processo</div>'+
       tipos+
     '</div>'+
-    '<div class="ae-fields" style="margin-top:12px">'+_aeTextarea('Resumo dos processos','ae-p-resumo')+'</div>';
+    '<div class="ae-fields" style="margin-top:12px">'+_aeTextarea('Resumo dos processos','ae-p-resumo',8)+'</div>';
 }
+// Texto padrão do resumo quando não há processo (o mesmo gravado na base e forçado pelo rec_processos_salvar)
+var _AE_NADA_CONSTA_TXT = 'Nada Consta';
 function _aeProcSituacaoChanged(){
   var s=(document.getElementById('ae-p-situacao')||{}).value;
   var box=document.getElementById('ae-p-tipos'); if(box) box.style.display = (s==='Sim') ? '' : 'none';
+  // Nada consta → resumo automático e travado; ao sair do Nada consta, libera e limpa o texto automático
+  var rz=document.getElementById('ae-p-resumo');
+  if(rz){
+    if(s==='Nada consta'){ rz.value=_AE_NADA_CONSTA_TXT; rz.readOnly=true; rz.classList.add('ae-auto'); }
+    else if(rz.readOnly){ rz.value=''; rz.readOnly=false; rz.classList.remove('ae-auto'); }
+  }
 }
 function _aeProcTipoChanged(i){
   var c=document.getElementById('ae-p-t-'+i), q=document.getElementById('ae-p-q-'+i);
@@ -3591,8 +3630,10 @@ function _aeParseProc(str){
     });
     return { situacao:'Sim', tipos:tipos };
   }
+  // "Não consultado" também começa com "não": precisa vir antes do teste de "não" (= nada consta, valor antigo)
+  if(l.indexOf('consultado')>=0 || l.indexOf('remarcar')>=0) return { situacao:'Não consultado', tipos:{} };
   if(l.indexOf('nada consta')>=0 || l.indexOf('nao')===0) return { situacao:'Nada consta', tipos:{} };
-  return { situacao:'Não consultado', tipos:{} };   // consultado / remarcar / outros
+  return { situacao:'Não consultado', tipos:{} };   // outros
 }
 function _aeInitProcessos(r){
   var p=_aeParseProc(r.processos);
@@ -3603,6 +3644,19 @@ function _aeInitProcessos(r){
     var q=document.getElementById('ae-p-q-'+i); if(q){ q.disabled=!on; q.value = on ? (p.tipos[t.key].qty||'1') : ''; }
   });
   var rz=document.getElementById('ae-p-resumo'); if(rz) rz.value=r.resumo||'';
+  // consulta automática do Escavador (a marca sai quando o RH altera e salva):
+  // preenchida → aviso azul; não preenchida (sem CPF, CPF inválido/divergente, falha) → aviso âmbar, motivo no resumo
+  var fn=document.getElementById('ae-p-fonte');
+  if(fn){
+    var auto = r.processos_fonte==='escavador', dt = auto && r.processos_consultado_em ? new Date(r.processos_consultado_em) : null;
+    var quando = dt && !isNaN(dt) ? ' em '+dt.toLocaleDateString('pt-BR') : '';
+    var falhou = auto && p.situacao==='Não consultado';
+    fn.textContent = !auto ? '' : falhou
+      ? 'A consulta automática'+quando+' não preencheu a ficha. O motivo está no resumo abaixo.'
+      : 'Preenchido automaticamente pela consulta do Escavador'+quando+', ao marcar "Aprovado para teste". Confira; se ajustar e salvar, passa a valer a sua versão.';
+    fn.classList.toggle('ae-fonte--aviso', falhou);
+    fn.style.display = auto ? '' : 'none';
+  }
   _aeProcSituacaoChanged();
 }
 function _aeSalvarProcessos(){
