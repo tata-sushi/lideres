@@ -298,12 +298,12 @@ function closeDrawer() {
   document.getElementById('drawer-overlay').classList.remove('open');
   document.body.style.overflow = '';
 }
-document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('drawer').classList.contains('open')) closeDrawer(); });
 ```
 
 - **Abre** = classe `.open` no `#drawer` **e** no `#drawer-overlay` + trava scroll do fundo.
 - **Fecha** no **✕**, no **Esc** e **clicando fora** (`<div class="drawer-overlay" onclick="closeDrawer()">`) — ⚠️ **diferente do modal**, que NÃO fecha por clique fora.
-- **Esc**: um único `addEventListener('keydown', …)` no topo do script — **nunca** dentro do `closeDrawer` (registra de novo a cada fechamento). Se a página já tem um listener de Esc para modais, o do drawer é separado.
+- **Esc**: um único `addEventListener('keydown', …)` no topo do script — **nunca** dentro do `closeDrawer` (registra de novo a cada fechamento). **Só age com o drawer aberto** (`#drawer.open`): o `closeDrawer` libera a rolagem do fundo, e chamá-lo com o drawer fechado destravaria a rolagem atrás de um modal aberto. Modal **não** fecha no Esc (skill `modal-formulario`).
 
 ## 6. Armadilhas (já aconteceram no portal)
 - **Fechar o `</div>` do `#drawer`.** Sem ele, tudo que vem depois no HTML fica dentro do drawer — e como o drawer usa `transform`, um modal `position:fixed` lá dentro fica posicionado em relação ao drawer (fora da tela).

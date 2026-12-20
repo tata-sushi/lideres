@@ -9,8 +9,9 @@ description: >-
   rótulo, input, select, textarea, linha de 2 colunas, obrigatório, erro no
   campo, dica, seção, checkbox, travado, upload), os botões do rodapé no sistema
   .btn (skill botoes) com loading .btn-spin + gerúndio, o banner .modal-error e o
-  comportamento (abre com .open, fecha só no ✕ ou Esc, nunca clicando fora; Esc
-  fecha o de cima; trava o scroll do fundo; z-index 300 e confirmação 400). Inclui
+  comportamento (abre com .open, fecha SÓ no ✕ — nem Esc, nem clique fora; o ✕
+  trava enquanto o botão está "Salvando…"; resposta atrasada não mexe em modal
+  reaberto; trava o scroll do fundo; z-index 300 e confirmação 400). Inclui
   o mapa de migração dos nomes antigos (.modal-overlay, .active, .modal-box,
   .btn-gerar, .f-*, .modal-input, .ev-field, prefixos adm-/benef-/mf-/ns-/ces-…).
   Catálogo visual (página de teste): git-claude/catalogo-modal.html. Use SEMPRE
@@ -57,8 +58,9 @@ Corpo em **DM Sans**; rótulos em **DM Mono**.
 | Regra | Valor |
 |---|---|
 | Abrir | classe **`.open`** no overlay (nunca `.active`, `.show`, `style.display`) |
-| Fechar | **só** no ✕ e com **Esc**. **Nunca** clicando fora (sem listener no overlay) |
-| Esc com vários abertos | fecha **o de cima** (confirmação antes do formulário) |
+| Fechar | **só no ✕**. **Esc não fecha** modal (nenhum listener de teclado para fechar) e **nunca** clicando fora (sem listener no overlay) |
+| Enviando | enquanto um botão do modal está em loading (`.is-loading`: "Salvando…", "Enviando…"), **o ✕ não fecha** (trava em `closeModal`) |
+| Resposta atrasada | a resposta de um envio antigo **não fecha nem trava** um modal reaberto (`modalGer`/`modalVivo`); se for erro, vira `avisar()` na tela para não se perder |
 | Posição | **centralizado** em qualquer tela (`padding:20px` em volta). Sem bottom-sheet, sem handle |
 | Cantos | **14px**, sempre (o `.modal` tem `overflow:hidden`; **só o `.modal-body` rola**) |
 | Largura | `max-width:580px` (formulário) · `460px` (detalhe/info, `.modal--sm`) · `360px` (confirmação) · `860px` (`.modal--wide`) |
@@ -136,14 +138,14 @@ Shell da seção 2 + campos (seção 4). Rodapé:
   `.btn--primary`, cada um com seu `.btn-spin`;
 - **ação destrutiva secundária** (ex.: "Excluir vaga", "Remover agendamento") → `.btn.btn--danger-ghost.btn--block`
   **embaixo** da ação principal; ela abre a confirmação (3.2), nunca exclui direto;
-- **não existe botão "Cancelar"**: quem cancela é o ✕ ou o Esc;
+- **não existe botão "Cancelar"**: quem cancela é o ✕;
 - ação leve no corpo ("Selecionar todos", "Gerar para vários") → `.btn-link`.
 
 Formulário em etapas: indicador "Etapa 1 de 3" como `.modal-eyebrow`; no rodapé `.modal-footer-row` com
 "Voltar" (`.btn--primary`, some na 1ª etapa) e "Próximo"/"Salvar".
 
 ### 3.2 Confirmação (no lugar de `confirm()`)
-Pequeno, centralizado, **z-index 400**, abre **por cima** de outro modal se precisar. Um botão de ação; fecha no ✕/Esc.
+Pequeno, centralizado, **z-index 400**, abre **por cima** de outro modal se precisar. Um botão de ação; fecha no ✕ (travado enquanto a ação roda).
 
 ```css
 .confirm-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 400; align-items: center; justify-content: center; padding: 20px; }
@@ -263,29 +265,35 @@ navegação: `.btn-icon` anterior / contador DM Mono 11px / `.btn-icon` próxima
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -307,6 +315,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -321,7 +330,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 ```
@@ -334,16 +343,21 @@ function salvarNovo(){
   marcarCampo('f-nome', nome ? '' : 'Informe o nome.');
   if (!nome) return;
   showModalError('ov-novo-erro', '');
-  setBtnLoading('ov-novo-salvar', true, 'Salvando…');
+  var ger = modalGer('ov-novo'); /* número desta abertura */
+  setBtnLoading('ov-novo-salvar', true, 'Salvando…'); /* a partir daqui o ✕ fica travado */
   supa.schema('dp_rh').rpc('x_salvar', { p_nome: nome })
     .then(function(r){
       if (r.error) throw r.error;
-      setBtnLoading('ov-novo-salvar', false, 'Salvar');
-      closeModal('ov-novo'); recarregar(); avisar('Solicitação salva.');
+      recarregar();
+      if (!modalVivo('ov-novo', ger)) { avisar('Solicitação salva.'); return; } /* modal já é outro: não mexe nele */
+      setBtnLoading('ov-novo-salvar', false, 'Salvar'); /* tira o loading ANTES de fechar (senão o closeModal trava) */
+      closeModal('ov-novo'); avisar('Solicitação salva.');
     })
     .catch(function(err){
+      var msg = 'Não foi possível salvar. ' + (err && err.message ? err.message : 'Tente de novo.');
+      if (!modalVivo('ov-novo', ger)) { avisar(msg); return; } /* erro de envio antigo: aviso na tela */
       setBtnLoading('ov-novo-salvar', false, 'Salvar');
-      showModalError('ov-novo-erro', 'Não foi possível salvar. ' + (err && err.message ? err.message : 'Tente de novo.'));
+      showModalError('ov-novo-erro', msg);
     });
 }
 ```
@@ -358,12 +372,20 @@ confirmar({ titulo: 'Excluir item?', perigo: true, botao: 'Excluir', gerundio: '
 
 Regras do JS:
 1. Sem `onclick` no overlay, sem `addEventListener('click')` no fundo, sem `if (e.target === overlay)`.
-2. Um único listener de Esc por página (o de cima). Tire os listeners antigos que chamam um `closeModal()` fixo.
+2. **Nenhum listener de Esc para modal.** Tire todo `keydown`/`Escape` que fecha modal (e mapas/funções que só existiam
+   para ele). Esc pode continuar fechando o **drawer** (skill drawer-sobre) e setas podem navegar a foto.
 3. Erro do servidor → `showModalError`; campo inválido → `marcarCampo`; sucesso → fechar + `avisar()`.
 4. Texto que vem do banco entra com `textContent` ou escapado (`esc()`), nunca cru no `innerHTML`.
 5. Abrir sempre com `openModal(id)` (limpa erro e validação). Para editar, preencha os campos **depois** do `openModal`.
-6. A confirmação é reaproveitada: o `_confirmarId` garante que a resposta de uma ação antiga (a pessoa fechou e
-   abriu outra confirmação enquanto ela rodava) não feche nem destrave a confirmação nova.
+6. A confirmação é reaproveitada: o `_confirmarId` garante que a resposta de uma ação antiga não feche nem destrave
+   a confirmação nova.
+7. **Trava do ✕ durante o envio:** todo envio liga o loading no botão (`setBtnLoading(btn, true, 'Salvando…')`) antes
+   de chamar o servidor; o `closeModal` recusa fechar enquanto houver `.btn.is-loading` no modal. Por isso, no
+   sucesso, **tire o loading antes de fechar**. Página com função de fechar própria (limpa estado ao fechar) faz a
+   mesma checagem (ou chama `closeModal` primeiro e só limpa se ele fechou).
+8. **Resposta atrasada:** antes de enviar, `var ger = modalGer(id)`; na volta, `if (!modalVivo(id, ger))` não toca
+   no modal (nem fecha, nem tira loading, nem escreve erro no banner): no erro, `avisar(msg)`; no sucesso, só
+   recarrega/avisa. O `openModal` zera o loading que tenha ficado preso no reaberto.
 
 ---
 
@@ -379,7 +401,7 @@ Regras do JS:
 | fechar em texto (`✕`, `×`), SVG 20px, `.btn-icon` como fechar | `.modal-close` (SVG 16 em 28×28) |
 | `.modal-foot`, rodapé em linha à direita com fundo `#FAFAFA` | `.modal-footer` (coluna) / `.modal-footer-row` |
 | `.btn-gerar`, `.spin` + `@keyframes rot`, `#btn-spin` com `style.display` | `.btn.btn--primary.btn--block` + `.btn-spin` + `.is-loading` (skill botoes) |
-| botão "Cancelar" no rodapé | remover (fecha no ✕/Esc) |
+| botão "Cancelar" no rodapé | remover (fecha no ✕) |
 | `.f-group/.f-label/.f-input/.f-select/.f-textarea`, `.modal-input/.modal-select/.modal-textarea`, `.modal-field-label`, `.ev-field`, `.field`, `.cert-field`, `.mf-*`, `.np-*`, `.hm-*` | `.form-group/.form-label/.form-input/.form-select/.form-textarea` |
 | `.f-row.c2`, `.form-grid`, `.field-row`, `.dl-periodo-row` | `.form-row` (2 colunas) |
 | `.form-row` usado como "um campo" (admissao, beneficios, sancoes) | `.form-group` |
@@ -403,18 +425,20 @@ Regras do JS:
 1. Sincronize com o `main`; confira se outro agente mexeu no arquivo há pouco.
 2. Liste os modais da página (overlays, `confirm()`, `prompt()`, toasts).
 3. Troque CSS e classes pelo shell e campos desta skill (mapa da seção 6); apague o CSS antigo que ficar sem uso.
-4. Cole o JS da seção 5 e troque as funções antigas de abrir/fechar, Esc e loading.
+4. Cole o JS da seção 5 e troque as funções antigas de abrir/fechar e loading; **apague** os listeners de Esc que fecham modal.
 5. Troque cada `confirm()`/`prompt()` por `confirmar()` / formulário pequeno; acrescente **um** `#ov-confirmar` na página.
 6. Mantenha os `data-aba-id`/`data-botao-id` e os `onclick` de negócio exatamente como estavam.
 7. Valide: `node git-claude/testes/jscheck.js <arquivo>` e `node git-claude/testes/oncheck.js <arquivo>`; abra no
-   app: abre, fecha no ✕ e no Esc, **não** fecha clicando fora, erro aparece no banner, sucesso fecha e avisa.
+   app: abre, fecha no ✕, **não** fecha no Esc nem clicando fora, o ✕ não fecha durante "Salvando…", erro aparece no
+   banner, sucesso fecha e avisa, resposta atrasada não mexe no modal reaberto.
 8. Um PR por página (ou grupo pequeno); merge só com "merge" explícito do dono.
 
 ## Checklist
 - [ ] `.overlay` + `.open`, z-index 300 (confirmação 400); centralizado; `padding:20px`; sem handle.
 - [ ] `.modal` raio 14px, `overflow:hidden`, só o `.modal-body` rola; larguras 580 / 460 / 360 / 860.
 - [ ] Header com título (eyebrow opcional) e ✕ SVG 16 em 28×28 com `aria-label`; `role="dialog" aria-modal aria-labelledby`.
-- [ ] Fecha só no ✕ e no Esc (Esc fecha o de cima); nenhum clique fora; scroll do fundo travado e destravado no fim.
+- [ ] Fecha só no ✕ (Esc não fecha, clique fora não fecha); ✕ travado durante o envio; scroll do fundo travado e destravado no fim.
+- [ ] Envio guarda `modalGer` e confere `modalVivo` na volta; erro de resposta atrasada vira `avisar()`.
 - [ ] Campos `.form-*` (rótulo DM Mono 9px; controle DM Sans 13px raio 6px; `.form-row` 2 colunas; obrigatório `*`; erro no campo).
 - [ ] Botões do sistema `.btn` (skill botoes); sem "Cancelar"; loading `.btn-spin` + gerúndio; erro em `.modal-error`.
 - [ ] Sucesso fecha o modal e avisa com `alert()`; sem toast; sem `confirm()`/`prompt()`.

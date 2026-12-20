@@ -7,7 +7,7 @@
 <title>Catálogo de Modais — Portal Líderes</title>
 <meta name="claude:search" content="Página de teste dos modais e formulários do Portal Líderes. Abre cada tipo de modal do padrão: formulário com validação e upload, erro do servidor, duas ações, exclusão, confirmação, detalhe, informação, foto, modal largo com tabela e formulário em etapas.">
 <!-- Página de TESTE / catálogo visual da skill modal-formulario (.claude/skills/modal-formulario/SKILL.md).
-     Regras: abre com .open · fecha SÓ no ✕/Esc (nunca clicando fora) · Esc fecha o de cima · centralizado · raio 14 ·
+     Regras: abre com .open · fecha SÓ no ✕ (Esc e clique fora não fecham) · ✕ travado durante o envio · resposta atrasada não mexe no reaberto · centralizado · raio 14 ·
      só o .modal-body rola · z-index modal 300 / confirmação 400 · loading no botão (.btn-spin) · erro em .modal-error ·
      sucesso fecha + alert() · nada de confirm()/prompt()/toast. Dados simulados: nada aqui chama o Supabase. -->
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -133,7 +133,7 @@ table.mini td { padding: 8px; border-bottom: 1px solid var(--border); color: var
 
 <div class="page">
   <div class="page-title">Catálogo de Modais</div>
-  <p class="page-sub">Página de teste da skill <strong>modal-formulario</strong>. Cada botão abre um tipo de modal. Repare: o modal <strong>fecha só no ✕ ou no Esc</strong> (clicar fora não fecha), o Esc fecha o de cima quando há dois abertos, os cantos ficam arredondados mesmo com rolagem e o carregando fica no botão. Os dados são simulados.</p>
+  <p class="page-sub">Página de teste da skill <strong>modal-formulario</strong>. Cada botão abre um tipo de modal. Repare: o modal <strong>fecha só no ✕</strong> (o Esc e o clique fora não fecham), o ✕ fica travado enquanto o botão mostra "Salvando…", os cantos ficam arredondados mesmo com rolagem e o carregando fica no botão. Os dados são simulados.</p>
 
   <div class="grupo">
     <div class="grupo-titulo">Formulários</div>
@@ -282,7 +282,7 @@ table.mini td { padding: 8px; border-bottom: 1px solid var(--border); color: var
     </div>
     <div class="modal-body">
       <div class="form-group"><label class="form-label" for="v-qtd">Quantidade de vagas</label><input class="form-input" id="v-qtd" type="number" value="2"></div>
-      <div class="form-hint">Excluir abre a confirmação por cima deste modal. O Esc fecha primeiro a confirmação.</div>
+      <div class="form-hint">Excluir abre a confirmação por cima deste modal. Feche cada um pelo seu ✕.</div>
     </div>
     <div class="modal-footer">
       <button class="btn btn--primary btn--block" id="ov-editar-salvar" onclick="salvarSimples('ov-editar','ov-editar-salvar','Vaga atualizada.')"><span class="btn-spin"></span><span class="btn-label">Salvar</span></button>
@@ -384,28 +384,36 @@ table.mini td { padding: 8px; border-bottom: 1px solid var(--border); color: var
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
+/* Esc NÃO fecha modal. As setas só navegam a foto. */
 document.addEventListener('keydown', function(e){
   if (e.key === 'ArrowLeft' && document.getElementById('ov-foto').classList.contains('open')) { fotoPasso(-1); return; }
   if (e.key === 'ArrowRight' && document.getElementById('ov-foto').classList.contains('open')) { fotoPasso(1); return; }
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
 });
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -429,6 +437,7 @@ function confirmar(opt){
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -443,7 +452,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      try { alert('Não foi possível concluir. Tente de novo.'); } catch (e) {}
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -462,9 +471,11 @@ function salvarForm(){
   marcarCampo('f-titulo', titulo ? '' : 'Informe o título.');
   marcarCampo('f-unidade', unidade ? '' : 'Escolha a unidade.');
   if (!titulo || !unidade) return;
-  setBtnLoading('ov-form-salvar', true, 'Salvando…');
+  var ger = modalGer('ov-form'); /* número desta abertura */
+  setBtnLoading('ov-form-salvar', true, 'Salvando…'); /* daqui até a resposta o ✕ fica travado */
   esperar(1100).then(function(){
-    setBtnLoading('ov-form-salvar', false, 'Salvar');
+    if (!modalVivo('ov-form', ger)) { avisar('Solicitação "' + titulo + '" salva.'); return; }
+    setBtnLoading('ov-form-salvar', false, 'Salvar'); /* tira o loading ANTES de fechar */
     closeModal('ov-form'); avisar('Solicitação "' + titulo + '" salva.');
   });
 }
@@ -488,10 +499,13 @@ function addArquivos(files){
 
 function salvarComErro(){
   showModalError('ov-erro-erro', '');
+  var ger = modalGer('ov-erro');
   setBtnLoading('ov-erro-salvar', true, 'Salvando…');
   esperar(1000, true).catch(function(err){
+    var msg = 'Não foi possível salvar. ' + err.message;
+    if (!modalVivo('ov-erro', ger)) { avisar(msg); return; } /* erro de envio antigo: aviso na tela */
     setBtnLoading('ov-erro-salvar', false, 'Salvar');
-    showModalError('ov-erro-erro', 'Não foi possível salvar. ' + err.message);
+    showModalError('ov-erro-erro', msg);
   });
 }
 function marcarTodos(on){ document.querySelectorAll('.d-termo').forEach(function(c){ c.checked = on; }); }
@@ -499,13 +513,15 @@ function acaoDoc(id, label, gerundio, msg){
   var algum = Array.prototype.some.call(document.querySelectorAll('.d-termo'), function(c){ return c.checked; });
   showModalError('ov-doc-erro', algum ? '' : 'Escolha pelo menos um termo.');
   if (!algum) return;
+  var ger = modalGer('ov-doc');
   setBtnLoading(id, true, gerundio);
-  esperar(1200).then(function(){ setBtnLoading(id, false, label); closeModal('ov-doc'); avisar(msg); });
+  esperar(1200).then(function(){ if (modalVivo('ov-doc', ger)) { setBtnLoading(id, false, label); closeModal('ov-doc'); } avisar(msg); });
 }
 function salvarSimples(ov, btn, msg){
   var label = document.getElementById(btn).querySelector('.btn-label').textContent;
+  var ger = modalGer(ov);
   setBtnLoading(btn, true, label === 'Salvar' ? 'Salvando…' : 'Enviando…');
-  esperar(1000).then(function(){ setBtnLoading(btn, false, label); closeModal(ov); avisar(msg); });
+  esperar(1000).then(function(){ if (modalVivo(ov, ger)) { setBtnLoading(btn, false, label); closeModal(ov); } avisar(msg); });
 }
 
 var _passo = 1;
@@ -518,8 +534,9 @@ function mostrarPasso(){
 }
 function etapa(d){
   if (d > 0 && _passo === 3) {
+    var ger = modalGer('ov-etapas');
     setBtnLoading('et-proximo', true, 'Salvando…');
-    esperar(1000).then(function(){ setBtnLoading('et-proximo', false, 'Salvar'); closeModal('ov-etapas'); avisar('Admissão criada.'); });
+    esperar(1000).then(function(){ if (modalVivo('ov-etapas', ger)) { setBtnLoading('et-proximo', false, 'Salvar'); closeModal('ov-etapas'); } avisar('Admissão criada.'); });
     return;
   }
   _passo = Math.min(3, Math.max(1, _passo + d)); mostrarPasso();
@@ -539,7 +556,7 @@ function demoConcluir(){
 function excluirVaga(){
   confirmar({ titulo: 'Excluir vaga?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
     texto: 'Você vai excluir a vaga <strong>Sushiman</strong>. Esta ação não pode ser desfeita.',
-    acao: function(){ return esperar(1000).then(function(){ closeModal('ov-editar'); avisar('Vaga excluída.'); }); } });
+    acao: function(){ var ger = modalGer('ov-editar'); return esperar(1000).then(function(){ if (modalVivo('ov-editar', ger)) closeModal('ov-editar'); avisar('Vaga excluída.'); }); } });
 }
 function copiarDemo(btn){
   if (btn.dataset.busy) return;

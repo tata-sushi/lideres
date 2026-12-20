@@ -426,7 +426,7 @@ function closeDrawer() {
   document.getElementById('drawer-overlay').classList.remove('open');
   document.body.style.overflow = '';
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('drawer').classList.contains('open')) closeDrawer(); });
 ```
 
 > **`loadDrawerKPIs`** busca os dados da planilha de colaboradores via Apps Script ao abrir o drawer. O flag `_drawerKpisLoaded` evita chamadas repetidas na mesma sessão. A API só aceita requisições de domínios autorizados — o fetch roda no browser do usuário, não no servidor.
