@@ -476,13 +476,30 @@ function CelulaColapsada({ turno, deFerias }) {
 // ============================================================
 // COMPONENTE: Modal de Férias
 // ============================================================
-function ModalFerias({ colab, ferias, onClose, onAdd, onRemove }) {
+// Trava o scroll do fundo enquanto houver modal aberto (skill modal-formulario)
+function useTravaScroll() {
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => { if (!document.querySelector('.overlay.open, .confirm-overlay.open')) document.body.style.overflow = ''; };
+  }, []);
+}
+
+function ModalFerias({ colab, ferias, onClose, onAdd, onRemove, confirmar, confirmando }) {
   const [ini, setIni] = useState('');
   const [fim, setFim] = useState('');
+  useTravaScroll();
+
+  // Esc fecha o de cima: com a confirmação aberta, quem fecha é ela
+  useEffect(() => {
+    const fn = (e) => { if (e.key === 'Escape' && !confirmando) onClose(); };
+    document.addEventListener('keydown', fn);
+    return () => document.removeEventListener('keydown', fn);
+  }, [onClose, confirmando]);
 
   if (!colab) return null;
 
   const periodos = ferias.filter(f => f.colabId === colab.id);
+  const fmt = (d) => d.split('-').reverse().join('/');
 
   const handleAdd = () => {
     if (!ini || !fim) return;
@@ -490,21 +507,26 @@ function ModalFerias({ colab, ferias, onClose, onAdd, onRemove }) {
     setIni(''); setFim('');
   };
 
+  const pedirRemover = (f) => confirmar({
+    titulo: 'Excluir período?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
+    texto: <>Você vai excluir as férias de <strong>{fmt(f.dataIni)} a {fmt(f.dataFim)}</strong>. Esta ação não pode ser desfeita.</>,
+    acao: () => onRemove(f.id),
+  });
+
   return (
-    <div className="esc-modal-overlay" onClick={onClose}>
-      <div className="esc-modal" onClick={e=>e.stopPropagation()}>
-        <div className="esc-modal-handle"/>
-        <div className="esc-modal-header">
+    <div className="overlay open" role="dialog" aria-modal="true" aria-labelledby="ov-ferias-titulo">
+      <div className="modal">
+        <div className="modal-header">
           <div>
-            <div className="esc-modal-eyebrow">Férias</div>
-            <div className="esc-modal-title">{colab.nome}</div>
+            <div className="modal-eyebrow">Férias</div>
+            <div className="modal-title" id="ov-ferias-titulo">{colab.nome}</div>
             <div className="esc-modal-sub">{colab.funcao}</div>
           </div>
-          <button className="esc-modal-close" onClick={onClose}><X size={16}/></button>
+          <button className="modal-close" onClick={onClose} aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
 
-        <div className="esc-modal-body">
-          <div className="esc-modal-section-label">Períodos cadastrados</div>
+        <div className="modal-body">
+          <div className="form-section">Períodos cadastrados</div>
           {periodos.length === 0 ? (
             <div className="esc-modal-empty">Nenhum período cadastrado</div>
           ) : (
@@ -512,32 +534,66 @@ function ModalFerias({ colab, ferias, onClose, onAdd, onRemove }) {
               {periodos.map(f => (
                 <div key={f.id} className="esc-modal-period">
                   <div className="esc-modal-period-dates">
-                    {f.dataIni.split('-').reverse().join('/')}
+                    {fmt(f.dataIni)}
                     <span className="esc-modal-period-arrow"> → </span>
-                    {f.dataFim.split('-').reverse().join('/')}
+                    {fmt(f.dataFim)}
                   </div>
-                  <button className="esc-modal-period-del" onClick={()=>onRemove(f.id)}><X size={11}/></button>
+                  <button className="btn-icon btn-icon--danger" onClick={()=>pedirRemover(f)} title="Excluir período" aria-label="Excluir período"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
                 </div>
               ))}
             </div>
           )}
-        </div>
-
-        <div className="esc-modal-footer">
-          <div className="esc-modal-section-label" style={{marginBottom:10}}>Novo período</div>
-          <div className="esc-modal-row-2" style={{marginBottom:12}}>
-            <div>
-              <label className="esc-field-label">Início</label>
-              <input className="esc-input" type="date" value={ini} onChange={e=>setIni(e.target.value)}/>
+          <div className="form-section">Novo período</div>
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label" htmlFor="ferias-ini">Início</label>
+              <input className="form-input" id="ferias-ini" type="date" value={ini} onChange={e=>setIni(e.target.value)}/>
             </div>
-            <div>
-              <label className="esc-field-label">Fim</label>
-              <input className="esc-input" type="date" value={fim} onChange={e=>setFim(e.target.value)}/>
+            <div className="form-group">
+              <label className="form-label" htmlFor="ferias-fim">Fim</label>
+              <input className="form-input" id="ferias-fim" type="date" value={fim} onChange={e=>setFim(e.target.value)}/>
             </div>
           </div>
-          <button className="esc-modal-btn-add" onClick={handleAdd} disabled={!ini||!fim}
-            style={{opacity:(!ini||!fim)?.4:1,cursor:(!ini||!fim)?'not-allowed':'pointer'}}>
-            <Plus size={12}/>Adicionar período
+        </div>
+
+        <div className="modal-footer">
+          <button className="btn btn--primary btn--block" onClick={handleAdd} disabled={!ini||!fim}>
+            <span className="btn-spin"/><span className="btn-label">Adicionar período</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Confirmação no lugar de confirm() (skill modal-formulario §3.2): pequena, z-index 400, fecha no ✕ e no Esc
+function Confirmar({ opt, onClose }) {
+  const [rodando, setRodando] = useState(false);
+  useTravaScroll();
+  useEffect(() => {
+    const fn = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', fn);
+    return () => document.removeEventListener('keydown', fn);
+  }, [onClose]);
+  const clique = () => {
+    if (rodando) return;
+    setRodando(true);
+    Promise.resolve().then(opt.acao)
+      .then(() => { setRodando(false); onClose(); })
+      .catch((err) => { console.error(err); setRodando(false); onClose(); setTimeout(() => alert('Não foi possível concluir. Tente de novo.'), 50); });
+  };
+  return (
+    <div className="confirm-overlay open" role="alertdialog" aria-modal="true" aria-labelledby="ov-confirmar-titulo">
+      <div className="confirm-modal">
+        <button className="confirm-close" onClick={onClose} aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <div className="confirm-body">
+          {opt.perigo && <div className="confirm-icon"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></div>}
+          <div className="confirm-title" id="ov-confirmar-titulo">{opt.titulo}</div>
+          <div className="confirm-desc">{opt.texto}</div>
+        </div>
+        <div className="confirm-footer">
+          <button className={'btn ' + (opt.perigo ? 'btn--danger' : 'btn--primary') + (rodando ? ' is-loading' : '')} disabled={rodando} onClick={clique}>
+            <span className="btn-spin"/><span className="btn-label">{rodando ? (opt.gerundio || 'Aguarde…') : (opt.botao || 'Confirmar')}</span>
           </button>
         </div>
       </div>
@@ -561,6 +617,11 @@ export default function EscalaPainel() {
   const [slotDestacado, setSlotDestacado] = useState(null);
   const [ferias, setFerias] = useState([]);
   const [feriasModalColab, setFeriasModalColab] = useState(null);
+  const [confirmacao, setConfirmacao] = useState(null); // {titulo, texto, botao, gerundio, perigo, acao}
+  // LOADING — skill carregamento §6: contador de cargas; 1 = já nasce mostrando (a carga inicial)
+  const [carregando, setCarregando] = useState(1);
+  const fimCarga = () => setCarregando(n => Math.max(0, n - 1));
+  const comLoading = (p) => { setCarregando(n => n + 1); return Promise.resolve(p).finally(fimCarga); }; // cargas seguintes
   const [mostrarAdd, setMostrarAdd] = useState(false);
   const [novoNome, setNovoNome] = useState('');
   const [horariosCadastrados, setHorariosCadastrados] = useState([]);
@@ -650,30 +711,32 @@ export default function EscalaPainel() {
     return ()=>window.removeEventListener('resize', fn);
   },[]);
 
-  // Carregar colaboradores + férias
+  // Carregar colaboradores + férias (a carga inicial: só desconta o 1 do contador)
   useEffect(()=>{
-    carregarColaboradores()
+    Promise.resolve(carregarColaboradores()
       .then(({ colabs: loaded }) => {
         if (loaded && loaded.length > 0) setColabs(loaded);
         return carregarFerias();
       })
       .then(data => { if (data && data.ferias) setFerias(data.ferias); })
-      .catch(() => {});
+      .catch(() => {})).finally(fimCarga);
   },[]);
 
   // Carregar horários cadastrados
   useEffect(()=>{
-    carregarHorarios()
+    comLoading(carregarHorarios()
       .then(data => { if (data && data.horarios) setHorariosCadastrados(data.horarios); })
-      .catch(() => {});
+      .catch(() => {}));
   },[]);
 
-  // Carregar escala da semana
+  // Carregar escala da semana (ao trocar de semana, a resposta da semana anterior é descartada)
   useEffect(()=>{
+    let vale = true;
     setPendente(false);
     setSyncStatus('loading');
-    carregarEscala(key)
+    comLoading(carregarEscala(key)
       .then(({ escala: escLoaded, config: cfgLoaded }) => {
+        if (!vale) return;
         const base = {};
         DIAS_SEMANA.forEach(dia => {
           const diaData = escLoaded?.[dia] || {};
@@ -691,9 +754,11 @@ export default function EscalaPainel() {
         setSyncStatus('idle');
       })
       .catch(() => {
+        if (!vale) return;
         setSyncStatus('load-error');
         setTimeout(() => setSyncStatus('idle'), 4000);
-      });
+      }));
+    return () => { vale = false; };
   },[key]);
 
   const semDados = dados[key] || {config:CFG0, escala:escalaVaziaColabs(colabs)};
@@ -817,7 +882,13 @@ export default function EscalaPainel() {
 
   const removerColab = (cid) => {
     const alvo = colabs.find(c=>c.id===cid);
-    if (!confirm(`Remover ${alvo?.nome || 'colaborador'} de toda a escala?`)) return;
+    setConfirmacao({
+      titulo: 'Remover colaborador?', perigo: true, botao: 'Remover', gerundio: 'Removendo…',
+      texto: <>Você vai remover <strong>{alvo?.nome || 'colaborador'}</strong> de toda a escala. Esta ação não pode ser desfeita.</>,
+      acao: () => removerColabAgora(cid, alvo),
+    });
+  };
+  const removerColabAgora = (cid, alvo) => {
     const novosColabs = colabs.filter(c=>c.id!==cid);
     setColabs(novosColabs);
     setDados(p=>{
@@ -994,7 +1065,7 @@ export default function EscalaPainel() {
 
         .esc-root{font-family:'DM Sans',sans-serif;background:${T.bg};min-height:100vh;color:${T.text};font-size:14px;padding-bottom:60px;}
 
-        /* LOADING OVERLAY — padrão único do portal (git-claude/readmeload.md) */
+        /* LOADING OVERLAY — skill carregamento */
         .loading-overlay{display:none;position:fixed;inset:0;background:rgba(255,255,255,.75);z-index:500;align-items:center;justify-content:center;flex-direction:column;gap:10px;}
         .loading-overlay.show{display:flex;}
         .loading-overlay .spinner{width:28px;height:28px;border:3px solid ${T.border};border-top-color:${T.carbon};border-radius:50%;animation:spin .7s linear infinite;}
@@ -1081,30 +1152,64 @@ export default function EscalaPainel() {
         .status-ok{background:${T.greenBg};color:${T.green};padding:3px 8px;border-radius:100px;font-family:'DM Mono',monospace;font-size:9px;font-weight:500;white-space:nowrap;}
         .status-crit{background:${T.redBg};color:${T.red};padding:3px 8px;border-radius:100px;font-family:'DM Mono',monospace;font-size:9px;font-weight:500;white-space:nowrap;}
 
-        /* Modal */
-        .esc-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;display:flex;align-items:center;justify-content:center;padding:20px;}
-        .esc-modal{background:${T.surface};border-radius:12px;box-shadow:0 12px 48px rgba(0,0,0,.18);width:100%;max-width:520px;max-height:88vh;display:flex;flex-direction:column;animation:modalIn .2s ease;}
+        /* MODAL — skill modal-formulario */
+        .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;align-items:center;justify-content:center;padding:20px;}
+        .overlay.open{display:flex;}
+        .modal{background:${T.surface};border-radius:14px;width:100%;max-width:580px;max-height:88vh;overflow:hidden;display:flex;flex-direction:column;animation:modalIn .22s ease;}
         @keyframes modalIn{from{opacity:0;transform:scale(.97) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
-        .esc-modal-handle{width:36px;height:4px;background:${T.border};border-radius:100px;margin:12px auto 0;flex-shrink:0;}
-        .esc-modal-header{padding:14px 20px 14px;border-bottom:1px solid ${T.border};display:flex;align-items:flex-start;justify-content:space-between;flex-shrink:0;}
-        .esc-modal-eyebrow{font-family:'DM Mono',monospace;font-size:9px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:${T.muted};margin-bottom:4px;}
-        .esc-modal-title{font-size:18px;font-weight:700;color:${T.carbon};letter-spacing:-.3px;line-height:1.2;}
+        .modal-header{padding:12px 20px;border-bottom:1px solid ${T.border};display:flex;align-items:center;justify-content:space-between;gap:12px;background:${T.surface};flex-shrink:0;}
+        .modal-eyebrow{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:.8px;text-transform:uppercase;color:${T.muted};margin-bottom:2px;}
+        .modal-title{font-size:18px;font-weight:700;color:${T.carbon};letter-spacing:-.3px;}
+        .modal-close{width:28px;height:28px;background:none;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;}
+        .modal-close svg{width:16px;height:16px;stroke:${T.mid};fill:none;stroke-width:2;stroke-linecap:round;transition:stroke .15s;}
+        .modal-close:hover svg{stroke:${T.carbon};}
+        .modal-body{padding:14px 20px 4px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1 1 auto;}
+        .modal-footer{padding:12px 20px 16px;border-top:1px solid ${T.border};display:flex;flex-direction:column;gap:8px;background:${T.surface};flex-shrink:0;}
+        .confirm-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:400;align-items:center;justify-content:center;padding:20px;}
+        .confirm-overlay.open{display:flex;}
+        .confirm-modal{position:relative;background:${T.surface};border-radius:14px;width:100%;max-width:360px;max-height:88vh;overflow:hidden;display:flex;flex-direction:column;animation:modalIn .2s ease;}
+        .confirm-close{position:absolute;top:8px;right:10px;width:28px;height:28px;background:none;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+        .confirm-close svg{width:16px;height:16px;stroke:${T.mid};fill:none;stroke-width:2;stroke-linecap:round;}
+        .confirm-body{padding:24px 22px 4px;overflow-y:auto;text-align:center;}
+        .confirm-icon{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;background:${T.redBg};}
+        .confirm-icon svg{width:24px;height:24px;stroke:${T.red};fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+        .confirm-title{font-size:17px;font-weight:700;color:${T.carbon};margin-bottom:6px;}
+        .confirm-desc{font-size:13px;color:${T.mid};line-height:1.45;}
+        .confirm-desc strong{color:${T.carbon};}
+        .confirm-footer{padding:18px 22px 20px;display:flex;gap:8px;}
+        .confirm-footer .btn{flex:1;}
+        .form-group{display:flex;flex-direction:column;gap:5px;}
+        .form-label{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:.8px;text-transform:uppercase;color:${T.muted};}
+        .form-input{font-family:'DM Sans',sans-serif;font-size:13px;border:1px solid ${T.border};border-radius:6px;padding:8px 10px;color:${T.carbon};background:${T.surface};outline:none;width:100%;}
+        .form-input:focus{border-color:${T.carbon};}
+        .form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+        .form-section{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:.8px;text-transform:uppercase;color:${T.mid};display:flex;align-items:center;gap:8px;margin-top:4px;}
+        .form-section::after{content:"";flex:1;height:1px;background:${T.border};}
+        @media (max-width:480px){.form-row{grid-template-columns:1fr;}}
+        /* botões do modal — skill botoes */
+        .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:40px;padding:0 18px;border:1px solid transparent;border-radius:8px;font-family:'DM Mono',monospace;font-size:10px;font-weight:400;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;transition:opacity .15s,border-color .15s,background .15s;white-space:nowrap;}
+        @media (max-width:767px){.btn{height:34px;}}
+        .btn:disabled{opacity:.4;cursor:not-allowed;}
+        .btn--primary{background:${T.carbon};color:${T.citric};}
+        .btn--primary:hover:not(:disabled){opacity:.85;}
+        .btn--danger{background:${T.red};color:#fff;}
+        .btn--danger:hover:not(:disabled){opacity:.85;}
+        .btn--block{width:100%;}
+        .btn-spin{width:11px;height:11px;border:2px solid rgba(207,255,0,0.25);border-top-color:${T.citric};border-radius:50%;animation:btnRot .6s linear infinite;display:none;flex-shrink:0;}
+        .btn.is-loading .btn-spin{display:inline-block;}
+        .btn--danger .btn-spin{border-color:rgba(255,255,255,.35);border-top-color:#fff;}
+        @keyframes btnRot{to{transform:rotate(360deg);}}
+        .btn-icon{width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:8px;cursor:pointer;flex-shrink:0;background:${T.carbon};color:${T.citric};transition:opacity .15s,background .15s;}
+        .btn-icon:hover{opacity:.85;}
+        .btn-icon svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+        .btn-icon--danger{background:${T.red};color:#fff;}
+        @media (min-width:768px){.btn-icon{border-radius:4px;}.btn-icon svg{width:12px;height:12px;}}
         .esc-modal-sub{font-family:'DM Mono',monospace;font-size:10px;color:${T.muted};letter-spacing:.5px;text-transform:uppercase;margin-top:3px;}
-        .esc-modal-close{background:none;border:none;cursor:pointer;color:${T.muted};display:flex;align-items:center;justify-content:center;padding:4px;margin-top:2px;}
-        .esc-modal-close:hover{color:${T.carbon};}
-        .esc-modal-body{padding:16px 20px;overflow-y:auto;flex:1;}
-        .esc-modal-footer{padding:14px 20px 24px;border-top:1px solid ${T.border};flex-shrink:0;background:${T.surface};}
-        .esc-modal-section-label{font-family:'DM Mono',monospace;font-size:9px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:${T.muted};margin-bottom:8px;}
         .esc-modal-empty{font-family:'DM Mono',monospace;font-size:11px;color:${T.muted};padding:4px 0 8px;}
         .esc-modal-list{display:flex;flex-direction:column;gap:6px;}
         .esc-modal-period{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:${T.bg};border:1px solid ${T.border};border-radius:8px;}
         .esc-modal-period-dates{font-family:'DM Mono',monospace;font-size:12px;font-weight:600;color:${T.carbon};}
         .esc-modal-period-arrow{color:${T.muted};font-weight:400;}
-        .esc-modal-period-del{width:24px;height:24px;border:1px solid ${T.border};background:transparent;border-radius:100px;cursor:pointer;color:${T.muted};display:flex;align-items:center;justify-content:center;flex-shrink:0;}
-        .esc-modal-period-del:hover{color:${T.red};border-color:${T.red};}
-        .esc-modal-btn-add{width:100%;height:40px;background:${T.carbon};color:${T.citric};border:none;border-radius:6px;font-family:'DM Mono',monospace;font-size:10px;font-weight:600;letter-spacing:.6px;text-transform:uppercase;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;}
-        .esc-modal-btn-add:hover:not(:disabled){opacity:.88;}
-        .esc-modal-row-2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 
         /* Grade visual */
         .grade-tabs{display:flex;gap:2px;padding:6px 16px;border-bottom:1px solid ${T.border};overflow-x:auto;justify-content:center;}
@@ -1773,11 +1878,16 @@ export default function EscalaPainel() {
           onClose={()=>setFeriasModalColab(null)}
           onAdd={adicionarFerias}
           onRemove={removerFerias}
+          confirmar={setConfirmacao}
+          confirmando={!!confirmacao}
         />
       )}
 
-      {/* LOADING */}
-      <div className={'loading-overlay' + (syncStatus==='loading' ? ' show' : '')}>
+      {/* CONFIRMAÇÃO (no lugar de confirm()) */}
+      {confirmacao && <Confirmar opt={confirmacao} onClose={()=>setConfirmacao(null)}/>}
+
+      {/* LOADING OVERLAY — skill carregamento */}
+      <div className={'loading-overlay' + (carregando > 0 ? ' show' : '')} id="loading-overlay" role="status" aria-live="polite">
         <div className="spinner"></div>
         <span>Carregando dados...</span>
       </div>
