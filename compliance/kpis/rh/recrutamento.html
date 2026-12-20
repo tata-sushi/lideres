@@ -2660,29 +2660,35 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2704,6 +2710,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -2718,7 +2725,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 function showError(msg) {
@@ -3552,12 +3559,11 @@ function _aeVagaChanged(){
 function _aeSalvarVaga(){
   var SB=window.__lideresSupa; if(!SB){ showModalError('ae-erro', 'Supabase indisponível.'); return; }
   var id=document.getElementById('ae-v-vaga').value||null;
-  showModalError('ae-erro', ''); setBtnLoading('ae-save', true, 'Salvando…');
+  showModalError('ae-erro', ''); var ger=modalGer('ae-overlay'), _aeIdRef=document.getElementById('ae-id').value; setBtnLoading('ae-save', true, 'Salvando…');
   SB.rpc('rec_candidatura_vincular_vaga', { p_id: document.getElementById('ae-id').value, p_vaga_id: id }).then(function(res){
-    setBtnLoading('ae-save', false, 'Salvar');
-    if(res.error){ showModalError('ae-erro', 'Não foi possível salvar. '+res.error.message); return; }
-    var _aeIdRef=document.getElementById('ae-id').value; closeAeModal(); refreshCandidatura(_aeIdRef); avisar('Alterações salvas.');
-  }, function(err){ setBtnLoading('ae-save', false, 'Salvar'); showModalError('ae-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    if(res.error){ _aeErro(ger, 'Não foi possível salvar. '+res.error.message); return; }
+    _aeOk(ger, _aeIdRef);
+  }, function(err){ _aeErro(ger, 'Erro de conexão. '+(err&&err.message||err||'')); });
 }
 // ── Aba Vaga/Candidato: edição inline (RPC rec_candidatura_salvar) ──
 function _aeInitCandidato(r){
@@ -3622,12 +3628,11 @@ function _aeSalvarCandidato(){
     p_cargo: _cargo + (_niv?' '+_niv:''),
     p_horario_vaga: v('ae-c-horario-vaga')
   };
-  showModalError('ae-erro', ''); setBtnLoading('ae-save', true, 'Salvando…');
+  showModalError('ae-erro', ''); var ger=modalGer('ae-overlay'), _aeIdRef=document.getElementById('ae-id').value; setBtnLoading('ae-save', true, 'Salvando…');
   SB.rpc('rec_candidatura_salvar', args).then(function(res){
-    setBtnLoading('ae-save', false, 'Salvar');
-    if(res.error){ showModalError('ae-erro', 'Não foi possível salvar. '+res.error.message); return; }
-    var _aeIdRef=document.getElementById('ae-id').value; closeAeModal(); refreshCandidatura(_aeIdRef); avisar('Alterações salvas.');
-  }, function(err){ setBtnLoading('ae-save', false, 'Salvar'); showModalError('ae-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    if(res.error){ _aeErro(ger, 'Não foi possível salvar. '+res.error.message); return; }
+    _aeOk(ger, _aeIdRef);
+  }, function(err){ _aeErro(ger, 'Erro de conexão. '+(err&&err.message||err||'')); });
 }
 // ── Aba Processos: situação + tipos com quantidade + resumo (rec_candidaturas) ──
 var _AE_PROC_TIPOS = [
@@ -3734,12 +3739,11 @@ function _aeSalvarProcessos(){
     processos='Sim: '+parts.join(', ');
   } else { processos=sit; }
   var args={ p_id: document.getElementById('ae-id').value, p_processos: processos, p_resumo: v('ae-p-resumo').trim() };
-  showModalError('ae-erro', ''); setBtnLoading('ae-save', true, 'Salvando…');
+  showModalError('ae-erro', ''); var ger=modalGer('ae-overlay'), _aeIdRef=document.getElementById('ae-id').value; setBtnLoading('ae-save', true, 'Salvando…');
   SB.rpc('rec_processos_salvar', args).then(function(res){
-    setBtnLoading('ae-save', false, 'Salvar');
-    if(res.error){ showModalError('ae-erro', 'Não foi possível salvar. '+res.error.message); return; }
-    var _aeIdRef=document.getElementById('ae-id').value; closeAeModal(); refreshCandidatura(_aeIdRef); avisar('Alterações salvas.');
-  }, function(err){ setBtnLoading('ae-save', false, 'Salvar'); showModalError('ae-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    if(res.error){ _aeErro(ger, 'Não foi possível salvar. '+res.error.message); return; }
+    _aeOk(ger, _aeIdRef);
+  }, function(err){ _aeErro(ger, 'Erro de conexão. '+(err&&err.message||err||'')); });
 }
 // ── Aba Referências: 2 contatos (da devolutiva) + check + avaliação + resumo ──
 var _AE_REF_CHECK = ['Sim','Não','Consultar','Não realizada'];
@@ -3780,12 +3784,11 @@ function _aeSalvarReferencias(){
     p_tipo_referencia: v('ae-r-tipo'),
     p_feedback_referencia: v('ae-r-feedback').trim()
   };
-  showModalError('ae-erro', ''); setBtnLoading('ae-save', true, 'Salvando…');
+  showModalError('ae-erro', ''); var ger=modalGer('ae-overlay'), _aeIdRef=document.getElementById('ae-id').value; setBtnLoading('ae-save', true, 'Salvando…');
   SB.rpc('rec_referencias_salvar', args).then(function(res){
-    setBtnLoading('ae-save', false, 'Salvar');
-    if(res.error){ showModalError('ae-erro', 'Não foi possível salvar. '+res.error.message); return; }
-    var _aeIdRef=document.getElementById('ae-id').value; closeAeModal(); refreshCandidatura(_aeIdRef); avisar('Alterações salvas.');
-  }, function(err){ setBtnLoading('ae-save', false, 'Salvar'); showModalError('ae-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    if(res.error){ _aeErro(ger, 'Não foi possível salvar. '+res.error.message); return; }
+    _aeOk(ger, _aeIdRef);
+  }, function(err){ _aeErro(ger, 'Erro de conexão. '+(err&&err.message||err||'')); });
 }
 function aeTab(name){
   _aeTab=name;
@@ -3899,13 +3902,12 @@ function _aeRunSaves(calls){
   if(!calls.length){ closeAeModal(); return; }
   showModalError('ae-erro', '');
   var btn=document.getElementById('ae-save');
+  var ger=modalGer('ae-overlay'), _aeIdRef=document.getElementById('ae-id').value;
   setBtnLoading(btn, true, 'Salvando…');
-  function done(){ setBtnLoading(btn, false, 'Salvar'); }
   Promise.all(calls.map(function(c){ return SB.rpc(c.rpc, c.args); })).then(function(results){
-    done();
-    for(var i=0;i<results.length;i++){ if(results[i] && results[i].error){ showModalError('ae-erro', 'Não foi possível salvar. '+results[i].error.message); return; } }
-    var _aeIdRef=document.getElementById('ae-id').value; closeAeModal(); refreshCandidatura(_aeIdRef); avisar('Alterações salvas.');
-  }, function(err){ done(); showModalError('ae-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    for(var i=0;i<results.length;i++){ if(results[i] && results[i].error){ _aeErro(ger, 'Não foi possível salvar. '+results[i].error.message); return; } }
+    _aeOk(ger, _aeIdRef);
+  }, function(err){ _aeErro(ger, 'Erro de conexão. '+(err&&err.message||err||'')); });
 }
 // Salva todas as entrevistas preenchidas (uma só ação, botão do rodapé)
 function _aeSalvarEntrevistas(){
@@ -3962,6 +3964,16 @@ function _aeSalvarFinal(){
   _aeRunSaves([{ rpc:'rec_status_final_salvar', args:{ p_id:document.getElementById('ae-id').value, p_status_final:st }}]);
 }
 function closeAeModal(){ closeModal('ae-overlay'); }
+// volta de um envio do Fluxo de Etapas: resposta de envio antigo não mexe no modal reaberto
+function _aeErro(ger, msg){
+  if (!modalVivo('ae-overlay', ger)) { avisar(msg); return; }
+  setBtnLoading('ae-save', false, 'Salvar'); showModalError('ae-erro', msg);
+}
+function _aeOk(ger, idRef){
+  refreshCandidatura(idRef);
+  if (!modalVivo('ae-overlay', ger)) { avisar('Alterações salvas.'); return; }
+  setBtnLoading('ae-save', false, 'Salvar'); closeAeModal(); avisar('Alterações salvas.');
+}
 
 function renderVagasTableRows() {
   var tbody = document.getElementById('tbody-vagas');
@@ -4624,6 +4636,7 @@ function salvarEditVaga() {
   }
 
   var btn = document.getElementById('ev-save');
+  var ger = modalGer('ev-overlay');
   setBtnLoading(btn, true, 'Salvando…');
   var _id = document.getElementById('ev-linha').value || null;
   var colabContratado = isFechada ? colabContratadoRaw : '';
@@ -4651,13 +4664,18 @@ function salvarEditVaga() {
   var SB = window.__lideresSupa;
   if (!SB) { setBtnLoading(btn, false, 'Salvar'); showModalError('ev-erro', 'Supabase indisponível.'); return; }
   showModalError('ev-erro', '');
+  function _evErro(msg) {
+    if (!modalVivo('ev-overlay', ger)) { avisar(msg); return; }   // resposta de envio antigo: não mexe no modal reaberto
+    setBtnLoading(btn, false, 'Salvar'); showModalError('ev-erro', msg);
+  }
   SB.rpc('rec_vagas_salvar', args).then(function(res) {
-    setBtnLoading(btn, false, 'Salvar');
-    if (res.error) { showModalError('ev-erro', 'Não foi possível salvar. ' + res.error.message); return; }
-    closeEditVaga();
+    if (res.error) { _evErro('Não foi possível salvar. ' + res.error.message); return; }
     refreshVagas();
+    if (!modalVivo('ev-overlay', ger)) { avisar('Vaga salva.'); return; }
+    setBtnLoading(btn, false, 'Salvar');
+    closeEditVaga();
     avisar('Vaga salva.');
-  }, function(err) { setBtnLoading(btn, false, 'Salvar'); showModalError('ev-erro', 'Erro de conexão. ' + (err && err.message ? err.message : 'Tente de novo.')); });
+  }, function(err) { _evErro('Erro de conexão. ' + (err && err.message ? err.message : 'Tente de novo.')); });
 }
 
 function excluirVaga() {
@@ -4840,6 +4858,7 @@ function salvarNovoCandidato() {
   var _editando = !!_id;
   var _label = _editando ? 'Salvar' : 'Cadastrar candidato';
   var btn = document.getElementById('nc-save');
+  var ger = modalGer('nc-overlay');
   setBtnLoading(btn, true, _editando ? 'Salvando…' : 'Cadastrando…');
   var args = {
     p_id: _id,
@@ -4860,16 +4879,19 @@ function salvarNovoCandidato() {
     // status inicial só no cadastro; na edição preserva o status atual
     p_status_entrevista: _editando ? null : 'Aguardando Entrevista'
   };
+  function _ncErro(msg){
+    if (!modalVivo('nc-overlay', ger)) { avisar(msg); return; }   // resposta de envio antigo: não mexe no modal reaberto
+    setBtnLoading(btn, false, _label); showModalError('nc-erro', msg);
+  }
   SB.rpc('rec_candidatura_salvar', args).then(function(res){
-    setBtnLoading(btn, false, _label);
-    if (res.error) { showModalError('nc-erro', 'Não foi possível salvar. ' + res.error.message); return; }
-    closeNovoCandidato();
+    if (res.error) { _ncErro('Não foi possível salvar. ' + res.error.message); return; }
     refreshCandidatura(res.data || _id);
-    avisar(_editando ? 'Candidatura salva.' : 'Candidatura cadastrada.');
-  }, function(err){
+    var _ok = _editando ? 'Candidatura salva.' : 'Candidatura cadastrada.';
+    if (!modalVivo('nc-overlay', ger)) { avisar(_ok); return; }
     setBtnLoading(btn, false, _label);
-    showModalError('nc-erro', 'Erro de conexão. ' + (err && err.message || err || ''));
-  });
+    closeNovoCandidato();
+    avisar(_ok);
+  }, function(err){ _ncErro('Erro de conexão. ' + (err && err.message || err || '')); });
 }
 
 // ─── EDITAR TESTE (dados básicos + agendamento) ──────────────────────────────
@@ -4957,7 +4979,7 @@ function salvarEditarTeste() {
   if (invalidos.length) { var p=document.querySelector('#et-overlay .is-invalid'); if(p) p.scrollIntoView({behavior:'smooth',block:'center'}); return; }
   var SB=window.__lideresSupa; if(!SB){ showModalError('et-erro', 'Supabase indisponível.'); return; }
   showModalError('et-erro', '');
-  var btn=document.getElementById('et-save'); setBtnLoading(btn, true, 'Salvando…');
+  var btn=document.getElementById('et-save'); var ger=modalGer('et-overlay'); setBtnLoading(btn, true, 'Salvando…');
   function _money(v){ v=String(v||'').replace(/R\$|\s|\./g,'').replace(',','.'); var n=parseFloat(v); return isNaN(n)?null:n; }
   var _cargo=document.getElementById('et-cargo').value; var _niv=(document.getElementById('et-nivel')||{}).value||'';
   var args = {
@@ -4974,11 +4996,17 @@ function salvarEditarTeste() {
     p_valor_diaria: window.__podeVerValores ? _money(document.getElementById('et-valor').value) : null,
     p_status:       document.getElementById('et-status').value
   };
+  var _etCand=document.getElementById('et-cand-id').value;
+  function _etErro(msg){
+    if (!modalVivo('et-overlay', ger)) { avisar(msg); return; }   // resposta de envio antigo: não mexe no modal reaberto
+    setBtnLoading(btn, false, 'Salvar'); showModalError('et-erro', msg);
+  }
   SB.rpc('rec_teste_salvar', args).then(function(res){
-    setBtnLoading(btn, false, 'Salvar');
-    if (res.error) { showModalError('et-erro', 'Não foi possível salvar. '+res.error.message); return; }
-    var _etCand=document.getElementById('et-cand-id').value; closeEditarTeste(); refreshCandidatura(res.data || _etCand); avisar('Teste salvo.');
-  }, function(err){ setBtnLoading(btn, false, 'Salvar'); showModalError('et-erro', 'Erro de conexão. '+(err&&err.message||err||'')); });
+    if (res.error) { _etErro('Não foi possível salvar. '+res.error.message); return; }
+    refreshCandidatura(res.data || _etCand);
+    if (!modalVivo('et-overlay', ger)) { avisar('Teste salvo.'); return; }
+    setBtnLoading(btn, false, 'Salvar'); closeEditarTeste(); avisar('Teste salvo.');
+  }, function(err){ _etErro('Erro de conexão. '+(err&&err.message||err||'')); });
 }
 
 function emptyState() {
@@ -5182,15 +5210,18 @@ function salvarAgenda() {
     return;
   }
   showModalError('agenda-erro', '');
+  var ger = modalGer('agenda-overlay');
   setBtnLoading('ag-f-salvar', true, 'Salvando…');
+  function _agErro(m){ var msg = 'Não foi possível salvar. ' + (m || 'Tente de novo.');
+    if (!modalVivo('agenda-overlay', ger)) { avisar(msg); return; }
+    setBtnLoading('ag-f-salvar', false, 'Salvar'); showModalError('agenda-erro', msg); }
   SB.rpc('rec_agenda_lideres_salvar', args).then(function(res){
+    if (res && res.error) { _agErro(res.error.message); return; }
+    _agRecarregar();
+    if (!modalVivo('agenda-overlay', ger)) { avisar('Agenda salva.'); return; }
     setBtnLoading('ag-f-salvar', false, 'Salvar');
-    if (res && res.error) { showModalError('agenda-erro', 'Não foi possível salvar. ' + (res.error.message || 'Tente de novo.')); return; }
-    closeAgendaModal(); _agRecarregar(); avisar('Agenda salva.');
-  }, function(err){
-    setBtnLoading('ag-f-salvar', false, 'Salvar');
-    showModalError('agenda-erro', 'Não foi possível salvar. ' + (err && err.message ? err.message : 'Tente de novo.'));
-  });
+    closeAgendaModal(); avisar('Agenda salva.');
+  }, function(err){ _agErro(err && err.message); });
 }
 function excluirAgenda(id) {
   var el=document.getElementById('ag-f-id');
@@ -6152,21 +6183,24 @@ function salvarAvaliacao() {
   showModalError('modal-avaliacao-erro', '');
 
   var btnSalvar = document.getElementById('modal-avaliacao-save');
+  var ger = modalGer('modal-avaliacao');
   setBtnLoading(btnSalvar, true, 'Salvando…');
 
   // status_teste (líder) + carimba devolutiva nos dias sem status. Vínculo de vaga fica p/ go-live (falta coluna vaga_id).
   SB.rpc('rec_devolutiva_teste', {
     p_id: d.id, p_status: valor, p_obs: obs, p_proximo_teste: proximoTeste || null
   }).then(function(res) {
-    setBtnLoading(btnSalvar, false, 'Salvar');
-    if (res.error) { showModalError('modal-avaliacao-erro', 'Não foi possível salvar. ' + res.error.message); return; }
-    fecharModal();
+    if (res.error) { _avErro('Não foi possível salvar. ' + res.error.message); return; }
     refreshCandidatura(d.id);
-    avisar('Devolutiva salva.');
-  }, function(err) {
+    if (!modalVivo('modal-avaliacao', ger)) { avisar('Devolutiva salva.'); return; }
     setBtnLoading(btnSalvar, false, 'Salvar');
-    showModalError('modal-avaliacao-erro', 'Erro de conexão. ' + (err && err.message || err || ''));
-  });
+    fecharModal();
+    avisar('Devolutiva salva.');
+  }, function(err) { _avErro('Erro de conexão. ' + (err && err.message || err || '')); });
+  function _avErro(msg) {
+    if (!modalVivo('modal-avaliacao', ger)) { avisar(msg); return; }   // resposta de envio antigo: não mexe no modal reaberto
+    setBtnLoading(btnSalvar, false, 'Salvar'); showModalError('modal-avaliacao-erro', msg);
+  }
 }
 
 // ─── Modal de Entrevista ─────────────────────────────────────────────────────
@@ -6318,6 +6352,7 @@ function salvarEntrevista() {
   showModalError('modal-entrevista-erro', '');
 
   var btnSalvar = document.getElementById('modal-entrevista-save');
+  var ger = modalGer('modal-entrevista');
   setBtnLoading(btnSalvar, true, 'Salvando…');
 
   // status_entrevista + feedback + referências. Vínculo de vaga fica p/ go-live (falta coluna vaga_id).
@@ -6329,15 +6364,17 @@ function salvarEntrevista() {
     p_ref_obs: (aprovado && semRef) ? semRefObs : null,
     p_entrevista_id: d.ent_id || null
   }).then(function(res) {
-    setBtnLoading(btnSalvar, false, 'Enviar feedback');
-    if (res.error) { showModalError('modal-entrevista-erro', 'Não foi possível salvar. ' + res.error.message); return; }
-    fecharModalEntrevista();
+    if (res.error) { _enErro('Não foi possível salvar. ' + res.error.message); return; }
     refreshCandidatura(d.id);
-    avisar('Devolutiva enviada.');
-  }, function(err) {
+    if (!modalVivo('modal-entrevista', ger)) { avisar('Devolutiva enviada.'); return; }
     setBtnLoading(btnSalvar, false, 'Enviar feedback');
-    showModalError('modal-entrevista-erro', 'Erro de conexão. ' + (err && err.message || err || ''));
-  });
+    fecharModalEntrevista();
+    avisar('Devolutiva enviada.');
+  }, function(err) { _enErro('Erro de conexão. ' + (err && err.message || err || '')); });
+  function _enErro(msg) {
+    if (!modalVivo('modal-entrevista', ger)) { avisar(msg); return; }   // resposta de envio antigo: não mexe no modal reaberto
+    setBtnLoading(btnSalvar, false, 'Enviar feedback'); showModalError('modal-entrevista-erro', msg);
+  }
 }
 
 // ─── DRAWER ──────────────────────────────────────────────────────────────────

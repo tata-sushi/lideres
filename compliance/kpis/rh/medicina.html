@@ -1585,22 +1585,36 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
+/* Botão: assinatura única (btn = elemento ou id) */
+function setBtnLoading(btn, on, label){
+  if (typeof btn === 'string') btn = document.getElementById(btn);
+  if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
+  btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
+}
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
   var g = document.getElementById(campoId).closest('.form-group');
@@ -1621,6 +1635,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -1635,7 +1650,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -1812,14 +1827,6 @@ var dashShown = DASH_PAGE;
 
 // Organizador de tabela (skill §6): ordenar pelo cabeçalho (↕/↑/↓), largura das colunas ajustável e salva
 // no localStorage, e "Ver mais" (mostra n linhas e revela o resto). Uma instância por tabela.
-// Loading canônico do botão (skill botoes §2): disabled + spinner .btn-spin + texto em gerúndio no .btn-label
-function setBtnLoading(btn, on, label) {
-  if (typeof btn === 'string') btn = document.getElementById(btn);
-  if (!btn) return;
-  btn.disabled = on;
-  btn.classList.toggle('is-loading', on);
-  if (label != null) { var l = btn.querySelector('.btn-label'); if (l) l.textContent = label; else btn.textContent = label; }
-}
 function TabelaOrg(o){ this.o = o; this.rows = []; this.todos = false; this.col = null; this.dir = 1; this.colW = null; }
 TabelaOrg.prototype.dados = function(rows){ this.rows = rows.slice(); if (this.col) this._ordena(); this._larguras(); this.pinta(); };
 TabelaOrg.prototype._ordena = function(){
@@ -2270,12 +2277,13 @@ function openEditModal(matricula) {
 
 function closeEditModal() {
   closeModal('modal-edit-overlay');
-  _editRecord = null;
+  if (!document.getElementById('modal-edit-overlay').classList.contains('open')) _editRecord = null; /* durante o envio o ✕ não fecha */
 }
 
 function saveExame() {
   if (!_editRecord) return;
   var btn   = document.getElementById('edit-btn-save');
+  var ger   = modalGer('modal-edit-overlay');
   setBtnLoading(btn, true, 'Salvando…');
   showModalError('edit-modal-error', '');
   var args = {
@@ -2289,13 +2297,18 @@ function saveExame() {
   comSupa(function(supa){
     supa.schema('tata_plus').rpc('exame_gravar', args).then(function(res){
       var resp = res && res.data;
-      if (!res.error && resp && resp.ok) { setBtnLoading(btn, false, 'Salvar'); closeEditModal(); loadAllData(); avisar('Exame salvo.'); }
+      var vivo = modalVivo('modal-edit-overlay', ger);
+      if (!res.error && resp && resp.ok) { if (vivo) { setBtnLoading(btn, false, 'Salvar'); closeEditModal(); } loadAllData(); avisar('Exame salvo.'); }
       else {
-        showModalError('edit-modal-error', 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar'));
+        var msg = 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar');
+        if (!vivo) { avisar(msg); return; }
+        showModalError('edit-modal-error', msg);
         setBtnLoading(btn, false, 'Salvar');
       }
     }, function(err){
-      showModalError('edit-modal-error', 'Erro de rede: ' + ((err && err.message) || err));
+      var msg = 'Erro de rede: ' + ((err && err.message) || err);
+      if (!modalVivo('modal-edit-overlay', ger)) { avisar(msg); return; }
+      showModalError('edit-modal-error', msg);
       setBtnLoading(btn, false, 'Salvar');
     });
   });
@@ -2329,7 +2342,7 @@ function openAgendarModal(matricula) {
 
 function closeAgendarModal() {
   closeModal('modal-agendar-overlay');
-  _agendarRecord = null;
+  if (!document.getElementById('modal-agendar-overlay').classList.contains('open')) _agendarRecord = null; /* durante o envio o ✕ não fecha */
 }
 
 // Devolve uma promise que termina quando o servidor responde (a confirmação de "Remover" espera por ela).
@@ -2337,6 +2350,7 @@ function closeAgendarModal() {
 function _agendarGravar(dataISO) {
   if (!_agendarRecord) return Promise.resolve();
   var btn   = document.getElementById('agendar-btn-save');
+  var ger   = modalGer('modal-agendar-overlay');
   setBtnLoading(btn, true, 'Salvando…');
   showModalError('agendar-modal-error', '');
   var args = { p_matricula: _agendarRecord.matricula, p_data: dataISO || null };
@@ -2344,15 +2358,18 @@ function _agendarGravar(dataISO) {
     comSupa(function(supa){
       supa.schema('tata_plus').rpc('exame_agendar', args).then(function(res){
         var resp = res && res.data;
-        if (!res.error && resp && resp.ok) { setBtnLoading(btn, false, 'Salvar agendamento'); closeAgendarModal(); loadAllData(); avisar(dataISO ? 'Agendamento salvo.' : 'Agendamento removido.'); }
+        var vivo = modalVivo('modal-agendar-overlay', ger);
+        if (!res.error && resp && resp.ok) { if (vivo) { setBtnLoading(btn, false, 'Salvar agendamento'); closeAgendarModal(); } loadAllData(); avisar(dataISO ? 'Agendamento salvo.' : 'Agendamento removido.'); }
         else {
-          showModalError('agendar-modal-error', 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar'));
-          setBtnLoading(btn, false, 'Salvar agendamento');
+          var msg = 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar');
+          if (!vivo) avisar(msg);
+          else { showModalError('agendar-modal-error', msg); setBtnLoading(btn, false, 'Salvar agendamento'); }
         }
         resolve();
       }, function(err){
-        showModalError('agendar-modal-error', 'Erro de rede: ' + ((err && err.message) || err));
-        setBtnLoading(btn, false, 'Salvar agendamento');
+        var msg = 'Erro de rede: ' + ((err && err.message) || err);
+        if (!modalVivo('modal-agendar-overlay', ger)) avisar(msg);
+        else { showModalError('agendar-modal-error', msg); setBtnLoading(btn, false, 'Salvar agendamento'); }
         resolve();
       });
     });
@@ -2511,6 +2528,7 @@ function saveAtualizar() {
   marcarCampo('atualizar-colab', matricula ? '' : 'Selecione um colaborador.');
   if (!matricula) return;
   var btn   = document.getElementById('atualizar-btn-save');
+  var ger   = modalGer('modal-atualizar-overlay');
   setBtnLoading(btn, true, 'Salvando…');
   showModalError('atualizar-modal-error', '');
   var args = {
@@ -2524,13 +2542,18 @@ function saveAtualizar() {
   comSupa(function(supa){
     supa.schema('tata_plus').rpc('exame_gravar', args).then(function(res){
       var resp = res && res.data;
-      if (!res.error && resp && resp.ok) { setBtnLoading(btn, false, 'Salvar'); closeAtualizarModal(); loadAllData(); avisar('Relação atualizada.'); }
+      var vivo = modalVivo('modal-atualizar-overlay', ger);
+      if (!res.error && resp && resp.ok) { if (vivo) { setBtnLoading(btn, false, 'Salvar'); closeAtualizarModal(); } loadAllData(); avisar('Relação atualizada.'); }
       else {
-        showModalError('atualizar-modal-error', 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar'));
+        var msg = 'Erro: ' + ((res.error && res.error.message) || (resp && resp.error) || 'Falha ao salvar');
+        if (!vivo) { avisar(msg); return; }
+        showModalError('atualizar-modal-error', msg);
         setBtnLoading(btn, false, 'Salvar');
       }
     }, function(err){
-      showModalError('atualizar-modal-error', 'Erro de rede: ' + ((err && err.message) || err));
+      var msg = 'Erro de rede: ' + ((err && err.message) || err);
+      if (!modalVivo('modal-atualizar-overlay', ger)) { avisar(msg); return; }
+      showModalError('atualizar-modal-error', msg);
       setBtnLoading(btn, false, 'Salvar');
     });
   });

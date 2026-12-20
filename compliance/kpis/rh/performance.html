@@ -1110,22 +1110,36 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
+/* Botão: assinatura única (btn = elemento ou id) */
+function setBtnLoading(btn, on, label){
+  if (typeof btn === 'string') btn = document.getElementById(btn);
+  if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
+  btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
+}
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
   var g = document.getElementById(campoId).closest('.form-group');
@@ -1230,14 +1244,6 @@ function perfLinhas(canvasId, scrollId, labels, series, yOpts){
 
 // Organizador de tabela (skill §6): ordenar pelo cabeçalho (↕/↑/↓), largura das colunas ajustável e salva
 // no localStorage, e "Ver mais" (mostra n linhas e revela o resto). Uma instância por tabela.
-// Loading canônico do botão (skill botoes §2): disabled + spinner .btn-spin + texto em gerúndio no .btn-label
-function setBtnLoading(btn, on, label) {
-  if (typeof btn === 'string') btn = document.getElementById(btn);
-  if (!btn) return;
-  btn.disabled = on;
-  btn.classList.toggle('is-loading', on);
-  if (label != null) { var l = btn.querySelector('.btn-label'); if (l) l.textContent = label; else btn.textContent = label; }
-}
 function TabelaOrg(o){ this.o = o; this.rows = []; this.todos = false; this.col = null; this.dir = 1; this.colW = null; }
 TabelaOrg.prototype.dados = function(rows){ this.rows = rows.slice(); if (this.col) this._ordena(); this._larguras(); this.pinta(); };
 TabelaOrg.prototype._ordena = function(){
@@ -2725,11 +2731,11 @@ function setTab(t){
     document.getElementById('pend-m-save').disabled=done<totalEsc;
   }
 
-  window.pendClose=function(){ closeModal('pend-modal-overlay'); cur=null; };
+  window.pendClose=function(){ closeModal('pend-modal-overlay'); if(!document.getElementById('pend-modal-overlay').classList.contains('open')) cur=null; }; /* durante o envio o ✕ não fecha */
 
   window.pendSalvar=function(){
     if(!cur) return;
-    var btn=document.getElementById('pend-m-save'); setBtnLoading(btn, true, 'Salvando…'); showModalError('pend-m-erro', '');
+    var btn=document.getElementById('pend-m-save'); var ger=modalGer('pend-modal-overlay'); setBtnLoading(btn, true, 'Salvando…'); showModalError('pend-m-erro', '');
     var pf=(document.getElementById('po-pontos_fortes')||{}).value||'';
     var dv=(document.getElementById('po-desenvolver')||{}).value||'';
     var alvo=cur;
@@ -2742,9 +2748,13 @@ function setTab(t){
         var media=escalaIds.reduce(function(a,id){return a+(resp[id]||0);},0)/(totalEsc||1);
         alvo.due=false; alvo.ultima_data=todayISO(); alvo.ultima_rodada=alvo.proxima_rodada;
         alvo.proxima_rodada=alvo.proxima_rodada+1; alvo.ultima_media=Math.round(media*100)/100;
-        var nome=alvo.nome; pendClose(); avisar('Avaliação salva: '+nome); pendRender();
-      }, function(err){
-        setBtnLoading(btn, false, 'Salvar Avaliação'); showModalError('pend-m-erro', 'Erro ao salvar: '+((err&&err.message)||err));
+        var nome=alvo.nome;
+        if(modalVivo('pend-modal-overlay', ger)){ setBtnLoading(btn, false, 'Salvar Avaliação'); pendClose(); }
+        avisar('Avaliação salva: '+nome); pendRender();
+      }).then(null, function(err){ /* pega também o res.error lançado acima (antes ficava sem tratamento e o botão preso) */
+        var msg='Erro ao salvar: '+((err&&err.message)||err);
+        if(!modalVivo('pend-modal-overlay', ger)){ avisar(msg); return; }
+        setBtnLoading(btn, false, 'Salvar Avaliação'); showModalError('pend-m-erro', msg);
       });
     });
   };
@@ -2780,18 +2790,23 @@ function setTab(t){
     var mt=document.getElementById('avprint-select').value;
     var r=avprintLinha(mt);
     if(!r) return;
-    var btn=document.getElementById('avprint-btn'); setBtnLoading(btn, true, 'Gerando…'); showModalError('avprint-erro', '');
+    var btn=document.getElementById('avprint-btn'); var ger=modalGer('avprint-modal-overlay'); setBtnLoading(btn, true, 'Gerando…'); showModalError('avprint-erro', '');
     function pronto(detalhe){
       avprintMontar(r, detalhe);
+      if(!modalVivo('avprint-modal-overlay', ger)) return; /* modal já é outro: não mexe nele */
       setBtnLoading(btn, false, 'Imprimir');
       window.avprintClose();
+    }
+    function falhou(msg){
+      if(!modalVivo('avprint-modal-overlay', ger)){ avisar(msg); return; }
+      showModalError('avprint-erro', msg); setBtnLoading(btn, false, 'Imprimir');
     }
     if(r.ultima_data){
       supaCall(function(supa){
         supa.schema('tata_plus').rpc('av_desempenho_detalhe',{p_matricula:r.matricula,p_rodada:r.ultima_rodada}).then(function(res){
-          if(res.error || !res.data){ showModalError('avprint-erro', 'Erro ao carregar avaliação.'); setBtnLoading(btn, false, 'Imprimir'); return; }
+          if(res.error || !res.data){ falhou('Erro ao carregar avaliação.'); return; }
           pronto(res.data);
-        }, function(){ showModalError('avprint-erro', 'Erro ao carregar avaliação.'); setBtnLoading(btn, false, 'Imprimir'); });
+        }, function(){ falhou('Erro ao carregar avaliação.'); });
       });
     } else {
       pronto(null);

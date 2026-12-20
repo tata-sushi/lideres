@@ -1298,29 +1298,35 @@ function rpc(fn, args) { return supa.schema('tata_plus').rpc(fn, args || {}); }
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -1342,6 +1348,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -1356,7 +1363,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -2597,7 +2604,7 @@ function recalcResumo() {
   document.getElementById('proc-r-total').textContent=total>0?'R$ '+total.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
 }
 
-function fecharModalProc() { closeModal('modal-proc'); procOrderId=null; procFornIdx=null; procItens=null; procSplits={}; procSplitSeq=0; }
+function fecharModalProc() { closeModal('modal-proc'); if (document.getElementById('modal-proc').classList.contains('open')) return; /* enviando: não fecha */ procOrderId=null; procFornIdx=null; procItens=null; procSplits={}; procSplitSeq=0; }
 
 // ── DESMEMBRAR / ADICIONAR ITEM ──────────────────────────────────────────────
 // Gera o id_display de um "pedido-filho" a partir do pedido atual: mesma raiz +
@@ -2642,12 +2649,16 @@ async function adicionarItemAoPedido() {
   });
   if (!prod) { showModalError('proc-erro', 'Produto não encontrado no catálogo.'); return; }
   if (!supa) { showModalError('proc-erro', 'Supabase não inicializado.'); return; }
+  var ger = modalGer('modal-proc');
+  setBtnLoading('proc-btn-confirmar', true); /* trava o ✕ (e o Confirmar) enquanto o item é gravado */
   try {
     var res = await rpc('abast_item_adicionar', { p_id_display: order.id, p_item: {
       categoria: catKey || null, subcategoria: prod.subcategoria || null, produto_nome: prod.nome,
       unidade_medida: prod.un || null, qtd: qty, valor_inicial: Number(prod.valorUnitario) || null
     } });
     if (res.error) throw new Error(res.error.message);
+    if (!modalVivo('modal-proc', ger)) { avisar('Item ' + prod.nome + ' adicionado ao pedido ' + order.id + '.'); return; } /* modal já é outro */
+    setBtnLoading('proc-btn-confirmar', false);
     var novoItem = {
       cat: (CATALOGO[catKey] && CATALOGO[catKey].label) || catKey, nome: prod.nome, un: prod.un || '',
       qty: qty, vlPedido: Number(prod.valorUnitario) || 0, vlCompra: 0, fornecedor: '',
@@ -2662,7 +2673,12 @@ async function adicionarItemAoPedido() {
     var q = document.getElementById('proc-add-qty'); if (q) q.value = '';
     recalcResumo();
     // Sem pílula: o item já aparece na tabela do pedido (feedback suficiente).
-  } catch(e) { showModalError('proc-erro', 'Erro ao adicionar item: ' + e.message); }
+  } catch(e) {
+    var msgE = 'Erro ao adicionar item: ' + e.message;
+    if (!modalVivo('modal-proc', ger)) { avisar(msgE); return; }
+    setBtnLoading('proc-btn-confirmar', false);
+    showModalError('proc-erro', msgE);
+  }
 }
 
 // ── CONFIRMAR PROCESSAMENTO (Estágio 2 — Compras) ────────────────────────────
@@ -2740,6 +2756,7 @@ async function confirmarPedido(modo) {
   var _procBtn = parcial ? 'proc-btn-parcial' : 'proc-btn-confirmar';
   var _procLbl = parcial ? 'Processar Parcialmente' : 'Confirmar';
   var _procMsg = null;
+  var ger = modalGer('modal-proc');
   if (supa) {
     setBtnLoading(_procBtn, true, parcial ? 'Processando…' : 'Confirmando…');
     try {
@@ -2781,7 +2798,7 @@ async function confirmarPedido(modo) {
     } catch(e) {
       _procMsg = 'Erro ao atualizar Compras: ' + e.message;
     }
-    setBtnLoading(_procBtn, false, _procLbl);
+    if (modalVivo('modal-proc', ger)) setBtnLoading(_procBtn, false, _procLbl); /* tira o loading ANTES de fechar */
   } else {
     _procMsg = 'Pedido '+order.id+' confirmado!';
   }
@@ -2790,7 +2807,7 @@ async function confirmarPedido(modo) {
   var savedLinhas = linhas.map(function(linha){
     return { nome: linha.item.nome, un: linha.item.un, qtySolicitada: linha.item.qty, conf: linha.d.conf, vl: linha.d.vl, forn: linha.d.forn, entrega: linha.d.entrega };
   });
-  fecharModalProc();
+  if (modalVivo('modal-proc', ger)) fecharModalProc(); /* resposta atrasada: não fecha o modal reaberto */
   if (_procMsg) avisar(_procMsg);
   await carregarPedidos();
   setTimeout(function(){gerarPDFProcessamento(savedOrder, savedLinhas);},400);
@@ -2937,7 +2954,8 @@ async function enviarPedido() {
   var deptoSel = (document.getElementById('pedido-depto')||{}).value || DEPARTAMENTO;
   if (!supa) { showModalError('pedido-erro', 'Sessão não carregada. Tente novamente.'); return; }
   var newIdDisplay = null;
-  setBtnLoading('pedido-salvar', true, 'Gerando…');
+  var ger = modalGer('modal-pedido');
+  setBtnLoading('pedido-salvar', true, 'Gerando…'); /* a partir daqui o ✕ fica travado */
   try {
     // O servidor numera o pedido, grava as linhas e registra o solicitante pelo login.
     var res = await rpc('abast_pedido_enviar', { p_unidade: UNIDADE || null, p_departamento: deptoSel || null, p_obs: obsVal || null, p_itens: rowsToInsert });
@@ -2948,17 +2966,22 @@ async function enviarPedido() {
       if(item) item._supaId=row.id;
     });
   } catch(e) {
+    var msgE = 'Erro ao salvar pedido: '+e.message;
+    if (!modalVivo('modal-pedido', ger)) { avisar(msgE); return; }
     setBtnLoading('pedido-salvar', false, 'Gerar Pedido');
-    showModalError('pedido-erro', 'Erro ao salvar pedido: '+e.message);
+    showModalError('pedido-erro', msgE);
     return;
   }
-  setBtnLoading('pedido-salvar', false, 'Gerar Pedido');
+  var _pedVivo = modalVivo('modal-pedido', ger);
+  if (_pedVivo) setBtnLoading('pedido-salvar', false, 'Gerar Pedido'); /* tira o loading ANTES de fechar */
   var cats=activeCats.map(function(k){var key=k.split('::')[0]; return (CATALOGO[key]&&CATALOGO[key].label||key).split(' ')[0];});
   var newOrder={id:newIdDisplay,idDisplay:newIdDisplay,status:'b-enviado',label:'Aguardando compra',cats:cats,data:dataStr,entrega:'—',obs:obsVal,aba:'processamento',itensList:itensList,raw:{unidade:UNIDADE,departamento:deptoSel,dataSolicitacao:dataISO,status:'solicitado',obsSolicitante:obsVal}};
   ORDERS.unshift(newOrder);
-  fecharModalPedido();
   avisar('Pedido '+newIdDisplay+' enviado.');
-  activeCats=[]; document.getElementById('cat-sections').innerHTML=''; document.getElementById('modal-obs').value='';
+  if (_pedVivo) {
+    fecharModalPedido();
+    activeCats=[]; document.getElementById('cat-sections').innerHTML=''; document.getElementById('modal-obs').value='';
+  }
   renderAll(); updateKPIs(); setTab('pedidos');
   setTimeout(function(){gerarPDFPedido(newOrder);},400);
 }
@@ -3892,6 +3915,7 @@ async function nfUploadAnexos(idDisplay, quem, numeroNf, fornNome) {
 
 function fecharModalNF() {
   closeModal('modal-nf');
+  if (document.getElementById('modal-nf').classList.contains('open')) return; /* enviando: não fecha */
   nfOrderId=null; nfFornIdx=null;
   nfAnexosPendentes = [];
   nfRenderAnexos();
@@ -4151,6 +4175,7 @@ function confRecalcTotal() {
 
 function fecharModalConferencia() {
   closeModal('modal-conferencia');
+  if (document.getElementById('modal-conferencia').classList.contains('open')) return; /* enviando: não fecha */
   confOrderId = null;
   confFornIdx = null;
   confItensView = [];
@@ -4220,7 +4245,9 @@ async function salvarConferencia() {
   var order = null;
   for (var i = 0; i < ORDERS.length; i++) { if (ORDERS[i].id === confOrderId) { order = ORDERS[i]; break; } }
   if (supa) {
-    setBtnLoading('conf-btn-save', true, 'Salvando…');
+    var ger = modalGer('modal-conferencia');
+    var _confId = confOrderId;
+    setBtnLoading('conf-btn-save', true, 'Salvando…'); /* a partir daqui o ✕ fica travado */
     try {
       var forn = (confFornIdx != null && order && order.fornecedores) ? order.fornecedores[confFornIdx] : null;
       var res = await rpc('abast_conferencia_salvar', _confArgs(dados, forn, false));
@@ -4230,11 +4257,13 @@ async function salvarConferencia() {
         if (!forn) { order.raw.fornecedor = dados.fornecedor; order.raw.notaFiscal = dados.notaFiscal; order.raw.dataRecebimento = dados.dataRecebimento; order.raw.dataVencimento = dados.dataVencimento; }
       }
       await carregarPedidos();
-      setBtnLoading('conf-btn-save', false, 'Salvar correção');
-      avisar('Correção salva — ' + confOrderId);
+      if (modalVivo('modal-conferencia', ger)) setBtnLoading('conf-btn-save', false, 'Salvar correção');
+      avisar('Correção salva — ' + _confId);
     } catch(e) {
+      var msgE = 'Erro ao salvar correção: ' + e.message;
+      if (!modalVivo('modal-conferencia', ger)) { avisar(msgE); return; }
       setBtnLoading('conf-btn-save', false, 'Salvar correção');
-      showModalError('conf-erro', 'Erro ao salvar correção: ' + e.message);
+      showModalError('conf-erro', msgE);
     }
   } else {
     avisar('Correção salva localmente — ' + confOrderId);
@@ -4264,7 +4293,9 @@ async function confirmarConferencia() {
   var order = null;
   for (var i = 0; i < ORDERS.length; i++) { if (ORDERS[i].id === confOrderId) { order = ORDERS[i]; break; } }
   if (supa) {
-    setBtnLoading('conf-btn-confirm', true, 'Confirmando…');
+    var ger = modalGer('modal-conferencia');
+    var _confId2 = confOrderId;
+    setBtnLoading('conf-btn-confirm', true, 'Confirmando…'); /* a partir daqui o ✕ fica travado */
     try {
       var forn = (confFornIdx != null && order && order.fornecedores) ? order.fornecedores[confFornIdx] : null;
       var res = await rpc('abast_conferencia_salvar', _confArgs(dados, forn, true));
@@ -4285,15 +4316,19 @@ async function confirmarConferencia() {
         }
       }
       var savedOrder = order, savedDados = dados, savedChecks = _coletarChecksConferencia();
-      var _confMsg = 'Conferência confirmada — ' + confOrderId;
-      setBtnLoading('conf-btn-confirm', false, 'Confirmar conferência');
-      fecharModalConferencia();
+      var _confMsg = 'Conferência confirmada — ' + _confId2;
+      if (modalVivo('modal-conferencia', ger)) {
+        setBtnLoading('conf-btn-confirm', false, 'Confirmar conferência'); /* tira o loading ANTES de fechar */
+        fecharModalConferencia();
+      }
       avisar(_confMsg);
       await carregarPedidos();
       if (savedOrder) setTimeout(function(){ gerarPDFConferencia(savedOrder, savedDados, savedChecks, nome); }, 400);
     } catch(e) {
+      var msgE2 = 'Erro ao confirmar conferência: ' + e.message;
+      if (!modalVivo('modal-conferencia', ger)) { avisar(msgE2); return; }
       setBtnLoading('conf-btn-confirm', false, 'Confirmar conferência');
-      showModalError('conf-erro', 'Erro ao confirmar conferência: ' + e.message);
+      showModalError('conf-erro', msgE2);
     }
   } else {
     var savedOrder2 = order, savedDados2 = dados, savedChecks2 = _coletarChecksConferencia();
@@ -4401,7 +4436,9 @@ async function confirmarBaixaNF() {
 
   // Sincroniza com o Supabase
   var _nfAvisos = [];
-  setBtnLoading('nf-btn-confirm', true, 'Registrando…');
+  var ger = modalGer('modal-nf');
+  var _nfId = nfOrderId;
+  setBtnLoading('nf-btn-confirm', true, 'Registrando…'); /* a partir daqui o ✕ fica travado */
   if (supa && order) {
     try {
       // O servidor calcula o status só com os itens DESTE fornecedor/NF, grava as linhas, insere as
@@ -4438,15 +4475,16 @@ async function confirmarBaixaNF() {
     }
   }
 
-  setBtnLoading('nf-btn-confirm', true, 'Enviando anexos…');
+  if (modalVivo('modal-nf', ger)) setBtnLoading('nf-btn-confirm', true, 'Enviando anexos…');
   var uploadResultados = await nfUploadAnexos(order.id, dadosNF.quem, dadosNF.numero, forn && forn.nome);
-  setBtnLoading('nf-btn-confirm', false, 'Confirmar Recebimento');
+  var _nfVivo = modalVivo('modal-nf', ger);
+  if (_nfVivo) setBtnLoading('nf-btn-confirm', false, 'Confirmar Recebimento'); /* tira o loading ANTES de fechar */
   var savedOrder=order, savedForn=forn, savedUpload=uploadResultados;
   var _errosAnexo = uploadResultados.filter(function(r){ return !r.ok; });
   if (_errosAnexo.length) _nfAvisos.push('Erro no anexo — ' + _errosAnexo[0].erro);
   else if (uploadResultados.length) _nfAvisos.push(uploadResultados.length + ' anexo(s) salvo(s)');
-  _nfAvisos.push('Baixa de NF registrada — '+nfOrderId+' · '+(forn?forn.nome:''));
-  fecharModalNF();
+  _nfAvisos.push('Baixa de NF registrada — '+_nfId+' · '+(forn?forn.nome:''));
+  if (_nfVivo) fecharModalNF(); /* resposta atrasada: não fecha o modal reaberto */
   avisar(_nfAvisos.join('\n'));
   await carregarPedidos();
   if(savedOrder && savedForn) setTimeout(function(){gerarPDFBaixaNF(savedOrder, savedForn, dadosNF, savedUpload);},400);
@@ -4462,9 +4500,9 @@ async function marcarNaoRecebido() {
   showModalError('nf-erro', '');
   confirmar({ titulo: 'Marcar como não recebido?', perigo: false, botao: 'Não recebido', gerundio: 'Salvando…',
     texto: 'Marcar <strong>' + _abEsc(forn ? forn.nome : 'este pedido') + '</strong> como não recebido? Ele volta para Processamento.',
-    acao: function(){ return _marcarNaoRecebidoExec(order, forn, itens); } });
+    acao: function(){ return _marcarNaoRecebidoExec(order, forn, itens, modalGer('modal-nf')); } });
 }
-async function _marcarNaoRecebidoExec(order, forn, itens) {
+async function _marcarNaoRecebidoExec(order, forn, itens, ger) {
   var quem = document.getElementById('nf-quem').value.trim() || (currentUser && currentUser.name) || null;
   var obs  = document.getElementById('nf-obs').value.trim() || null;
 
@@ -4481,12 +4519,13 @@ async function _marcarNaoRecebidoExec(order, forn, itens) {
       });
       if (res.error) throw new Error(res.error.message);
     } catch(e) {
-      showModalError('nf-erro', 'Erro ao marcar como não recebido: ' + e.message);
+      var msgE = 'Erro ao marcar como não recebido: ' + e.message;
+      if (modalVivo('modal-nf', ger)) showModalError('nf-erro', msgE); else avisar(msgE);
       return;
     }
   }
 
-  fecharModalNF();
+  if (modalVivo('modal-nf', ger)) fecharModalNF();
   await carregarPedidos();
   avisar('Pedido marcado como não recebido — voltou para Processamento.');
 }

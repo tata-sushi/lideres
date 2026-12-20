@@ -1338,25 +1338,27 @@ function _docConfirmarQuebraPeriodo(matricula, origem, eventoId) {
   if (!dataCorte || dataCorte <= evento.data_inicio || dataCorte > evento.data_fim) { alert('Escolha uma data dentro do período, depois do início.'); return; }
   var SB = window.__lideresSupa;
   if (!SB) { alert('Conexão indisponível, tenta de novo.'); return; }
-  SB.rpc('doc_eventos_corte_salvar', {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.rpc('doc_eventos_corte_salvar', {
     p_matricula: matricula, p_nome_documento: evento.nome_documento, p_data_corte: dataCorte
   }).then(function (r) {
     if (r.error) { alert('Erro ao quebrar período:\n' + r.error.message); return; }
     _docQuebraAberta = null;
-    return _docRecarregarEventos(matricula);
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+    return _docRecarregarEventos(matricula, ger);
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
 function _docDesfazerQuebraPeriodo(matricula, corteId) {
   var SB = window.__lideresSupa;
   if (!SB) { alert('Conexão indisponível, tenta de novo.'); return; }
-  SB.rpc('doc_eventos_corte_excluir', { p_id: corteId }).then(function (r) {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.rpc('doc_eventos_corte_excluir', { p_id: corteId }).then(function (r) {
     if (r.error) { alert('Erro ao desfazer quebra:\n' + r.error.message); return; }
-    return _docRecarregarEventos(matricula);
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+    return _docRecarregarEventos(matricula, ger);
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
-function _docRecarregarEventos(matricula) {
+function _docRecarregarEventos(matricula, ger) {
   var SB = window.__lideresSupa;
   if (!SB) return;
   return Promise.all([
@@ -1366,8 +1368,7 @@ function _docRecarregarEventos(matricula) {
     var evres = results[0], ecres = results[1];
     docEventos = (evres && !evres.error && Array.isArray(evres.data)) ? evres.data : [];
     docEventosCortes = (ecres && !ecres.error && Array.isArray(ecres.data)) ? ecres.data : [];
-    var body = document.getElementById('doc-colab-body');
-    if (body) body.innerHTML = _docRenderSecoes(matricula);
+    _docColabRepintar(matricula, ger);
   });
 }
 
@@ -1392,7 +1393,8 @@ function _docFileSelecionadoEvento(ev) {
   var base = _slug(evento ? evento.nome_documento : ctx.origem) + '-' + ctx.eventoId;
   var path = ctx.matricula + '/' + _slug(ctx.origem === 'sancao' ? 'sancoes' : 'afastamentos') + '/' + base + '.' + ext;
   var nomeArquivo = (col ? col.nome : ctx.matricula) + ' - ' + (evento ? evento.nome_documento : 'Documento') + (evento ? ' ' + _docFmtPeriodo(evento) : '') + '.' + ext;
-  SB.storage.from('dp-documentos').upload(path, file, { upsert: true }).then(function (r) {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.storage.from('dp-documentos').upload(path, file, { upsert: true }).then(function (r) {
     if (r.error) { alert('Erro ao enviar arquivo:\n' + r.error.message); return; }
     return SB.rpc('colaborador_documento_evento_salvar', {
       p_matricula: ctx.matricula, p_evento_origem: ctx.origem, p_evento_id: ctx.eventoId,
@@ -1406,8 +1408,8 @@ function _docFileSelecionadoEvento(ev) {
       return !(d.matricula === row.matricula && d.evento_origem === row.evento_origem && d.evento_id === row.evento_id);
     });
     colaboradorDocumentos.push(row);
-    document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(ctx.matricula);
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+    _docColabRepintar(ctx.matricula, ger);
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
 function abrirDocColaborador(matricula, foco) {
@@ -1423,7 +1425,16 @@ function abrirDocColaborador(matricula, foco) {
   }
 }
 
+/* Envios do painel (upload, exceções, quebra de período) não usam botão com loading:
+   contador próprio trava o ✕, e a resposta só redesenha o painel se ele ainda é a mesma abertura. */
+var _docColabEnvios = 0;
+function _docColabEnvio(p) { _docColabEnvios++; return Promise.resolve(p).finally(function () { _docColabEnvios--; }); }
+function _docColabRepintar(matricula, ger) {
+  if (!modalVivo('doc-colab-overlay', ger)) return; /* painel já é outra abertura: não mexe */
+  document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(matricula);
+}
 function fecharDocColaborador() {
+  if (_docColabEnvios > 0) return; /* enviando: o ✕ não fecha */
   closeModal('doc-colab-overlay');
 }
 
@@ -1448,7 +1459,8 @@ function _docFileSelecionado(ev) {
   // Nome de exibição: "<Colaborador> - <Documento>[ <Competência>].ext" — não o nome original do arquivo enviado.
   var nomeArquivo = (col ? col.nome : ctx.matricula) + ' - ' + (tipo ? tipo.nome : 'Documento') +
     (ctx.competencia ? ' ' + _docFmtCompetencia(ctx.competencia) : '') + '.' + ext;
-  SB.storage.from('dp-documentos').upload(path, file, { upsert: true }).then(function (r) {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.storage.from('dp-documentos').upload(path, file, { upsert: true }).then(function (r) {
     if (r.error) { alert('Erro ao enviar arquivo:\n' + r.error.message); return; }
     return SB.rpc('colaborador_documentos_salvar', {
       p_matricula: ctx.matricula, p_tipo_id: ctx.tipoId, p_competencia: ctx.competencia,
@@ -1462,11 +1474,11 @@ function _docFileSelecionado(ev) {
       return !(d.matricula === row.matricula && d.tipo_id === row.tipo_id && (d.competencia || null) === (row.competencia || null));
     });
     colaboradorDocumentos.push(row);
-    document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(ctx.matricula);
+    _docColabRepintar(ctx.matricula, ger);
     renderDocGestao();
   }, function (err) {
     alert('Erro de conexão:\n' + (err && err.message || err));
-  });
+  }));
 }
 
 function _docAbrirArquivo(path, bucket) {
@@ -1481,26 +1493,28 @@ function _docAbrirArquivo(path, bucket) {
 function _docToggleExcecaoPessoa(matricula, tipoId, novoAplica) {
   var SB = window.__lideresSupa;
   if (!SB) { alert('Conexão indisponível, tenta de novo.'); return; }
-  SB.rpc('colaborador_doc_excecao_salvar', {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.rpc('colaborador_doc_excecao_salvar', {
     p_matricula: matricula, p_tipo_id: tipoId, p_aplica: novoAplica
   }).then(function (r) {
     if (r.error) { alert('Erro ao salvar exceção:\n' + r.error.message); return; }
     docColabExcecoes = (docColabExcecoes || []).filter(function (e) { return !(e.matricula === matricula && e.tipo_id === tipoId); });
     docColabExcecoes.push(r.data);
-    document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(matricula);
+    _docColabRepintar(matricula, ger);
     renderDocGestao();
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
 function _docRemoverExcecaoPessoa(matricula, tipoId) {
   var SB = window.__lideresSupa;
   if (!SB) { alert('Conexão indisponível, tenta de novo.'); return; }
-  SB.rpc('colaborador_doc_excecao_excluir', { p_matricula: matricula, p_tipo_id: tipoId }).then(function (r) {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(SB.rpc('colaborador_doc_excecao_excluir', { p_matricula: matricula, p_tipo_id: tipoId }).then(function (r) {
     if (r.error) { alert('Erro ao remover exceção:\n' + r.error.message); return; }
     docColabExcecoes = (docColabExcecoes || []).filter(function (e) { return !(e.matricula === matricula && e.tipo_id === tipoId); });
-    document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(matricula);
+    _docColabRepintar(matricula, ger);
     renderDocGestao();
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
 // Remove TODAS as exceções individuais dessa pessoa de uma vez — volta tudo pro padrão do cargo.
@@ -1509,15 +1523,16 @@ function _docLimparExcecoesPessoa(matricula) {
   if (!SB) { alert('Conexão indisponível, tenta de novo.'); return; }
   var minhas = (docColabExcecoes || []).filter(function (e) { return e.matricula === matricula; });
   if (!minhas.length) return;
-  Promise.all(minhas.map(function (e) {
+  var ger = modalGer('doc-colab-overlay');
+  _docColabEnvio(Promise.all(minhas.map(function (e) {
     return SB.rpc('colaborador_doc_excecao_excluir', { p_matricula: matricula, p_tipo_id: e.tipo_id });
   })).then(function (results) {
     var erro = results.filter(Boolean).find(function (r) { return r.error; });
     if (erro) { alert('Erro ao remover exceções:\n' + erro.error.message); return; }
     docColabExcecoes = (docColabExcecoes || []).filter(function (e) { return e.matricula !== matricula; });
-    document.getElementById('doc-colab-body').innerHTML = _docRenderSecoes(matricula);
+    _docColabRepintar(matricula, ger);
     renderDocGestao();
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); }));
 }
 
 // ─── Documentos por Cargo (classificação de obrigatoriedade) ─────────────────
@@ -1529,7 +1544,9 @@ function abrirDocCargos() {
   openModal('doc-cargo-overlay');
 }
 
+var _docCargoEnvios = 0; /* toggles sem botão de loading: trava o ✕ enquanto salvam */
 function fecharDocCargos() {
+  if (_docCargoEnvios > 0) return;
   closeModal('doc-cargo-overlay');
 }
 
@@ -1587,22 +1604,32 @@ function _docTipoNovoSalvar() {
   showModalError('dtn-erro', '');
   var SB = window.__lideresSupa;
   if (!SB) { showModalError('dtn-erro', 'Conexão indisponível, tenta de novo.'); return; }
+  var ger = modalGer('doc-tipo-overlay');
   setBtnLoading('dtn-btn', true, 'Salvando…');
   SB.rpc('doc_tipo_criar', {
     p_categoria: categoria, p_nome: nome, p_periodicidade: periodicidade, p_intervalo_meses: intervalo,
     p_obrigatorio: obrigatorio, p_aplica_somente_inativo: somenteInativo,
     p_requer_assinatura: requerAssinatura
   }).then(function (r) {
-    if (r.error) { setBtnLoading('dtn-btn', false, 'Salvar'); showModalError('dtn-erro', 'Não foi possível cadastrar o documento. ' + r.error.message); return; }
+    if (r.error) {
+      var msg = 'Não foi possível cadastrar o documento. ' + r.error.message;
+      if (!modalVivo('doc-tipo-overlay', ger)) { avisar(msg); return; }
+      setBtnLoading('dtn-btn', false, 'Salvar'); showModalError('dtn-erro', msg); return;
+    }
     return SB.rpc('doc_tipos_listar');
   }).then(function (r) {
     if (!r) return;
     if (!r.error && Array.isArray(r.data)) docTipos = r.data;
+    if (state.tab === 'analitico') renderDocGestao();
+    if (!modalVivo('doc-tipo-overlay', ger)) { avisar('Documento cadastrado.'); return; }
     setBtnLoading('dtn-btn', false, 'Salvar');
     fecharDocTipoNovo();
-    if (state.tab === 'analitico') renderDocGestao();
     avisar('Documento cadastrado.');
-  }, function (err) { setBtnLoading('dtn-btn', false, 'Salvar'); showModalError('dtn-erro', 'Erro de conexão. ' + (err && err.message || err)); });
+  }, function (err) {
+    var msg = 'Erro de conexão. ' + (err && err.message || err);
+    if (!modalVivo('doc-tipo-overlay', ger)) { avisar(msg); return; }
+    setBtnLoading('dtn-btn', false, 'Salvar'); showModalError('dtn-erro', msg);
+  });
 }
 
 // ─── Baixar Documentos (drawer) — .zip com TODOS os arquivos de um colaborador,
@@ -1610,6 +1637,7 @@ function _docTipoNovoSalvar() {
 // (já carregado inteiro em loadAllData) — sem RPC nova. ──────────────────────
 function abrirDocDownload() {
   closeDrawer();
+  window._dlBaixando = false; /* envio antigo não trava o reaberto */
   var sel = document.getElementById('dl-colab-select');
   sel.innerHTML = '<option value="">Selecione um colaborador</option>' +
     (docColaboradores || []).slice().sort(function (a, b) { return (a.nome || '').localeCompare(b.nome || ''); })
@@ -1671,6 +1699,7 @@ function baixarDocumentosColaborador() {
   if (!SB) { showModalError(erroBox.id, 'Conexão indisponível, tenta de novo.'); return; }
   if (!window.JSZip) { showModalError(erroBox.id, 'Falha ao carregar biblioteca de .zip.'); return; }
 
+  var ger = modalGer('doc-download-overlay');
   window._dlBaixando = true;
   var btn = document.getElementById('dl-btn');
   setBtnLoading(btn, true, 'Baixando…');
@@ -1701,6 +1730,7 @@ function baixarDocumentosColaborador() {
     });
   }, Promise.resolve()).then(function () {
     if (!Object.keys(zip.files).length) {
+      if (!modalVivo('doc-download-overlay', ger)) { avisar('Nenhum arquivo pôde ser baixado.'); return; }
       window._dlBaixando = false;
       setBtnLoading(btn, false, 'Baixar .zip');
       progresso.style.display = 'none';
@@ -1717,6 +1747,10 @@ function baixarDocumentosColaborador() {
       document.body.removeChild(a);
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
 
+      if (!modalVivo('doc-download-overlay', ger)) {
+        avisar(falhas.length ? ((total - falhas.length) + ' de ' + total + ' arquivo(s) baixado(s) — ' + falhas.length + ' falharam e ficaram de fora do .zip.') : 'Documentos baixados.');
+        return;
+      }
       window._dlBaixando = false;
       setBtnLoading(btn, false, 'Baixar .zip');
       progresso.style.display = 'none';
@@ -1728,6 +1762,7 @@ function baixarDocumentosColaborador() {
       }
     });
   }).catch(function (err) {
+    if (!modalVivo('doc-download-overlay', ger)) { avisar('Erro ao montar o .zip: ' + ((err && err.message) || String(err))); return; }
     window._dlBaixando = false;
     setBtnLoading(btn, false, 'Baixar .zip');
     progresso.style.display = 'none';
@@ -2393,6 +2428,7 @@ function _dgSalvarUmTermo(doc, tipoId, ctx, emitidoPor) {
 
 function abrirDocGerar() {
   closeDrawer();
+  window._dgProcessando = false; /* envio antigo não trava o reaberto */
   var sel = document.getElementById('dg-colab-select');
   sel.innerHTML = '<option value="">Selecione um colaborador</option>' +
     (docColaboradores || []).slice().sort(function (a, b) { return (a.nome || '').localeCompare(b.nome || ''); })
@@ -2785,6 +2821,7 @@ function enviarDocumentoAssinatura() {
   }
 
   var emitidoPor = _usuarioLogadoNome() || '—';
+  var ger = modalGer('doc-gerar-overlay');
   window._dgProcessando = true;
   var btn = document.getElementById('dg-btn-assinar');
   setBtnLoading(btn, true, 'Enviando…');
@@ -2795,12 +2832,14 @@ function enviarDocumentoAssinatura() {
       return _dgSalvarUmTermo(doc, tipo.id, ctx, emitidoPor);
     });
   }, Promise.resolve()).then(function () {
+    loadAllData(true);
+    if (!modalVivo('doc-gerar-overlay', ger)) { avisar(selecionados.length + ' termo(s) salvo(s) — pendente(s) de assinatura.'); return; }
     window._dgProcessando = false;
     setBtnLoading(btn, false, 'Enviar p/ Assinatura');
     fecharDocGerar();
-    loadAllData(true);
     avisar(selecionados.length + ' termo(s) salvo(s) — pendente(s) de assinatura.');
   }, function (err) {
+    if (!modalVivo('doc-gerar-overlay', ger)) { avisar('Erro ao salvar: ' + ((err && err.message) || String(err))); return; }
     window._dgProcessando = false;
     setBtnLoading(btn, false, 'Enviar p/ Assinatura');
     showModalError(errBox.id, 'Erro ao salvar: ' + ((err && err.message) || String(err)));
@@ -3045,6 +3084,7 @@ function enviarLoteDocumentos() {
 
   var emitidoPor = _usuarioLogadoNome() || '—';
 
+  var ger = modalGer('dl-overlay');
   _dlEnviando = true;
   var btn = document.getElementById('dlt-btn');
   setBtnLoading(btn, true, 'Enviando…');
@@ -3061,6 +3101,12 @@ function enviarLoteDocumentos() {
       });
     });
   }, Promise.resolve()).then(function () {
+    var okN = total - falhas.length;
+    if (!modalVivo('dl-overlay', ger)) { /* modal já é outra abertura: só avisa */
+      avisar(falhas.length ? (okN + ' de ' + total + ' enviado(s). Falharam: ' + falhas.map(function (f) { return f.item.matricula + ' (' + f.erro + ')'; }).join(', '))
+        : (okN + ' documento(s) enviado(s) para assinatura digital!'));
+      return;
+    }
     _dlEnviando = false;
     setBtnLoading(btn, false, 'Enviar para Assinatura Digital');
     progresso.style.display = 'none';
@@ -3102,12 +3148,14 @@ function _docCargoToggle(cargo, tipoId, aplica) {
   var call = aplica
     ? SB.rpc('doc_tipos_cargo_excecao_excluir', { p_tipo_id: tipoId, p_cargo: cargo })
     : SB.rpc('doc_tipos_cargo_excecao_salvar', { p_tipo_id: tipoId, p_cargo: cargo, p_aplica: false });
+  _docCargoEnvios++;
   call.then(function (r) {
     if (r.error) { alert('Erro ao salvar:\n' + r.error.message); return; }
     docCargoExcecoes = (docCargoExcecoes || []).filter(function (e) { return !(e.cargo === cargo && e.tipo_id === tipoId); });
     if (!aplica) docCargoExcecoes.push(r.data);
     renderDocGestao();
-  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); });
+  }, function (err) { alert('Erro de conexão:\n' + (err && err.message || err)); })
+    .finally(function () { _docCargoEnvios--; });
 }
 
 // Busca por nome — re-renderiza só a tabela (mantém o foco do input).
@@ -3670,44 +3718,41 @@ function fmtDateBR(s) {
   var yyyy = d.getFullYear();
   return dd+'/'+mm+'/'+yyyy;
 }
-// ─── Loading de botão (skill botoes §2) ──────────────────────────────────────
-function setBtnLoading(btn, on, label) {
-  if (typeof btn === 'string') btn = document.getElementById(btn);
-  if (!btn) return;
-  var l = btn.querySelector('.btn-label');
-  if (!l) {
-    var t = btn.textContent.trim();
-    btn.innerHTML = '<span class="btn-spin"></span><span class="btn-label"></span>';
-    l = btn.querySelector('.btn-label'); l.textContent = t;
-  } else if (!btn.querySelector('.btn-spin')) {
-    l.insertAdjacentHTML('beforebegin', '<span class="btn-spin"></span>');
-  }
-  if (label != null) l.textContent = label;
-  btn.disabled = !!on;
-  btn.classList.toggle('is-loading', !!on);
-}
-
 // ─── Loading / Error ──────────────────────────────────────────────────────────
 /* MODAL — skill modal-formulario */
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
+/* Botão: assinatura única (btn = elemento ou id) */
+function setBtnLoading(btn, on, label){
+  if (typeof btn === 'string') btn = document.getElementById(btn);
+  if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
+  btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
+}
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
   var g = document.getElementById(campoId).closest('.form-group');
@@ -3728,6 +3773,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -3742,7 +3788,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 

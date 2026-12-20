@@ -1950,22 +1950,24 @@ function enviarFerias() {
   }
   var btn = document.getElementById('btn-enviar-ferias');
   showModalError('mf-erro', '');
+  var ger = modalGer('mf-overlay'); /* número desta abertura: resposta atrasada não mexe no modal reaberto */
   setBtnLoading(btn, true, 'Agendando…');
   _postFerias(payload)
     .then(function(res) {
-      setBtnLoading(btn, false, 'Agendar');
-      if (!(res && res.ok)) { showModalError('mf-erro', 'Erro: ' + ((res && res.erro) || 'falha ao agendar')); return; }
+      var vivo = modalVivo('mf-overlay', ger);
+      if (!(res && res.ok)) { var msg = 'Erro: ' + ((res && res.erro) || 'falha ao agendar'); if (!vivo) { avisar(msg); return; } setBtnLoading(btn, false, 'Agendar'); showModalError('mf-erro', msg); return; }
       var p = _feriasCache.filter(function(x){ return x.mt === mt && x.ini_aqui === iniAqui; })[0];
       if (p) {
         p.frac = res.frac || frac; p.abono = payload.abono; p.obs = obs || null; p.aprovado = 'Sim';
         p.situacao = 'agendada'; p.direito = String(res.direito || _dirDias);
         for (var k = 1; k <= 3; k++) { p['ini' + k] = payload['ini' + k] || null; p['fim' + k] = payload['fim' + k] || null; }
       }
-      closeFeriasModal();
+      if (vivo) { setBtnLoading(btn, false, 'Agendar'); closeFeriasModal(); }
       avisar('Férias agendadas e enviadas ao RH');
       updateAll();
     })
     .catch(function(){
+      if (!modalVivo('mf-overlay', ger)) { avisar('Erro de rede'); return; }
       setBtnLoading(btn, false, 'Agendar');
       showModalError('mf-erro', 'Erro de rede');
     });
@@ -1975,29 +1977,35 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeDrawer(
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2812,7 +2820,7 @@ function abrirAjusteRH(mt, iniAqui) {
   setBtnLoading('aj-salvar', false, 'Salvar');
   openModal('aj-overlay');
 }
-function fecharAjusteRH() { closeModal('aj-overlay'); _ajData = null; }
+function fecharAjusteRH() { closeModal('aj-overlay'); if (document.getElementById('aj-overlay').classList.contains('open')) return; /* "Salvando…": não fecha nem limpa */ _ajData = null; }
 function salvarAjusteRH() {
   if (!_ajData) return;
   var v = document.getElementById('aj-tipo').value;
@@ -2831,15 +2839,16 @@ function salvarAjusteRH() {
   if (payload.tipo !== 'automatico' && !motivo) return;
   var btn = document.getElementById('aj-salvar');
   showModalError('aj-erro', '');
+  var ger = modalGer('aj-overlay'); /* número desta abertura */
   setBtnLoading(btn, true, 'Salvando…');
   _postFerias(payload).then(function(res){
-    setBtnLoading(btn, false, 'Salvar');
-    if (!(res && res.ok)) { showModalError('aj-erro', 'Erro: ' + ((res && res.erro) || 'falha ao salvar')); return; }
-    fecharAjusteRH();
+    var vivo = modalVivo('aj-overlay', ger);
+    if (!(res && res.ok)) { var msg = 'Erro: ' + ((res && res.erro) || 'falha ao salvar'); if (!vivo) { avisar(msg); return; } setBtnLoading(btn, false, 'Salvar'); showModalError('aj-erro', msg); return; }
+    if (vivo) { setBtnLoading(btn, false, 'Salvar'); fecharAjusteRH(); }
     avisar(v === 'cancelar_agendamento' ? 'Agendamento cancelado — o período voltou para pendente'
       : v === 'ciclo' ? 'Ciclo ajustado — os períodos foram refeitos' : 'Ajuste salvo');
     fetchFeriasOnStart().then(function(){ updateAll(); });   // recarrega: o banco recalcula direito e situação
-  }).catch(function(){ setBtnLoading(btn, false, 'Salvar'); showModalError('aj-erro', 'Erro de rede'); });
+  }).catch(function(){ if (!modalVivo('aj-overlay', ger)) { avisar('Erro de rede'); return; } setBtnLoading(btn, false, 'Salvar'); showModalError('aj-erro', 'Erro de rede'); });
 }
 
 function fetchFeriasOnStart() {
@@ -3997,17 +4006,19 @@ window.toggleFta = toggleFta;
     if (!f) return;
     if (!f.colab.matricula) { showModalError('av-err', 'Colaborador sem matrícula cadastrada — não é possível enviar.'); return; }
 
+    var ger = modalGer('mf-aviso-overlay'); /* número desta abertura */
     setBtnLoading('av-btn-assinar', true, 'Enviando…');
     _avCarregarTipoId().then(function(tipoId) {
       if (!tipoId) throw new Error('Tipo "Aviso de Gozo de Férias" não encontrado no catálogo (dp_rh.doc_tipos).');
       return _avEnviarUmAviso(f.colab, f.bloco, f.dataEmit, f.cidade, tipoId);
     }).then(function() {
-      setBtnLoading('av-btn-assinar', false, 'Enviar para Assinatura Digital');
-      fecharModalAvisoFerias();
+      if (modalVivo('mf-aviso-overlay', ger)) { setBtnLoading('av-btn-assinar', false, 'Enviar para Assinatura Digital'); fecharModalAvisoFerias(); }
       avisar('Aviso de Gozo de Férias enviado — pendente de assinatura.');
     }, function(err2) {
+      var msg = 'Erro ao enviar: ' + (err2 && err2.message || err2);
+      if (!modalVivo('mf-aviso-overlay', ger)) { avisar(msg); return; }
       setBtnLoading('av-btn-assinar', false, 'Enviar para Assinatura Digital');
-      showModalError('av-err', 'Erro ao enviar: ' + (err2 && err2.message || err2));
+      showModalError('av-err', msg);
     });
   };
 
@@ -4023,6 +4034,7 @@ window.toggleFta = toggleFta;
     var total = boxes.length;
     var ok = 0;
     var erros = [];
+    var ger = modalGer('mf-aviso-overlay'); /* número desta abertura */
     setBtnLoading('av-btn-assinar', true, 'Enviando 0/' + total + '…');
     _avCarregarTipoId().then(function(tipoId) {
       if (!tipoId) throw new Error('Tipo "Aviso de Gozo de Férias" não encontrado no catálogo (dp_rh.doc_tipos).');
@@ -4042,21 +4054,25 @@ window.toggleFta = toggleFta;
           }, function(err2) {
             erros.push(nomeTxt + ' — ' + (err2 && err2.message || err2));
           }).then(function() {
-            setBtnLoading('av-btn-assinar', true, 'Enviando ' + (idx + 1) + '/' + total + '…');
+            if (modalVivo('mf-aviso-overlay', ger)) setBtnLoading('av-btn-assinar', true, 'Enviando ' + (idx + 1) + '/' + total + '…');
           });
         });
       }, Promise.resolve());
     }).then(function() {
+      var msgFalha = ok + ' de ' + total + ' enviado(s) com sucesso. Falha em: ' + erros.join(' · ');
+      if (!modalVivo('mf-aviso-overlay', ger)) { avisar(!erros.length ? ok + ' aviso(s) de gozo de férias enviado(s) — pendente(s) de assinatura.' : msgFalha); return; }
       setBtnLoading('av-btn-assinar', false, 'Enviar para Assinatura Digital');
       if (!erros.length) {
         fecharModalAvisoFerias();
         avisar(ok + ' aviso(s) de gozo de férias enviado(s) — pendente(s) de assinatura.');
       } else {
-        showModalError('av-err', ok + ' de ' + total + ' enviado(s) com sucesso. Falha em: ' + erros.join(' · '));
+        showModalError('av-err', msgFalha);
       }
     }, function(err2) {
+      var msg = 'Erro ao enviar: ' + (err2 && err2.message || err2);
+      if (!modalVivo('mf-aviso-overlay', ger)) { avisar(msg); return; }
       setBtnLoading('av-btn-assinar', false, 'Enviar para Assinatura Digital');
-      showModalError('av-err', 'Erro ao enviar: ' + (err2 && err2.message || err2));
+      showModalError('av-err', msg);
     });
   }
 })();

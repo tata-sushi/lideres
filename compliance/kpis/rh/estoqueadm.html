@@ -2022,6 +2022,7 @@ function doSubmit() {
 
   lastRows = rows; lastMeta = meta;
 
+  var ger = modalGer('overlay'); /* número desta abertura: resposta atrasada não mexe no modal reaberto */
   setLoad(true);
   comSupa(function(supa) {
     var SAIDA_TIPOS = ['Transferência','Perda/Furto','Reposição Periódica','Ajuste de Inventário'];
@@ -2045,7 +2046,9 @@ function doSubmit() {
     });
     supa.schema('tata_plus').rpc('estoque_admin_gravar', { movimentos: payload })
       .then(function(res) {
-        if (res.error) { showModalError('overlay-erro', 'Erro ao gravar: ' + res.error.message); setLoad(false); return; }
+        var vivo = modalVivo('overlay', ger);
+        if (res.error) { if (!vivo) { avisar('Erro ao gravar: ' + res.error.message); return; } showModalError('overlay-erro', 'Erro ao gravar: ' + res.error.message); setLoad(false); return; }
+        if (!vivo) { setTimeout(function(){ loadFromSheets(true); }, 800); avisar(rows.length + (rows.length===1?' item gravado.':' itens gravados.')); return; }
         // Fica no modal com o banner de sucesso (em vez de fechar direto) — dá pra
         // imprimir ou mandar o recibo pra assinatura digital. Imprimir vale pra
         // qualquer lançamento; assinatura digital só quando tem um colaborador
@@ -2058,7 +2061,7 @@ function doSubmit() {
         setTimeout(function(){ loadFromSheets(true); }, 800);
         setLoad(false);
       })
-      .catch(function() { showModalError('overlay-erro', 'Erro de conexão.'); setLoad(false); });
+      .catch(function() { if (!modalVivo('overlay', ger)) { avisar('Erro de conexão.'); return; } showModalError('overlay-erro', 'Erro de conexão.'); setLoad(false); });
   });
 }
 
@@ -2066,29 +2069,35 @@ function doSubmit() {
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2355,14 +2364,16 @@ function _estSetLoadingRecibo(loading, label) {
 function enviarReciboParaAssinatura() {
   if (!lastMeta || !lastMeta.matricula) { showModalError('overlay-erro', 'Sem matrícula do colaborador — não é possível enviar pra assinatura.'); return; }
   showModalError('overlay-erro', '');
+  var ger = modalGer('overlay');
   _estSetLoadingRecibo(true, 'Enviando…');
   _estEnviarTermoDigital(lastMeta, lastRows).then(function() {
-    _estSetLoadingRecibo(false, 'Enviar para Assinatura Digital');
-    closeModal('overlay');
+    if (modalVivo('overlay', ger)) { _estSetLoadingRecibo(false, 'Enviar para Assinatura Digital'); closeModal('overlay'); }
     avisar('Recibo enviado para assinatura digital!');
   }, function(err) {
+    var msg = 'Erro ao enviar: ' + (err && err.message || err);
+    if (!modalVivo('overlay', ger)) { avisar(msg); return; }
     _estSetLoadingRecibo(false, 'Enviar para Assinatura Digital');
-    showModalError('overlay-erro', 'Erro ao enviar: ' + (err && err.message || err));
+    showModalError('overlay-erro', msg);
   });
 }
 

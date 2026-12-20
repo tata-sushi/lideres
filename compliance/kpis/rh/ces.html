@@ -2189,29 +2189,35 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -3874,6 +3880,7 @@ function cesSubmitEdit() {
   var cargo = document.getElementById("em-cargo").value.trim();
   if (!cargo) { _cesShowError('ces-edit-error', 'Informe o nome do cargo.'); return; }
   _cesClearError('ces-edit-error');
+  var ger = modalGer('ces-edit-overlay');
   setBtnLoading('ces-modal-save-btn', true, 'Salvando…');
   // cargo_id vazio => o RPC gera o slug (cargo-departamento-unidade)
   SB.schema('tata_plus').rpc('cargos_salvar', {
@@ -3892,15 +3899,18 @@ function cesSubmitEdit() {
     p_obs:            document.getElementById("em-obs").value.trim()
   }).then(function(res) {
     if (res.error) {
+      if (!modalVivo('ces-edit-overlay', ger)) { avisar('Erro ao salvar: ' + res.error.message); return; }
       setBtnLoading('ces-modal-save-btn', false, 'Salvar');
       _cesShowError('ces-edit-error', 'Erro ao salvar: ' + res.error.message);
       return;
     }
+    csSyncSheets();
+    if (!modalVivo('ces-edit-overlay', ger)) { avisar('Cargo salvo.'); return; }
     setBtnLoading('ces-modal-save-btn', false, 'Salvar');
     closeEditModal();
-    csSyncSheets();
     avisar('Cargo salvo.');
   }, function() {
+    if (!modalVivo('ces-edit-overlay', ger)) { avisar('Erro ao salvar. Tente novamente.'); return; }
     setBtnLoading('ces-modal-save-btn', false, 'Salvar');
     _cesShowError('ces-edit-error', 'Erro ao salvar. Tente novamente.');
   });
@@ -3975,6 +3985,7 @@ function cesSubmitObs() {
   if (!SB) { _cesShowError('ces-obs-error', 'Supabase indisponível. Recarregue a página.'); return; }
   var loja = _obsLojas[_obsLojaSel];
   _cesClearError('ces-obs-error');
+  var ger = modalGer('ces-obs-overlay');
   setBtnLoading('ces-obs-save-btn', true, 'Salvando…');
   // grava com histórico: linha nova por dia (vigente_desde), sobrescreve a de hoje
   SB.schema('tata_plus').rpc('cargos_loja_pontos_salvar', {
@@ -3986,15 +3997,18 @@ function cesSubmitObs() {
     p_valor_pt_premio:  document.getElementById("obs-pt-prem").value
   }).then(function(res) {
     if (res.error) {
+      if (!modalVivo('ces-obs-overlay', ger)) { avisar('Erro ao salvar: ' + res.error.message); return; }
       setBtnLoading('ces-obs-save-btn', false, 'Salvar');
       _cesShowError('ces-obs-error', 'Erro ao salvar: ' + res.error.message);
       return;
     }
+    csSyncSheets();
+    if (!modalVivo('ces-obs-overlay', ger)) { avisar('Parâmetros salvos.'); return; }
     setBtnLoading('ces-obs-save-btn', false, 'Salvar');
     closeObsModal();
-    csSyncSheets();
     avisar('Parâmetros salvos.');
   }, function() {
+    if (!modalVivo('ces-obs-overlay', ger)) { avisar('Erro ao salvar. Tente novamente.'); return; }
     setBtnLoading('ces-obs-save-btn', false, 'Salvar');
     _cesShowError('ces-obs-error', 'Erro ao salvar. Tente novamente.');
   });

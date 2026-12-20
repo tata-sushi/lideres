@@ -740,31 +740,35 @@ function setTab(t){
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay.
-   _aoFechar: modal cujo fechar tem limpeza própria da página (o ✕ chama a mesma função). */
-var _aoFechar = {};
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) { if (_aoFechar[topo.id]) _aoFechar[topo.id](); else closeModal(topo.id); }
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -1077,30 +1081,37 @@ function closeInfoGrafico(){ closeModal('info-overlay'); }
     $('ed-salvar').disabled = on || !ED || !Object.keys(ED.mud).length;
   }
   window.fecharEditar = function () {
-    closeModal('ov-editar'); ED = null;
+    closeModal('ov-editar');
+    if ($('ov-editar').classList.contains('open')) return;   // "Salvando…": o ✕ não fecha
+    ED = null;
   };
-  _aoFechar['ov-editar'] = window.fecharEditar;
   window.salvarEditar = function () {
     if (!ED || !SUPA) return;
     var inc = [], tir = [], ed = ED;
     Object.keys(ed.mud).forEach(function (m) { (ed.mud[m] ? inc : tir).push(m); });
     if (!inc.length && !tir.length) return;
-    mostrarErro(''); btnSalvar(true);
+    mostrarErro('');
+    var ger = modalGer('ov-editar');   // resposta atrasada não mexe no modal reaberto
+    btnSalvar(true);
     var rot = ed.it ? ed.it.label : ed.pg.label;
     SUPA.schema('tata_plus').rpc('gov_auditoria_salvar', { p_tipo: ed.tipo, p_item: ed.it ? ed.it.id : ed.pg.id, p_incluir: inc, p_tirar: tir })
       .then(function (r) {
         if (r.error || !r.data || !r.data.ok) {
-          btnSalvar(false);
           var e = r.error || {};
-          mostrarErro(e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')
+          var msg = e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')
             ? 'A gravação ainda não está ativa no banco. Nada foi alterado.'
-            : 'Não foi possível salvar' + (e.message ? ': ' + e.message : '') + '. Tente de novo.');
+            : 'Não foi possível salvar' + (e.message ? ': ' + e.message : '') + '. Tente de novo.';
+          if (!modalVivo('ov-editar', ger)) { avisar(msg); return; }
+          btnSalvar(false);
+          mostrarErro(msg);
           return;
         }
-        window.fecharEditar();
-        avisar('Salvo em "' + rot + '": ' + plural(inc.length, 'incluído', 'incluídos') + ' · ' + plural(tir.length, 'retirado', 'retirados') + '.');
+        var ok = 'Salvo em "' + rot + '": ' + plural(inc.length, 'incluído', 'incluídos') + ' · ' + plural(tir.length, 'retirado', 'retirados') + '.';
+        if (modalVivo('ov-editar', ger)) { btnSalvar(false); window.fecharEditar(); }   // tira o loading ANTES de fechar
+        avisar(ok);
         carregar(true);
       }, function () {
+        if (!modalVivo('ov-editar', ger)) { avisar('Sem conexão. Tente de novo.'); return; }
         btnSalvar(false);
         mostrarErro('Sem conexão. Tente de novo.');
       });
@@ -1213,31 +1224,37 @@ function closeInfoGrafico(){ closeModal('info-overlay'); }
   }
   window.fecharPessoa = function () {
     var sujo = PE && PE.sujo;
-    closeModal('ov-pessoa'); PE = null;
+    closeModal('ov-pessoa');
+    if ($('ov-pessoa').classList.contains('open')) return;   // "Salvando…": o ✕ não fecha
+    PE = null;
     if (sujo) carregar(true);
   };
-  _aoFechar['ov-pessoa'] = window.fecharPessoa;
+
   window.salvarPessoa = function () {
     if (!PE || !SUPA) return;
     var lista = mudancasPessoa(); if (!lista.length) return;
-    var m = PE.m, nome = PES[m].nome, i = 0;
+    var m = PE.m, nome = PES[m].nome, i = 0, pe = PE;
+    var ger = modalGer('ov-pessoa');   // resposta atrasada não mexe no modal reaberto
     peErro(''); peBtn(true);
     function proximo() {
       if (i >= lista.length) {
-        PE.sujo = false; window.fecharPessoa();
-        avisar('Salvo para ' + nome + ': ' + plural(lista.length, 'mudança', 'mudanças') + '.');
+        var ok = 'Salvo para ' + nome + ': ' + plural(lista.length, 'mudança', 'mudanças') + '.';
+        if (modalVivo('ov-pessoa', ger)) { pe.sujo = false; peBtn(false); window.fecharPessoa(); }   // tira o loading ANTES de fechar
+        avisar(ok);
         carregar(true); return;
       }
       var c = lista[i++];
       SUPA.schema('tata_plus').rpc('gov_auditoria_salvar', { p_tipo: c[0], p_item: c[1], p_incluir: c[2] ? [m] : [], p_tirar: c[2] ? [] : [m] })
         .then(function (r) {
           if (r.error || !r.data || !r.data.ok) { parou((r.error && r.error.message) || ''); return; }
-          PE.sujo = true; proximo();
+          pe.sujo = true; proximo();
         }, function () { parou('sem conexão'); });
     }
     function parou(msg) {
+      var txt = 'Parou na mudança ' + i + ' de ' + lista.length + (msg ? ' (' + msg + ')' : '') + '. As anteriores foram salvas: feche e abra de novo para conferir.';
+      if (!modalVivo('ov-pessoa', ger)) { avisar(txt); carregar(true); return; }
       peBtn(false);
-      peErro('Parou na mudança ' + i + ' de ' + lista.length + (msg ? ' (' + msg + ')' : '') + '. As anteriores foram salvas: feche e abra de novo para conferir.');
+      peErro(txt);
     }
     proximo();
   };

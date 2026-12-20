@@ -1021,31 +1021,35 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay.
-   _aoFechar: modal cujo fechar tem limpeza própria da página (o ✕ chama a mesma função). */
-var _aoFechar = {};
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) { if (_aoFechar[topo.id]) _aoFechar[topo.id](); else closeModal(topo.id); }
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2395,7 +2399,6 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
     closeModal('photoLightbox');
     document.getElementById('photoLightboxImg').src = '';
   };
-  _aoFechar['photoLightbox'] = window.closePhotoLightbox;
 
   // ============================================
   // RESPONSIVO
@@ -2507,7 +2510,7 @@ window.openDrawer = function() {
     document.body.style.overflow = '';
   };
 
-  /* Esc dos modais: listener único da skill modal-formulario (fecha o de cima). Aqui só o drawer. */
+  /* Esc não fecha modal (skill modal-formulario). Aqui só o drawer. */
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape' && document.getElementById('drawer').classList.contains('open')) closeDrawer();
   });
@@ -2599,6 +2602,7 @@ window.openDrawer = function() {
     var ok = true;
     FU.forEach(function(r){ r.matErr = !MAT_RE.test(String(r.mat||'').trim()); if (r.matErr) ok = false; });
     if (!ok){ render(); return; }
+    var ger = modalGer('fu-overlay');   // resposta atrasada não mexe no modal reaberto
     busy = true; render();
     var TP = client.schema('tata_plus');
     for (var i=0;i<FU.length;i++){
@@ -2621,7 +2625,8 @@ window.openDrawer = function() {
       render();
     }
     busy = false;
-    if (FU.length && FU.every(function(r){ return r.ok; })){ var n = FU.length; fechar(); avisar(n > 1 ? n + ' fotos salvas.' : 'Foto salva.'); return; }
+    if (!modalVivo('fu-overlay', ger)) { avisar('Envio de fotos concluído.'); return; }
+    if (FU.length && FU.every(function(r){ return r.ok; })){ var n = FU.length; render(); fechar(); avisar(n > 1 ? n + ' fotos salvas.' : 'Foto salva.'); return; }
     render();
   }
 
@@ -2643,7 +2648,7 @@ window.openDrawer = function() {
     var i = +b.getAttribute('data-rm');
     if (FU[i]){ if (FU[i].url) URL.revokeObjectURL(FU[i].url); FU.splice(i,1); render(); }
   });
-  _aoFechar['fu-overlay'] = fechar;   /* Esc: listener único da skill modal-formulario */
+
 
   // Visibilidade do botão fica a cargo do gate.js (data-aba-id → gov_minhas_abas_bloqueadas):
   // escondido por padrão, liberado por pessoa no painel admin; admin vê sempre.

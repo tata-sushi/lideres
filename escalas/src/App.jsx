@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Download, Plus, X, UserPlus, ChevronLeft, ChevronRight, Printer, Save, ClipboardList, LayoutGrid, BarChart2, Clock, Flame } from 'lucide-react';
 import { carregarEscala, salvarEscala, carregarColaboradores, carregarFerias, salvarFerias, salvarExtras, carregarHorarios, salvarHorarios } from './api.js';
 
@@ -484,17 +484,11 @@ function useTravaScroll() {
   }, []);
 }
 
-function ModalFerias({ colab, ferias, onClose, onAdd, onRemove, confirmar, confirmando }) {
+// Fecha só no ✕ (Esc e clique fora não fecham). Adicionar/remover período não esperam o servidor (sem loading).
+function ModalFerias({ colab, ferias, onClose, onAdd, onRemove, confirmar }) {
   const [ini, setIni] = useState('');
   const [fim, setFim] = useState('');
   useTravaScroll();
-
-  // Esc fecha o de cima: com a confirmação aberta, quem fecha é ela
-  useEffect(() => {
-    const fn = (e) => { if (e.key === 'Escape' && !confirmando) onClose(); };
-    document.addEventListener('keydown', fn);
-    return () => document.removeEventListener('keydown', fn);
-  }, [onClose, confirmando]);
 
   if (!colab) return null;
 
@@ -566,26 +560,23 @@ function ModalFerias({ colab, ferias, onClose, onAdd, onRemove, confirmar, confi
   );
 }
 
-// Confirmação no lugar de confirm() (skill modal-formulario §3.2): pequena, z-index 400, fecha no ✕ e no Esc
+// Confirmação no lugar de confirm() (skill modal-formulario §3.2): pequena, z-index 400, fecha só no ✕
+// (Esc não fecha; o ✕ fica travado enquanto a ação roda). onClose(ger) só fecha a confirmação desta abertura:
+// a resposta atrasada de uma confirmação antiga não fecha a nova; o erro dela vira aviso.
 function Confirmar({ opt, onClose }) {
   const [rodando, setRodando] = useState(false);
   useTravaScroll();
-  useEffect(() => {
-    const fn = (e) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', fn);
-    return () => document.removeEventListener('keydown', fn);
-  }, [onClose]);
   const clique = () => {
     if (rodando) return;
     setRodando(true);
     Promise.resolve().then(opt.acao)
-      .then(() => { setRodando(false); onClose(); })
-      .catch((err) => { console.error(err); setRodando(false); onClose(); setTimeout(() => alert('Não foi possível concluir. Tente de novo.'), 50); });
+      .then(() => { setRodando(false); onClose(opt._ger); })
+      .catch((err) => { console.error(err); setRodando(false); onClose(opt._ger); setTimeout(() => alert('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.')), 50); });
   };
   return (
     <div className="confirm-overlay open" role="alertdialog" aria-modal="true" aria-labelledby="ov-confirmar-titulo">
       <div className="confirm-modal">
-        <button className="confirm-close" onClick={onClose} aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <button className="confirm-close" onClick={()=>{ if (!rodando) onClose(opt._ger); }} disabled={rodando} aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         <div className="confirm-body">
           {opt.perigo && <div className="confirm-icon"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></div>}
           <div className="confirm-title" id="ov-confirmar-titulo">{opt.titulo}</div>
@@ -617,7 +608,10 @@ export default function EscalaPainel() {
   const [slotDestacado, setSlotDestacado] = useState(null);
   const [ferias, setFerias] = useState([]);
   const [feriasModalColab, setFeriasModalColab] = useState(null);
-  const [confirmacao, setConfirmacao] = useState(null); // {titulo, texto, botao, gerundio, perigo, acao}
+  const [confirmacao, setConfirmacaoEstado] = useState(null); // {titulo, texto, botao, gerundio, perigo, acao, _ger}
+  const confGer = useRef(0); // cada confirmação aberta tem um número
+  const setConfirmacao = (opt) => setConfirmacaoEstado(opt ? { ...opt, _ger: ++confGer.current } : null);
+  const fecharConfirmacao = (ger) => setConfirmacaoEstado(c => (c && c._ger === ger) ? null : c); // resposta atrasada não fecha a nova
   // LOADING — skill carregamento §6: contador de cargas; 1 = já nasce mostrando (a carga inicial)
   const [carregando, setCarregando] = useState(1);
   const fimCarga = () => setCarregando(n => Math.max(0, n - 1));
@@ -1879,12 +1873,11 @@ export default function EscalaPainel() {
           onAdd={adicionarFerias}
           onRemove={removerFerias}
           confirmar={setConfirmacao}
-          confirmando={!!confirmacao}
         />
       )}
 
       {/* CONFIRMAÇÃO (no lugar de confirm()) */}
-      {confirmacao && <Confirmar opt={confirmacao} onClose={()=>setConfirmacao(null)}/>}
+      {confirmacao && <Confirmar key={confirmacao._ger} opt={confirmacao} onClose={fecharConfirmacao}/>}
 
       {/* LOADING OVERLAY — skill carregamento */}
       <div className={'loading-overlay' + (carregando > 0 ? ' show' : '')} id="loading-overlay" role="status" aria-live="polite">

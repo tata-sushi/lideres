@@ -1509,33 +1509,39 @@ function esc(v) {
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima (pelo próprio ✕, que já chama o fechar da página). NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (!topo) return;
-  var x = topo.querySelector('.modal-close, .confirm-close');
-  if (x) x.click(); else closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: depois de fechar o modal */
+
 /* Confirmação no lugar de confirm(): um #ov-confirmar por página, reaproveitado */
 var _confirmarAcao = null, _confirmarId = 0;
 function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio, perigo, acao: function(){ return promise; }} */
@@ -1548,6 +1554,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -1562,7 +1569,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -4866,16 +4873,19 @@ window.toggleFta = toggleFta;
       var m = montarCtx(sel.value, colabNome);
       if (m.erro) { _admShowError('Colaborador sem matrícula cadastrada — não é possível salvar.'); return; }
 
+      var ger = modalGer('adm-overlay');
       _admSetLoadingSalvar(true, 'Enviando…');
       _admCarregarDocTipos().then(function(mapaTipoId) {
         return termos.reduce(function(promise, doc) {
           return promise.then(function() { return _admSalvarUmTermo(doc, m.ctx, mapaTipoId); });
         }, Promise.resolve());
       }).then(function() {
+        if (!modalVivo('adm-overlay', ger)) { avisar(termos.length + ' termo(s) salvo(s) — pendente(s) de assinatura.'); return; } /* modal já é outro */
         _admSetLoadingSalvar(false, 'Enviar para Assinatura Digital');
         closeModalAdmissao();
         alert(termos.length + ' termo(s) salvo(s) — pendente(s) de assinatura.');
       }, function(err) {
+        if (!modalVivo('adm-overlay', ger)) { avisar('Erro ao salvar: ' + (err && err.message || err)); return; }
         _admSetLoadingSalvar(false, 'Enviar para Assinatura Digital');
         _admShowError('Erro ao salvar: ' + (err && err.message || err));
       });
@@ -4886,6 +4896,7 @@ window.toggleFta = toggleFta;
     var total = colabCheckboxes.length;
     var ok = 0;
     var erros = [];
+    var ger = modalGer('adm-overlay');
     _admSetLoadingSalvar(true, 'Enviando 0/' + total + '…');
     _admCarregarDocTipos().then(function(mapaTipoId) {
       return colabCheckboxes.reduce(function(promise, cb, idx) {
@@ -4902,11 +4913,16 @@ window.toggleFta = toggleFta;
           }, function(err) {
             erros.push(colabNomeTxt + ' — ' + (err && err.message || err));
           }).then(function() {
-            _admSetLoadingSalvar(true, 'Enviando ' + (idx + 1) + '/' + total + '…');
+            if (modalVivo('adm-overlay', ger)) _admSetLoadingSalvar(true, 'Enviando ' + (idx + 1) + '/' + total + '…');
           });
         });
       }, Promise.resolve());
     }).then(function() {
+      if (!modalVivo('adm-overlay', ger)) { /* modal já é outro: não mexe nele */
+        avisar(erros.length ? (ok + ' de ' + total + ' colaborador(es) processado(s) com sucesso. Falha em: ' + erros.join(' · '))
+                            : (ok + ' colaborador(es) processado(s) — ' + termos.length + ' termo(s) cada, pendente(s) de assinatura.'));
+        return;
+      }
       _admSetLoadingSalvar(false, 'Enviar para Assinatura Digital');
       if (!erros.length) {
         closeModalAdmissao();
@@ -4915,6 +4931,7 @@ window.toggleFta = toggleFta;
         _admShowError(ok + ' de ' + total + ' colaborador(es) processado(s) com sucesso. Falha em: ' + erros.join(' · '));
       }
     }, function(err) {
+      if (!modalVivo('adm-overlay', ger)) { avisar('Erro ao salvar: ' + (err && err.message || err)); return; }
       _admSetLoadingSalvar(false, 'Enviar para Assinatura Digital');
       _admShowError('Erro ao salvar: ' + (err && err.message || err));
     });
@@ -4982,6 +4999,7 @@ window.toggleFta = toggleFta;
       _admShowError('Selecione a unidade/CNPJ da Ficha de Registro de Empregados.'); return;
     }
 
+    var gerPdf = modalGer('adm-overlay');
     _admSetLoading(true, 'Gerando…');
 
     var _epiDocSel  = checked.find(function(cb){ return cb.value === 'lista_epis'; });
@@ -5185,7 +5203,11 @@ window.toggleFta = toggleFta;
     } // end _buildPages
 
     if (_epiDocSel) {
-      _admRenderEpiPages([1, 2, _epiPageNum], function(imgs) { _buildPages(imgs); }, function(err) {
+      _admRenderEpiPages([1, 2, _epiPageNum], function(imgs) {
+        if (!modalVivo('adm-overlay', gerPdf)) { avisar('O modal foi reaberto antes do PDF ficar pronto. Gere de novo.'); return; } /* modal já é outro */
+        _buildPages(imgs);
+      }, function(err) {
+        if (!modalVivo('adm-overlay', gerPdf)) { avisar('Não foi possível carregar a lista de uniformes/EPIs. (' + (err && err.message || 'erro desconhecido') + ')'); return; }
         _admSetLoading(false, 'Gerar PDF');
         _admShowError('Não foi possível carregar a lista de uniformes/EPIs. Desmarque essa opção ou tente novamente. (' + (err && err.message || 'erro desconhecido') + ')');
       });
@@ -5469,6 +5491,9 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
 
   var _rows = [], _token = null, _ficha = null;
   function _fichaErro(msg){ showModalError('adm-ficha-erro', msg); }   /* erro de ação dentro da ficha: banner .modal-error */
+  /* volta de um envio da ficha: se a ficha foi fechada/reaberta, o erro vira aviso e o modal novo não é tocado */
+  function _fichaVolta(ger, msgErro){ if (modalVivo('adm-ficha-ov', ger)) { if (msgErro != null) _fichaErro(msgErro); return true; } if (msgErro) avisar(msgErro); return false; }
+  var _fichaPend = 0;   /* envios da ficha sem botão em loading (checkbox, salvar/incluir inline): travam o ✕ */
   // ícones dos botões só-ícone (skill botoes §3): olho = abrir/ver · lápis = editar · lixeira = excluir · X = cancelar
   var SVG_OLHO = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
   var SVG_LAPIS = '<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
@@ -5690,7 +5715,12 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     openModal('adm-ficha-ov');
     comLoading(_carregarFicha());
   };
-  window._admFecharFicha = function(){ closeModal('adm-ficha-ov'); _ficha=null; renderPendentesPage(); };
+  window._admFecharFicha = function(){
+    if (_fichaPend > 0) return; /* envio em andamento: o ✕ não fecha */
+    closeModal('adm-ficha-ov');
+    if (document.getElementById('adm-ficha-ov').classList.contains('open')) return; /* recusou (botão carregando) */
+    _ficha=null; renderPendentesPage();
+  };
 
   function _carregarFicha(){
     return TP(function(t){ return t.rpc('admissao_ficha_get',{p_token:_token}); }).then(function(r){
@@ -5751,8 +5781,10 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   }
 
   window._admValidar = function(id, val){
-    TP(function(t){ return t.rpc('admissao_item_validar',{p_id:id,p_validado:val,p_obs:null}); }).then(function(r){
-      if(r.error){ _fichaErro('Erro: '+r.error.message); return; }
+    var ger=modalGer('adm-ficha-ov'); _fichaPend++;
+    TP(function(t){ return t.rpc('admissao_item_validar',{p_id:id,p_validado:val,p_obs:null}); }).finally(function(){ _fichaPend--; }).then(function(r){
+      if(r.error){ _fichaVolta(ger, 'Erro: '+r.error.message); return; }
+      if(!_fichaVolta(ger)) return;
       var el=document.getElementById('adm-it-'+id); if(el) el.classList.toggle('ok', !!val);
       var it=(_ficha.respostas||[]).filter(function(x){return String(x.id)===String(id);})[0]; if(it) it.validado=val;
       var nv=(_ficha.respostas||[]).filter(function(x){return x.validado;}).length;
@@ -5770,18 +5802,24 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   };
   window._admSalvarEdit = function(id){
     var ta=document.getElementById('adm-ed-'+id); if(!ta) return; var v=ta.value;
-    TP(function(t){ return t.rpc('admissao_item_salvar',{p_id:id,p_token:_token,p_grupo:null,p_campo:null,p_valor:v,p_ordem:null,p_sentido:null}); }).then(function(r){
+    var ger=modalGer('adm-ficha-ov'); var bt=ta.parentNode.querySelector('.btn'); _fichaPend++; setBtnLoading(bt, true);
+    TP(function(t){ return t.rpc('admissao_item_salvar',{p_id:id,p_token:_token,p_grupo:null,p_campo:null,p_valor:v,p_ordem:null,p_sentido:null}); }).finally(function(){ _fichaPend--; }).then(function(r){
+      if(!modalVivo('adm-ficha-ov', ger)){ if(r.error) avisar('Erro: '+r.error.message); return; }
+      setBtnLoading(bt, false);
       if(r.error){ _fichaErro('Erro: '+r.error.message); return; } _carregarFicha();
-    });
+    }, function(e){ if(_fichaVolta(ger, 'Erro de conexão. Tente de novo.')) setBtnLoading(bt, false); });
   };
 
   window._admToggleInc = function(g){ var el=document.getElementById('adm-inc-'+g); if(el) el.classList.toggle('show'); };
   window._admIncluir = function(g){
     var campo=(document.getElementById('adm-inc-campo-'+g)||{}).value||''; var valor=(document.getElementById('adm-inc-valor-'+g)||{}).value||'';
     campo=campo.trim(); if(!campo){ _fichaErro('Informe o campo.'); return; }
-    TP(function(t){ return t.rpc('admissao_item_salvar',{p_id:null,p_token:_token,p_grupo:g,p_campo:campo,p_valor:valor,p_ordem:null,p_sentido:null}); }).then(function(r){
+    var ger=modalGer('adm-ficha-ov'); var bt=document.querySelector('#adm-inc-'+g+' .btn'); _fichaPend++; setBtnLoading(bt, true);
+    TP(function(t){ return t.rpc('admissao_item_salvar',{p_id:null,p_token:_token,p_grupo:g,p_campo:campo,p_valor:valor,p_ordem:null,p_sentido:null}); }).finally(function(){ _fichaPend--; }).then(function(r){
+      if(!modalVivo('adm-ficha-ov', ger)){ if(r.error) avisar('Erro: '+r.error.message); return; }
+      setBtnLoading(bt, false);
       if(r.error){ _fichaErro('Erro: '+r.error.message); return; } _carregarFicha();
-    });
+    }, function(e){ if(_fichaVolta(ger, 'Erro de conexão. Tente de novo.')) setBtnLoading(bt, false); });
   };
 
   window._admExcluirItem = function(id){
@@ -5789,8 +5827,10 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     confirmar({ titulo: 'Excluir informação?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
       texto: 'Você vai excluir <strong>'+E(it ? rot(it.campo) : 'esta informação')+'</strong> da ficha. Esta ação não pode ser desfeita.',
       acao: function(){
+        var ger=modalGer('adm-ficha-ov');
         return TP(function(t){ return t.rpc('admissao_item_excluir',{p_id:id}); }).then(function(r){
-          if(r.error){ _fichaErro('Erro: '+r.error.message); return; } _carregarFicha();
+          if(r.error){ _fichaVolta(ger, 'Erro: '+r.error.message); return; }
+          if(_fichaVolta(ger)) _carregarFicha();
         });
       } });
   };
@@ -5842,6 +5882,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     var cep = _admAdmissaoValor(resp, 'endereco', 'cep');
     var endereco = enderecoPartes.join(', ') + (cep ? ' – CEP ' + cep : '');
 
+    var ger = modalGer('adm-conta-ov');
     setBtnLoading('adm-conta-btn', true, 'Gerando…');
     supaP().then(function(supa){
       return Promise.all([
@@ -5912,9 +5953,11 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
       w.focus();
       setTimeout(function(){ w.print(); }, 600);
     }).then(function(){
+      if (!modalVivo('adm-conta-ov', ger)) return; /* modal já é outro: não mexe nele */
       setBtnLoading('adm-conta-btn', false, 'Gerar PDF');
       _admFecharDeclaracaoConta();
     }, function(e){
+      if (!modalVivo('adm-conta-ov', ger)) { avisar('Erro ao gerar: ' + (e && e.message || e)); return; }
       setBtnLoading('adm-conta-btn', false, 'Gerar PDF');
       showModalError('adm-conta-err', 'Erro ao gerar: ' + (e && e.message || e));
     });
@@ -5931,8 +5974,10 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     confirmar({ titulo: 'Excluir anexo?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
       texto: 'Você vai excluir <strong>'+E(d ? (d.nome||'o anexo') : 'este anexo')+'</strong>. Esta ação não pode ser desfeita.',
       acao: function(){
+        var ger=modalGer('adm-ficha-ov');
         return TP(function(t){ return t.rpc('admissao_doc_excluir',{p_id:id}); }).then(function(r){
-          if(r.error){ _fichaErro('Erro: '+r.error.message); return; } _carregarFicha();
+          if(r.error){ _fichaVolta(ger, 'Erro: '+r.error.message); return; }
+          if(_fichaVolta(ger)) _carregarFicha();
         });
       } });
   };
@@ -5950,6 +5995,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     var slug=(document.getElementById('ov-anexo-slug').value||'').trim();
     var path = _token+'/'+(slug||'anexo')+'/'+Date.now()+'-'+f.name.replace(/[^\w.\-]/g,'_');
     showModalError('ov-anexo-erro', '');
+    var ger = modalGer('ov-anexo-tipo');
     setBtnLoading('ov-anexo-salvar', true, 'Anexando…');
     supaP().then(function(s){
       return s.storage.from('admissao-docs').upload(path, f, {upsert:false}).then(function(up){
@@ -5957,10 +6003,17 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
         return s.schema('tata_plus').rpc('admissao_doc_add',{p_token:_token,p_slug:slug||'anexo',p_nome:f.name,p_mime:f.type,p_tamanho:f.size,p_path:path,p_bucket:'admissao-docs'});
       });
     }).then(function(r){
+      if(!modalVivo('ov-anexo-tipo', ger)){ /* modal já é outro: não mexe nele */
+        if(r&&r.error) avisar('Erro ao registrar: '+r.error.message); else { if(modalVivo('adm-ficha-ov', modalGer('adm-ficha-ov'))) _carregarFicha(); avisar('Anexo enviado.'); }
+        return;
+      }
       setBtnLoading('ov-anexo-salvar', false, 'Anexar');
       if(r&&r.error){ showModalError('ov-anexo-erro', 'Erro ao registrar: '+r.error.message); return; }
       _anexoArq=null; closeModal('ov-anexo-tipo'); _carregarFicha(); avisar('Anexo enviado.');
-    }).catch(function(e){ setBtnLoading('ov-anexo-salvar', false, 'Anexar'); showModalError('ov-anexo-erro', 'Falha no upload: '+(e&&e.message||e)); });
+    }).catch(function(e){
+      if(!modalVivo('ov-anexo-tipo', ger)){ avisar('Falha no upload: '+(e&&e.message||e)); return; }
+      setBtnLoading('ov-anexo-salvar', false, 'Anexar'); showModalError('ov-anexo-erro', 'Falha no upload: '+(e&&e.message||e));
+    });
   };
 
   // ── TXT de importação para a folha (layout Domínio / FOEMPREGADOS) ──
@@ -6130,6 +6183,8 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     var docs = (_ficha && _ficha.documentos) || [];
     if (!docs.length) { alert('TXT da folha baixado. (Nenhum anexo pra montar o .zip.)'); return; }
     window._admZipBaixando = true;
+    var ger = modalGer('adm-ficha-ov');
+    function zl(on, label){ if (modalVivo('adm-ficha-ov', ger)) setBtnLoading('adm-mf-zip', on, label); } /* ficha reaberta: não mexe no botão novo */
     setBtnLoading('adm-mf-zip', true, 'Carregando…');
 
     function montarZip(){
@@ -6140,7 +6195,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
         var total = docs.length;
         return docs.reduce(function(promise, d, idx){
           return promise.then(function(){
-            setBtnLoading('adm-mf-zip', true, 'Baixando '+(idx+1)+'/'+total+'…');
+            zl(true, 'Baixando '+(idx+1)+'/'+total+'…');
             if (!d.path) { falhas.push(d); return; }
             return s.storage.from(d.bucket||'admissao-docs').createSignedUrl(d.path, 3600).then(function(r){
               if (r.error || !r.data || !r.data.signedUrl) throw (r.error || new Error('sem link assinado'));
@@ -6159,11 +6214,11 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
         }, Promise.resolve()).then(function(){
           if (!Object.keys(zip.files).length) {
             window._admZipBaixando = false;
-            setBtnLoading('adm-mf-zip', false, 'Baixar .zip');
-            _fichaErro('Nenhum arquivo pôde ser baixado.');
+            zl(false, 'Baixar .zip');
+            _fichaVolta(ger, 'Nenhum arquivo pôde ser baixado.');
             return;
           }
-          setBtnLoading('adm-mf-zip', true, 'Montando .zip…');
+          zl(true, 'Montando .zip…');
           return zip.generateAsync({type:'blob'}).then(function(blob){
             var a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -6172,14 +6227,14 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
             document.body.appendChild(a); a.click(); document.body.removeChild(a);
             setTimeout(function(){ URL.revokeObjectURL(a.href); }, 30000);
             window._admZipBaixando = false;
-            setBtnLoading('adm-mf-zip', false, 'Baixar .zip');
+            zl(false, 'Baixar .zip');
             if (falhas.length) alert((total-falhas.length)+' de '+total+' arquivo(s) baixado(s) — '+falhas.length+' falharam e ficaram de fora do .zip.');
           });
         });
       }).catch(function(err){
         window._admZipBaixando = false;
-        setBtnLoading('adm-mf-zip', false, 'Baixar .zip');
-        _fichaErro('Erro ao montar o .zip: '+((err&&err.message)||String(err)));
+        zl(false, 'Baixar .zip');
+        _fichaVolta(ger, 'Erro ao montar o .zip: '+((err&&err.message)||String(err)));
       });
     }
 
@@ -6189,8 +6244,8 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
       sc.onload = montarZip;
       sc.onerror = function(){
         window._admZipBaixando = false;
-        setBtnLoading('adm-mf-zip', false, 'Baixar .zip');
-        _fichaErro('Falha ao carregar biblioteca de .zip.');
+        zl(false, 'Baixar .zip');
+        _fichaVolta(ger, 'Falha ao carregar biblioteca de .zip.');
       };
       document.head.appendChild(sc);
     } else {
@@ -6276,16 +6331,17 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     var atual=(_ficha.admissao||{}).status;
     if(novo===atual){ toast('Status já está como "'+(STATUS_LABELS[novo]||novo)+'".'); return; }
     var tok=(_ficha.admissao||{}).token || _token;
-    _fichaErro(''); setBtnLoading('adm-mf-salvar', true, 'Salvando…');
+    _fichaErro(''); var ger=modalGer('adm-ficha-ov'); var fichaAtual=_ficha; setBtnLoading('adm-mf-salvar', true, 'Salvando…');
     TP(function(t){ return t.rpc('admissao_status_set', { p_token: tok, p_status: novo }); }).then(function(r){
-      setBtnLoading('adm-mf-salvar', false, 'Salvar');
+      var vivo=modalVivo('adm-ficha-ov', ger);
+      if(vivo) setBtnLoading('adm-mf-salvar', false, 'Salvar');
       var d=r&&r.data, e=r&&r.error;
-      if(e){ _fichaErro('Erro: '+(e.message||'falha')); return; }
-      if(!d || !d.ok){ var m=d&&d.motivo; _fichaErro(m==='nao_encontrado'?'Admissão não encontrada.':(m==='status_invalido'?'Status inválido.':'Não deu pra salvar o status.')); return; }
-      if(_ficha.admissao) _ficha.admissao.status=novo;
+      if(e){ _fichaVolta(ger, 'Erro: '+(e.message||'falha')); return; }
+      if(!d || !d.ok){ var m=d&&d.motivo; _fichaVolta(ger, m==='nao_encontrado'?'Admissão não encontrada.':(m==='status_invalido'?'Status inválido.':'Não deu pra salvar o status.')); return; }
+      if(fichaAtual && fichaAtual.admissao) fichaAtual.admissao.status=novo;
       toast('Status salvo: '+(STATUS_LABELS[novo]||novo));
       if(typeof renderPendentesPage==='function') renderPendentesPage();
-    }).catch(function(){ setBtnLoading('adm-mf-salvar', false, 'Salvar'); _fichaErro('Erro de conexão. Tente de novo.'); });
+    }).catch(function(){ if(_fichaVolta(ger, 'Erro de conexão. Tente de novo.')) setBtnLoading('adm-mf-salvar', false, 'Salvar'); });
   };
   window._admEnviarEmail = function(){
     if(!_ficha) return;
@@ -6300,8 +6356,9 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   };
   function _admEnviarEmailGo(){
     var tok=(_ficha.admissao||{}).token || _token;
+    var ger=modalGer('adm-ficha-ov');
     setBtnLoading('adm-mf-send', true, 'Enviando…');
-    function done(){ setBtnLoading('adm-mf-send', false, 'Enviar para o DP'); }
+    function done(){ if(modalVivo('adm-ficha-ov', ger)) setBtnLoading('adm-mf-send', false, 'Enviar para o DP'); } /* ficha reaberta: não mexe no botão novo */
     // 1) tenta envio automático com ANEXOS (Resend via Edge); 2) se não configurado/erro, abre o Outlook web
     supaP().then(function(s){ return s.functions.invoke('admissao-email', { body:{ token: tok } }); }).then(function(r){
       done();

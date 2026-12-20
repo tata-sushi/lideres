@@ -535,29 +535,35 @@ function supaPronto() {
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -579,6 +585,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -593,7 +600,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -924,14 +931,14 @@ async function renderModalContagem() {
   var elData = document.getElementById('contagem-data');
   if (elData) elData.textContent = 'Data: ' + new Date().toLocaleDateString('pt-BR');
 
-  setBtnLoading('modal-contagem-salvar', true, 'Carregando…');
+  var _btnReg = document.getElementById('modal-contagem-salvar'); if (_btnReg) _btnReg.disabled = true;
   try {
     if (Object.keys(CATALOGO).length === 0) {
       container.innerHTML = '';
       await carregarCatalogo();
     }
     await carregarInventarioMinimo();
-  } finally { setBtnLoading('modal-contagem-salvar', false, 'Registrar Contagem'); }
+  } finally { if (_btnReg) _btnReg.disabled = false; }
 
   // Unidades/departamentos que JÁ têm item cadastrado
   var unis = distinctSorted(INVENTARIO_MINIMO_ROWS.map(function(r){ return r.unidade; }));
@@ -1010,12 +1017,12 @@ function mudarDeptoCadastro(v) {
 }
 
 async function renderModalCadastro() {
-  setBtnLoading('modal-cadastro-salvar', true, 'Carregando…');
+  var _btnCad = document.getElementById('modal-cadastro-salvar'); if (_btnCad) _btnCad.disabled = true;
   try {
     if (Object.keys(CATALOGO).length === 0) await carregarCatalogo();
     await carregarColabPairs();
     await carregarInventarioMinimo();
-  } finally { setBtnLoading('modal-cadastro-salvar', false, 'Salvar cadastro'); }
+  } finally { if (_btnCad) _btnCad.disabled = false; }
 
   var unis = UNIDADES_DISPONIVEIS.length ? UNIDADES_DISPONIVEIS : (UNIDADE ? [UNIDADE] : []);
   if (unis.length && unis.indexOf(UNIDADE) < 0) UNIDADE = unis[0];
@@ -1073,20 +1080,32 @@ async function salvarMinimoCadastrado(id) {
   if (raw === '') { showModalError('modal-cadastro-erro', 'Informe a quantidade.'); return; }
   var val = parseFloat(raw);
   if (isNaN(val) || val < 0) { showModalError('modal-cadastro-erro', 'Valor inválido.'); return; }
+  var ger = modalGer('modal-cadastro');
+  setBtnLoading('modal-cadastro-salvar', true, 'Salvando…'); /* trava o ✕ durante o envio */
   try {
     var res = await rpc('inventario_minimo_atualizar', { p_id: id, p_estoque_minimo: val });
     if (res.error) throw new Error(res.error.message);
-    if (!res.data || !res.data.length) { showModalError('modal-cadastro-erro', 'Não foi possível salvar (sem permissão no banco).'); return; }
+    if (!res.data || !res.data.length) {
+      var msgP = 'Não foi possível salvar (sem permissão no banco).';
+      if (!modalVivo('modal-cadastro', ger)) { avisar(msgP); return; }
+      setBtnLoading('modal-cadastro-salvar', false); showModalError('modal-cadastro-erro', msgP); return;
+    }
     await carregarInventarioMinimo();
-    renderCadastroAtuais();
+    if (modalVivo('modal-cadastro', ger)) { setBtnLoading('modal-cadastro-salvar', false); renderCadastroAtuais(); }
     avisar('Estoque mínimo atualizado.');
     if (abaAtiva() === 'minimo') renderPaginaAtiva();
-  } catch(e) { showModalError('modal-cadastro-erro', 'Erro ao salvar: ' + e.message); }
+  } catch(e) {
+    var msgE = 'Erro ao salvar: ' + e.message;
+    if (!modalVivo('modal-cadastro', ger)) { avisar(msgE); return; }
+    setBtnLoading('modal-cadastro-salvar', false); showModalError('modal-cadastro-erro', msgE);
+  }
 }
 
 function excluirItemCadastrado(id) {
   if (!id) return;
   showModalError('modal-cadastro-erro', '');
+  var ger = modalGer('modal-cadastro');
+  function erroCad(msg) { if (modalVivo('modal-cadastro', ger)) showModalError('modal-cadastro-erro', msg); else avisar(msg); }
   confirmar({ titulo: 'Excluir item?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
     texto: 'Você vai excluir este item do <strong>estoque mínimo</strong>. Esta ação não pode ser desfeita.',
     acao: async function() {
@@ -1094,12 +1113,12 @@ function excluirItemCadastrado(id) {
         // A função devolve quantas linhas apagou (0 = nada apagado).
         var res = await rpc('inventario_minimo_excluir', { p_id: id });
         if (res.error) throw new Error(res.error.message);
-        if (!res.data) { showModalError('modal-cadastro-erro', 'Não foi possível excluir (sem permissão no banco).'); return; }
+        if (!res.data) { erroCad('Não foi possível excluir (sem permissão no banco).'); return; }
         // Sem aviso de sucesso: o item some da lista na hora (feedback suficiente).
         await carregarInventarioMinimo();
-        renderCadastroAtuais();
+        if (modalVivo('modal-cadastro', ger)) renderCadastroAtuais();
         if (abaAtiva() === 'minimo') renderPaginaAtiva();
-      } catch(e) { showModalError('modal-cadastro-erro', 'Erro ao excluir: ' + e.message); }
+      } catch(e) { erroCad('Erro ao excluir: ' + e.message); }
     } });
 }
 
@@ -1193,17 +1212,23 @@ async function salvarCadastro() {
     });
   });
   if (!rows.length) { showModalError('modal-cadastro-erro', 'Informe o mínimo de ao menos um item.'); return; }
-  setBtnLoading('modal-cadastro-salvar', true, 'Salvando…');
+  var ger = modalGer('modal-cadastro');
+  var msgOk = rows.length + ' item(ns) cadastrado(s) para ' + ESTOQUE_DEPTO + '.';
+  setBtnLoading('modal-cadastro-salvar', true, 'Salvando…'); /* a partir daqui o ✕ fica travado */
   try {
     var res = await rpc('inventario_minimo_salvar', { p_itens: rows });
     if (res.error) throw new Error(res.error.message);
-    setBtnLoading('modal-cadastro-salvar', false, 'Salvar cadastro');
-    fecharModalCadastro();
-    avisar(rows.length + ' item(ns) cadastrado(s) para ' + ESTOQUE_DEPTO + '.');
+    if (modalVivo('modal-cadastro', ger)) {
+      setBtnLoading('modal-cadastro-salvar', false, 'Salvar cadastro'); /* tira o loading ANTES de fechar */
+      fecharModalCadastro();
+    }
+    avisar(msgOk);
     await renderPaginaAtiva();
   } catch(e) {
+    var msgE = 'Erro ao cadastrar: ' + e.message;
+    if (!modalVivo('modal-cadastro', ger)) { avisar(msgE); return; }
     setBtnLoading('modal-cadastro-salvar', false, 'Salvar cadastro');
-    showModalError('modal-cadastro-erro', 'Erro ao cadastrar: ' + e.message);
+    showModalError('modal-cadastro-erro', msgE);
   }
 }
 
@@ -1452,7 +1477,8 @@ async function registrarContagem() {
     }
   });
   if (!linhas.length) { showModalError('modal-contagem-erro', 'Informe ao menos uma quantidade de estoque atual.'); return; }
-  setBtnLoading('modal-contagem-salvar', true, 'Registrando…');
+  var ger = modalGer('modal-contagem');
+  setBtnLoading('modal-contagem-salvar', true, 'Registrando…'); /* a partir daqui o ✕ fica travado */
   try {
     // O servidor grava a contagem, gera o pedido automático (se houver déficit) e liga os dois.
     var res = await rpc('inventario_contagem_registrar', { p_linhas: linhas, p_deficits: deficits });
@@ -1465,12 +1491,16 @@ async function registrarContagem() {
     } else {
       msg += ' Nenhum item abaixo do mínimo.';
     }
-    setBtnLoading('modal-contagem-salvar', false, 'Registrar Contagem');
-    fecharModalContagem();
+    if (modalVivo('modal-contagem', ger)) {
+      setBtnLoading('modal-contagem-salvar', false, 'Registrar Contagem'); /* tira o loading ANTES de fechar */
+      fecharModalContagem();
+    }
     avisar(msg);
   } catch(e) {
+    var msgE = 'Erro ao registrar contagem: ' + e.message;
+    if (!modalVivo('modal-contagem', ger)) { avisar(msgE); return; }
     setBtnLoading('modal-contagem-salvar', false, 'Registrar Contagem');
-    showModalError('modal-contagem-erro', 'Erro ao registrar contagem: ' + e.message);
+    showModalError('modal-contagem-erro', msgE);
   }
 }
 

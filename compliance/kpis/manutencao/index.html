@@ -933,31 +933,35 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay.
-   _aoFechar: modal cujo fechar tem limpeza própria da página (o ✕ chama a mesma função). */
-var _aoFechar = {};
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) { if (_aoFechar[topo.id]) _aoFechar[topo.id](); else closeModal(topo.id); }
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -1366,19 +1370,28 @@ function abrirDevolutiva(id) {
   document.querySelector('#modal-box .modal-body').scrollTop = 0;
 }
 
+var _helpEnviando = false;   // trava do ✕ enquanto o pedido de apoio vai ao servidor (o .btn-help não é .btn)
 function toggleHelp() {
+  if (_helpEnviando) return;
   var r = manutencoes.find(function(m){ return m.id===state.modalId; });
   if (!r) return;
   var novoHelp = !r.needs_help;
   var msg = document.getElementById('dev-obs').value.trim() || (r.apoio+', preciso de apoio neste chamado.');
+  var ger = modalGer('modal-overlay');   // resposta atrasada não mexe no modal reaberto
+  _helpEnviando = true; document.getElementById('btn-help').disabled = true;
   apiPost({
     action: 'toggle_help',
     data: { id_chamado:r.id, needs_help:novoHelp, responsavel:r.executor, status:r.status, obs:msg }
   }, function(err) {
-    if (err) { showModalError('dev-erro', 'Não foi possível pedir apoio. ' + err); return; }
-    showModalError('dev-erro', '');
+    _helpEnviando = false; document.getElementById('btn-help').disabled = false;
+    if (err) {
+      if (!modalVivo('modal-overlay', ger)) { avisar('Não foi possível pedir apoio. ' + err); return; }
+      showModalError('dev-erro', 'Não foi possível pedir apoio. ' + err); return;
+    }
     r.needs_help = novoHelp;
     r.devolutivas.unshift({ ts:nowLocal(), responsavel:r.executor, status:r.status, obs:msg, custo:'', tipo:novoHelp?'help':'update' });
+    if (!modalVivo('modal-overlay', ger)) { render(); return; }
+    showModalError('dev-erro', '');
     var btn = document.getElementById('btn-help');
     var txt = document.getElementById('help-text');
     if (novoHelp) {
@@ -1393,8 +1406,12 @@ function toggleHelp() {
   });
 }
 
-function fecharDevolutiva() { closeModal('modal-overlay'); state.modalId=null; }
-_aoFechar['modal-overlay'] = fecharDevolutiva;
+function fecharDevolutiva() {
+  if (_helpEnviando) return;   // pedido de apoio em andamento: o ✕ não fecha
+  closeModal('modal-overlay');
+  if (document.getElementById('modal-overlay').classList.contains('open')) return;   // "Salvando…": o ✕ não fecha
+  state.modalId=null;
+}
 
 function submitDevolutiva() {
   if (!state.modalId) return;
@@ -1413,19 +1430,27 @@ function submitDevolutiva() {
   var fotos      = (document.getElementById('dev-foto')._fotos) || [];
 
   showModalError('dev-erro', '');
+  var ger = modalGer('modal-overlay');   // resposta atrasada não mexe no modal reaberto
   setBtnLoading('dev-salvar', true, 'Salvando…');
   apiPost({
     action: 'registrar_devolutiva',
     data: { id_chamado:r.id, responsavel:resp, executor:execVal, status:novoStatus, obs:obs, custo:custo, tipo:'update', needs_help:novoStatus==='Finalizado'?false:r.needs_help, fotos:fotos }
   }, function(err, data) {
-    setBtnLoading('dev-salvar', false, 'Salvar');
-    if (err) { showModalError('dev-erro', 'Não foi possível salvar. ' + err); return; }
+    var vivo = modalVivo('modal-overlay', ger);
+    if (err) {
+      if (!vivo) { avisar('Não foi possível salvar. ' + err); return; }
+      setBtnLoading('dev-salvar', false, 'Salvar');
+      showModalError('dev-erro', 'Não foi possível salvar. ' + err); return;
+    }
     r.devolutivas.unshift({ ts:(data&&data.ts?data.ts:nowLocal()), responsavel:resp, status:novoStatus, obs:obs, custo:custo, tipo:'update', foto:(data&&data.foto)||'', fotos:(data&&data.fotos)||[] });
     r.status = novoStatus;
     r.executor = execVal || r.executor;
     if (novoStatus==='Finalizado') r.needs_help = false;
-    _resetFotos('dev-foto','dev-foto-preview');
-    fecharDevolutiva();
+    if (vivo) {
+      setBtnLoading('dev-salvar', false, 'Salvar');   // tira o loading ANTES de fechar
+      _resetFotos('dev-foto','dev-foto-preview');
+      fecharDevolutiva();
+    }
     render();
     avisar('Atualização registrada.');
   });
@@ -1546,6 +1571,7 @@ function submitNovoChamado() {
 
   function doEnviar() {
     showModalError('fab-erro', '');
+    var ger = modalGer('fab-overlay');   // resposta atrasada não mexe no modal reaberto
     setBtnLoading('fab-salvar', true, 'Enviando…');
     apiPost({
       action: 'criar_chamado',
@@ -1563,6 +1589,11 @@ function submitNovoChamado() {
         fotos:        fotos
       }
     }, function(err, data) {
+    if (!modalVivo('fab-overlay', ger)) {   // modal já é outro: não mexe nele
+      avisar(err ? 'Não foi possível criar. ' + err : 'Chamado '+(data&&data.id?data.id+' ':'')+'criado.');
+      if (!err) carregarDados(true);
+      return;
+    }
     setBtnLoading('fab-salvar', false, 'Abrir Solicitação');
     if (err) { showModalError('fab-erro', 'Não foi possível criar. ' + err); return; }
     closeFab();

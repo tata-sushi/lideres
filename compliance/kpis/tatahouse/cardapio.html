@@ -2164,22 +2164,36 @@ _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoad
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
+/* Botão: assinatura única (btn = elemento ou id) */
+function setBtnLoading(btn, on, label){
+  if (typeof btn === 'string') btn = document.getElementById(btn);
+  if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
+  btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
+}
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
   var g = document.getElementById(campoId).closest('.form-group');
@@ -2731,12 +2745,13 @@ function _infoTitulo(key){
       else { byItem[id]={ id:id, valor: v===''?null:v }; }
     });
     var desp=Object.keys(byItem).map(function(k){ return byItem[k]; }).concat(novos);
-    var btn=document.getElementById('md-salvar'); var _lbl=btn.textContent; setBtnLoading(btn,true,'Finalizando…');
+    var btn=document.getElementById('md-salvar'); var _lbl=btn.textContent; var ger=modalGer('modal-dia'); setBtnLoading(btn,true,'Finalizando…');
     _supa.schema('tata_plus').rpc('refeicoes_dia_servir',{ p_data:_procData.data, p_almoco:a, p_jantar:j, p_marmitas:m, p_unidade:(_procData.unidade||_uniProc), p_desperdicio:desp }).then(function(res){
-      setBtnLoading(btn,false,_lbl);
-      if(res.error){ showModalError('md-erro', 'Erro: '+(res.error.message||'falha')); return; }
-      fecharModal(); carregarProcessamento(); avisar('Finalizado ✓');
-    }, function(){ setBtnLoading(btn,false,_lbl); showModalError('md-erro', 'Erro ao finalizar'); });
+      var vivo=modalVivo('modal-dia', ger);
+      if(vivo) setBtnLoading(btn,false,_lbl);
+      if(res.error){ var msg='Erro: '+(res.error.message||'falha'); if(vivo) showModalError('md-erro', msg); else avisar(msg); return; }
+      if(vivo) fecharModal(); carregarProcessamento(); avisar('Finalizado ✓');
+    }, function(){ if(!modalVivo('modal-dia', ger)){ avisar('Erro ao finalizar'); return; } setBtnLoading(btn,false,_lbl); showModalError('md-erro', 'Erro ao finalizar'); });
   }
   function setModalReadonly(ro, servEditavel){
     var add=document.getElementById('md-add'); if(add) add.style.display=ro?'none':'';
@@ -2808,7 +2823,7 @@ function _infoTitulo(key){
     var _ow=document.getElementById('md-obs-wrap'); if(_ow) _ow.style.display=''; /* obs p/ compras: visível na elaboração */
     setModalReadonly(false, true);
   }
-  function fecharModal(){ closeModal('modal-dia'); _editIdx=-1; _modalMode='elab'; _procData=null; var _b=document.getElementById('md-status-banner'); if(_b) _b.innerHTML=''; }
+  function fecharModal(){ closeModal('modal-dia'); if(document.getElementById('modal-dia').classList.contains('open')) return; /* durante o envio o ✕ não fecha */ _editIdx=-1; _modalMode='elab'; _procData=null; var _b=document.getElementById('md-status-banner'); if(_b) _b.innerHTML=''; }
   // Processamento: troca o custo do catálogo (estimado) pelo VALOR REAL do Compras,
   // pela regra do ÚLTIMO PREÇO (recebimento → compra → inicial), via refeicoes_dia_detalhe.
   // Insumo e dia batem por ordem (itens por ci.id, insumos por cii.id nas duas RPCs).
@@ -3000,15 +3015,16 @@ function _infoTitulo(key){
       itens.push({ tipo:r.querySelector('.item-tipo').value, item:item, qtd:null, un:null, custo:null, insumos:insumos });
     });
     var _pri=itens.find(function(x){return x.tipo==='principal';}); resumo=(_pri&&_pri.item)||(_semana[i].resumo||'');
-    var btn=document.getElementById('md-salvar'); var _lbl=btn.textContent;
+    var btn=document.getElementById('md-salvar'); var _lbl=btn.textContent; var ger=modalGer('modal-dia');
     var _enviar=(_semana[i].status==='aguardando_aprovacao');
     // Loading padrão (skill botoes): aprovar p/ compra -> "Enviando…"; salvar -> "Salvando…".
     setBtnLoading(btn,true, _enviar?'Enviando…':'Salvando…');
     function _restaura(){ setBtnLoading(btn,false,_lbl); }
     _supa.schema('tata_plus').rpc('refeicoes_dia_salvar',{ p_data:_semana[i].data, p_resumo:resumo||null, p_almoco:almoco, p_jantar:jantar, p_marmitas:marmitas, p_obs:obs||null, p_itens:itens, p_status:(_enviar?'aguardando_compra':null), p_unidade:(_semana[i].unidade||_uniElab) }).then(function(res){
-      if(res.error){ _restaura(); showModalError('md-erro', 'Erro: '+(res.error.message||'falha')); return; }
-      fecharModal(); carregarSemana(); avisar(_enviar?'Aprovado para compra ✓':'Salvo ✓'); _restaura();
-    }, function(){ _restaura(); showModalError('md-erro', 'Erro ao salvar'); });
+      var vivo=modalVivo('modal-dia', ger);
+      if(res.error){ var msg='Erro: '+(res.error.message||'falha'); if(!vivo){ avisar(msg); return; } _restaura(); showModalError('md-erro', msg); return; }
+      if(vivo){ _restaura(); fecharModal(); } carregarSemana(); avisar(_enviar?'Aprovado para compra ✓':'Salvo ✓');
+    }, function(){ if(!modalVivo('modal-dia', ger)){ avisar('Erro ao salvar'); return; } _restaura(); showModalError('md-erro', 'Erro ao salvar'); });
   }
 
   function notaGeral(av){ return (av && av.total) ? ('★ '+(av.geral==null?'—':av.geral)) : '—'; }
@@ -3038,18 +3054,19 @@ function _infoTitulo(key){
     document.getElementById('sv-jantar').value   = pick(dia.jantar_servido, dia.jantar);
     document.getElementById('sv-marmitas').value = pick(dia.marmitas_servido, dia.marmitas);
   }
-  function fecharServir(){ closeModal('modal-servir'); _servirData=null; }
+  function fecharServir(){ closeModal('modal-servir'); if(!document.getElementById('modal-servir').classList.contains('open')) _servirData=null; /* durante o envio o ✕ não fecha */ }
   function salvarServir(){
     if(!_servirData){ return; }
     if(!_supa){ showModalError('sv-erro', 'Aguarde a sessão…'); return; }
     showModalError('sv-erro', '');
     var a=num(document.getElementById('sv-almoco').value), j=num(document.getElementById('sv-jantar').value), m=num(document.getElementById('sv-marmitas').value);
-    var btn=document.getElementById('sv-salvar'); setBtnLoading(btn,true,'Finalizando…');
+    var btn=document.getElementById('sv-salvar'); var ger=modalGer('modal-servir'); setBtnLoading(btn,true,'Finalizando…');
     _supa.schema('tata_plus').rpc('refeicoes_dia_servir',{ p_data:_servirData.data, p_almoco:a, p_jantar:j, p_marmitas:m, p_unidade:(_servirData.unidade||_uniProc) }).then(function(res){
-      setBtnLoading(btn,false,'Finalizar');
-      if(res.error){ showModalError('sv-erro', 'Erro: '+(res.error.message||'falha')); return; }
-      fecharServir(); carregarProcessamento(); avisar('Finalizado ✓');
-    }, function(){ setBtnLoading(btn,false,'Finalizar'); showModalError('sv-erro', 'Erro ao finalizar'); });
+      var vivo=modalVivo('modal-servir', ger);
+      if(vivo) setBtnLoading(btn,false,'Finalizar');
+      if(res.error){ var msg='Erro: '+(res.error.message||'falha'); if(vivo) showModalError('sv-erro', msg); else avisar(msg); return; }
+      if(vivo) fecharServir(); carregarProcessamento(); avisar('Finalizado ✓');
+    }, function(){ if(!modalVivo('modal-servir', ger)){ avisar('Erro ao finalizar'); return; } setBtnLoading(btn,false,'Finalizar'); showModalError('sv-erro', 'Erro ao finalizar'); });
   }
 
   function aprovarDia(i){
@@ -3078,19 +3095,21 @@ function _infoTitulo(key){
     var btn=document.getElementById('ia-gerar');
     if(!inicio){ showModalError('ia-erro', 'Erro: selecione uma semana.'); return; }
     showModalError('ia-erro', '');
+    var ger=modalGer('modal-ia');
     setBtnLoading(btn, true, 'Gerando…');
-    function done(){ setBtnLoading(btn, false, 'Gerar'); }
-    function err(msg){ done(); showModalError('ia-erro', 'Erro: '+msg); }
+    function vivo(){ return modalVivo('modal-ia', ger); }
+    function done(){ if(vivo()) setBtnLoading(btn, false, 'Gerar'); }
+    function err(msg){ if(!vivo()){ avisar('Erro: '+msg); return; } done(); showModalError('ia-erro', 'Erro: '+msg); }
     comSupa(function(supa){
       supa.functions.invoke('gerar-cardapio',{ body:{ inicio:inicio, dias:7, janela:5 } }).then(function(res){
         if(res.error){ var ctx=res.error.context;
           if(ctx && typeof ctx.text==='function'){ ctx.text().then(function(t){ var mm=t; try{ var b=JSON.parse(t); mm=(b&&(b.error||b.detail))||t; }catch(e){} err(mm||res.error.message); }, function(){ err(res.error.message); }); }
           else err(res.error.message);
           return; }
-        done(); var n=(res.data&&res.data.gravadas)||0;
+        var _vivo=vivo(); done(); var n=(res.data&&res.data.gravadas)||0;
         var alvo=mondayOf(new Date(inicio+'T12:00:00'));
         currentWeekOffset=Math.round((alvo-mondayOf(new Date()))/604800000);
-        fecharModalIA(); carregarSemana();
+        if(_vivo) fecharModalIA(); carregarSemana();
         avisar(n? ('Pronto! '+n+' dia(s) proposto(s) \u2014 revise e aprove.') : 'Semana j\u00e1 preenchida \u2014 nada a gerar.');
       }, function(e2){ err((e2&&e2.message)||'falha na chamada'); });
     });
@@ -3351,10 +3370,14 @@ function loadDrawerMeta() {
     closeModal('rel-overlay');
   };
 
+  var _relGer = 0; /* número da abertura do modal no clique de gerar (resposta atrasada não mexe no reaberto) */
+  function _relVivo(){ return modalVivo('rel-overlay', _relGer); }
   function _relSetLoading(on, lbl){
+    if(!on && !_relVivo()) return;
     setBtnLoading('rel-btn', on, lbl || 'Gerar PDF');
   }
-  function _relErr(msg){ showModalError('rel-error', msg||''); }
+  function _relErr(msg){ if(msg && !_relVivo()){ avisar(msg); return; } showModalError('rel-error', msg||''); }
+  function _relFim(lbl){ if(!_relVivo()) return; setBtnLoading('rel-btn', false, lbl); fecharModalRelatoriosPdf(); } /* sucesso: tira o loading ANTES de fechar */
 
   function _validaFiltros(){
     var uni = document.getElementById('rel-uni').value;
@@ -3420,6 +3443,7 @@ function loadDrawerMeta() {
   }
 
   window.gerarRelatorioPDF = function(){
+    _relGer = modalGer('rel-overlay');
     var f = _validaFiltros(); if(!f) return;
     var tipo = (document.querySelector('input[name="rel-tipo"]:checked')||{}).value || 'consolidado';
     _relErr(''); _relSetLoading(true, 'Gerando…');
@@ -3462,8 +3486,7 @@ function loadDrawerMeta() {
             '<span class="rp-grand-label">Custo total do período</span>'+
             '<span class="rp-grand-value">'+_brl(somaCusto)+'</span>'+
           '</div>';
-        fecharModalRelatoriosPdf();
-        _relSetLoading(false,'Gerar PDF');
+        _relFim('Gerar PDF');
         _abrirPrintLandscape(html);
       }, function(e){ _relErr('Erro ao carregar dados.'); _relSetLoading(false,'Gerar PDF'); });
   }
@@ -3544,8 +3567,7 @@ function loadDrawerMeta() {
         var html = _headerHTML('Relatório Detalhado','Refeições TATÁ House', f, lista.length)+
           '<div class="rp-section">Cardápios detalhados · '+_fmtBR(f.de)+' – '+_fmtBR(f.ate)+' ('+lista.length+' dia'+(lista.length!==1?'s':'')+')</div>'+
           dias;
-        fecharModalRelatoriosPdf();
-        _relSetLoading(false,'Gerar PDF');
+        _relFim('Gerar PDF');
         _abrirPrintLandscape(html);
       }, function(e){ _relErr('Erro ao carregar dados.'); _relSetLoading(false,'Gerar PDF'); });
   }
@@ -3619,7 +3641,7 @@ function loadDrawerMeta() {
           '<div class="cs-divider"></div>'+ dias +
           '<div class="cs-footer"><div class="cs-footer-main">BOM APETITE</div><div class="cs-footer-sub">Tatá House · Cozinha com propósito</div></div>'+
         '</div>';
-        fecharModalRelatoriosPdf(); _relSetLoading(false,'Gerar PDF'); _abrirPrintMural(html);
+        _relFim('Gerar PDF'); _abrirPrintMural(html);
       }, function(e){ _relErr('Erro: '+(e && e.message ? e.message : 'falha.')); _relSetLoading(false,'Gerar PDF'); })
       .catch(function(e){ _relErr('Erro: '+(e && e.message ? e.message : 'exceção.')); _relSetLoading(false,'Gerar PDF'); });
   }
@@ -3665,8 +3687,7 @@ function loadDrawerMeta() {
         link.download = nome+'_'+f.uni+'_'+f.de+'_a_'+f.ate+'.csv';
         document.body.appendChild(link); link.click(); document.body.removeChild(link);
         URL.revokeObjectURL(link.href);
-        fecharModalRelatoriosPdf();
-        _relSetLoading(false,'Baixar CSV');
+        _relFim('Baixar CSV');
       }, function(e){ _relErr('Erro: '+(e && e.message ? e.message : 'falha na chamada.')); _relSetLoading(false,'Baixar CSV'); })
       .catch(function(e){ _relErr('Erro: '+(e && e.message ? e.message : 'exceção.')); _relSetLoading(false,'Baixar CSV'); });
   }
@@ -3682,22 +3703,6 @@ function loadDrawerMeta() {
   });
 })();
 
-// Loading de botão (skill botoes §2)
-function setBtnLoading(btn, on, label) {
-  if (typeof btn === 'string') btn = document.getElementById(btn);
-  if (!btn) return;
-  var l = btn.querySelector('.btn-label');
-  if (!l) {
-    var t = btn.textContent.trim();
-    btn.innerHTML = '<span class="btn-spin"></span><span class="btn-label"></span>';
-    l = btn.querySelector('.btn-label'); l.textContent = t;
-  } else if (!btn.querySelector('.btn-spin')) {
-    l.insertAdjacentHTML('beforebegin', '<span class="btn-spin"></span>');
-  }
-  if (label != null) l.textContent = label;
-  btn.disabled = !!on;
-  btn.classList.toggle('is-loading', !!on);
-}
 
 function hardRefresh() {
   var btn = document.getElementById('btn-hard-refresh');

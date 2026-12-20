@@ -1958,12 +1958,14 @@ function abrirModalHC(idx) {
 }
 function fecharModalHC() {
   closeModal('modal-hc-overlay');
+  if (document.getElementById('modal-hc-overlay').classList.contains('open')) return; /* "Salvando…": não fecha nem limpa */
   _modalData = null; _modalOrig = null;
 }
 function confirmarModalHC() {
   if (!_modalData) return;
   var btn = document.getElementById('btn-hc-confirmar');
   showModalError('modal-hc-erro', '');
+  var ger = modalGer('modal-hc-overlay'), orig = _modalOrig; /* número desta abertura */
   setBtnLoading(btn, true, 'Salvando…');
   var m=_modalData;
   var cargos=_hcCleanCargos(m.cargos), b=_hcBucketsFromCargos(cargos);
@@ -1972,20 +1974,27 @@ function confirmarModalHC() {
   // Escrita no Supabase (upsert por unidade|departamento); carimba criado_por no servidor.
   comSupa(function(supa){
     supa.schema('tata_plus').rpc('hc_programado_salvar_lote', { p_rows:[row] }).then(function(res){
+      var vivo = modalVivo('modal-hc-overlay', ger); /* resposta atrasada não mexe no modal reaberto */
       if (!res.error) {
-        if (_modalOrig) Object.assign(_modalOrig, {
+        if (orig) Object.assign(orig, {
           cargos:cargos,
           lider:b.lider, especialista:b.especialista, auxiliares:b.auxiliares, aprendizes:b.aprendizes, estagiarios:b.estagiarios,
           total:b.lider+b.especialista+b.auxiliares+b.aprendizes+b.estagiarios
         });
-        setBtnLoading(btn, false, 'Confirmar');
-        fecharModalHC(); render(); renderKPIs();
+        if (vivo) { setBtnLoading(btn, false, 'Confirmar'); fecharModalHC(); }
+        render(); renderKPIs();
         avisar('Headcount salvo.');
       } else {
+        var msg = 'Erro ao salvar: '+(res.error.message||'erro');
+        if (!vivo) { avisar(msg); return; }
         setBtnLoading(btn, false, 'Confirmar');
-        showModalError('modal-hc-erro', 'Erro ao salvar: '+(res.error.message||'erro'));
+        showModalError('modal-hc-erro', msg);
       }
-    }, function(err){ setBtnLoading(btn, false, 'Confirmar'); showModalError('modal-hc-erro', 'Erro de conexão: '+(err&&err.message||err)); });
+    }, function(err){
+      var msg = 'Erro de conexão: '+(err&&err.message||err);
+      if (!modalVivo('modal-hc-overlay', ger)) { avisar(msg); return; }
+      setBtnLoading(btn, false, 'Confirmar'); showModalError('modal-hc-erro', msg);
+    });
   });
 }
 
@@ -1993,29 +2002,35 @@ function confirmarModalHC() {
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2037,6 +2052,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -2051,7 +2067,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 // ─── Editor do HC programado (modal: Unidade + Departamento → cargos) ────────
@@ -2208,7 +2224,7 @@ function _hcEdRender(){
   _hcActiveRender();
 }
 function salvarEditorHC(){
-  var btn=document.getElementById('hc-ed-save'); showModalError('hc-ed-erro', ''); setBtnLoading(btn, true, 'Salvando…');
+  var btn=document.getElementById('hc-ed-save'); showModalError('hc-ed-erro', ''); var ger=modalGer('hc-editor-overlay'); setBtnLoading(btn, true, 'Salvando…');
   var rows=_hcEdState.map(function(r){
     var cargos=_hcCleanCargos(r.cargos), b=_hcBucketsFromCargos(cargos);
     return { unidade:r.unidade, departamento:r.departamento, cargos:cargos,
@@ -2216,10 +2232,12 @@ function salvarEditorHC(){
   });
   comSupa(function(supa){
     supa.schema('tata_plus').rpc('hc_programado_salvar_lote', { p_rows: rows }).then(function(res){
-      setBtnLoading(btn, false, 'Salvar');
-      if(res.error){ showModalError('hc-ed-erro', 'Erro ao salvar: '+(res.error.message||'erro')); return; }
-      fecharEditorHC(); loadData(true); avisar('Headcount salvo.');
-    }, function(e){ setBtnLoading(btn, false, 'Salvar'); showModalError('hc-ed-erro', 'Erro de conex\u00e3o: '+(e&&e.message||e)); });
+      var vivo=modalVivo('hc-editor-overlay', ger); /* resposta atrasada não mexe no modal reaberto */
+      if(res.error){ var msg='Erro ao salvar: '+(res.error.message||'erro'); if(!vivo){ avisar(msg); return; } setBtnLoading(btn, false, 'Salvar'); showModalError('hc-ed-erro', msg); return; }
+      loadData(true);
+      if(vivo){ setBtnLoading(btn, false, 'Salvar'); fecharEditorHC(); }
+      avisar('Headcount salvo.');
+    }, function(e){ var msg='Erro de conex\u00e3o: '+(e&&e.message||e); if(!modalVivo('hc-editor-overlay', ger)){ avisar(msg); return; } setBtnLoading(btn, false, 'Salvar'); showModalError('hc-ed-erro', msg); });
   });
 }
 

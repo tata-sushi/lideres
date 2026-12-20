@@ -3126,7 +3126,8 @@ function _fmtDataHora(iso){ if(!iso) return '—'; var d=new Date(iso); if(isNaN
 function closeEditDem(){ closeModal('dem-overlay'); }
 function submitEditDem(){
   if(!_demId) return;
-  var btn=document.getElementById('dem-save'); showModalError('dem-ov-err', ''); setBtnLoading(btn, true, 'Salvando…');
+  var btn=document.getElementById('dem-save'); showModalError('dem-ov-err', '');
+  var ger=modalGer('dem-overlay'); setBtnLoading(btn, true, 'Salvando…');
   var patch={
     data_demissao:document.getElementById('ed-data-demissao').value,
     tipo:document.getElementById('ed-tipo').value,
@@ -3142,14 +3143,20 @@ function submitEditDem(){
   };
   function go(supa){
     supa.schema('tata_plus').rpc('av_demissoes_salvar',{ p_id:_demId, p_patch:patch }).then(function(res){
-      var d=res&&res.data; var e=res&&res.error; setBtnLoading(btn, false, 'Salvar');
+      var d=res&&res.data; var e=res&&res.error;
       if(e || !d || !d.ok){
-        showModalError('dem-ov-err',
-          (d&&d.motivo==='duplicada') ? 'Já existe uma demissão com essa matrícula, data e tipo. Ajuste o tipo ou a data.' : 'Não foi possível salvar.');
+        var msgErr=(d&&d.motivo==='duplicada') ? 'Já existe uma demissão com essa matrícula, data e tipo. Ajuste o tipo ou a data.' : 'Não foi possível salvar.';
+        if(!modalVivo('dem-overlay', ger)){ avisar(msgErr); return; }
+        setBtnLoading(btn, false, 'Salvar'); showModalError('dem-ov-err', msgErr);
         return;
       }
-      closeEditDem(); loadDemissoes(); avisar('Demissão salva.');
-    }).catch(function(){ setBtnLoading(btn, false, 'Salvar'); showModalError('dem-ov-err', 'Erro de conexão. Tente de novo.'); });
+      loadDemissoes();
+      if(!modalVivo('dem-overlay', ger)){ avisar('Demissão salva.'); return; }
+      setBtnLoading(btn, false, 'Salvar'); closeEditDem(); avisar('Demissão salva.');
+    }).catch(function(){
+      if(!modalVivo('dem-overlay', ger)){ avisar('Erro de conexão. Tente de novo.'); return; }
+      setBtnLoading(btn, false, 'Salvar'); showModalError('dem-ov-err', 'Erro de conexão. Tente de novo.');
+    });
   }
   if(window.__lideresSupa) go(window.__lideresSupa);
   else { setBtnLoading(btn, false, 'Salvar'); showModalError('dem-ov-err', 'Sessão carregando — tente de novo.'); }
@@ -3158,24 +3165,41 @@ function submitEditDem(){
 function enviarAgenda(){
   if(!_demId) return;
   var btn=document.getElementById('dem-agenda-btn'); var msg=document.getElementById('dem-agenda-msg');
-  msg.textContent=''; msg.style.color=''; setBtnLoading(btn, true, 'Enviando…');
+  msg.textContent=''; msg.style.color=''; var ger=modalGer('dem-overlay'); setBtnLoading(btn, true, 'Enviando…');
   function go(supa){
     supa.functions.invoke('homologacao-disparar',{ body:{ demissao_id:_demId } }).then(function(res){
-      setBtnLoading(btn, false, 'Enviar agenda no WhatsApp'); var d=res&&res.data; var e=res&&res.error;
+      var d=res&&res.data; var e=res&&res.error;
+      if(!modalVivo('dem-overlay', ger)){ /* modal já é outro: não mexe nele */
+        if(d&&d.ok){ loadDemissoes(); avisar('Agenda enviada'+(d.telefone?(' para '+d.telefone):'')+'.'); }
+        else if(d&&d.url){ _copy(d.url); avisar('Sem envio automático — link copiado.'); }
+        else avisar('Não foi possível enviar a agenda ('+((d&&d.erro)||(e&&e.message)||'erro')+').');
+        return;
+      }
+      setBtnLoading(btn, false, 'Enviar agenda no WhatsApp');
       if(d&&d.ok){ msg.style.color='var(--green-tx,#1A5C2A)'; msg.textContent='Agenda enviada'+(d.telefone?(' para '+d.telefone):'')+' ✓'; loadDemissoes(); return; }
       var url=d&&d.url;
       if(url){ msg.style.color='var(--amber-tx,#7A4A00)'; msg.innerHTML='Não enviou automático ('+escH((d&&d.erro)||'erro')+'). <a href="#" onclick="_copy(\''+escAttr(url)+'\');toast(\'Link copiado\');return false;">Copiar link</a> para mandar manual.'; }
       else { msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Não foi possível ('+escH((d&&d.erro)||(e&&e.message)||'erro')+').'; }
-    }).catch(function(){ setBtnLoading(btn, false, 'Enviar agenda no WhatsApp'); msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Erro de conexão. Tente de novo.'; });
+    }).catch(function(){
+      if(!modalVivo('dem-overlay', ger)){ avisar('Erro de conexão ao enviar a agenda. Tente de novo.'); return; }
+      setBtnLoading(btn, false, 'Enviar agenda no WhatsApp'); msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Erro de conexão. Tente de novo.';
+    });
   }
   if(window.__lideresSupa) go(window.__lideresSupa); else { setBtnLoading(btn, false, 'Enviar agenda no WhatsApp'); msg.textContent='Sessão carregando.'; }
 }
 function registrarFalta(){
   if(!_demId) return;
   var btn=document.getElementById('dem-falta-btn'); var msg=document.getElementById('dem-agenda-msg');
+  var ger=modalGer('dem-overlay');
   function go(supa){
     return supa.schema('tata_plus').rpc('homologacao_registrar_falta',{ p_demissao_id:_demId }).then(function(res){
-      setBtnLoading(btn, false, 'Registrar não comparecimento'); var d=res&&res.data;
+      var d=res&&res.data;
+      if(!modalVivo('dem-overlay', ger)){ /* modal já é outro: não mexe nele */
+        if((res&&res.error)||!d||!d.ok) avisar('Não foi possível registrar o não comparecimento.');
+        else { loadDemissoes(); avisar('Não comparecimento registrado.'); }
+        return;
+      }
+      setBtnLoading(btn, false, 'Registrar não comparecimento');
       if((res&&res.error)||!d||!d.ok){ msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Não foi possível registrar.'; return; }
       msg.style.color='var(--amber-tx,#7A4A00)';
       msg.textContent = d.status==='esgotado' ? 'Registrado. 3 tentativas sem comparecimento — encerrado.' : ('Não comparecimento registrado (tentativa '+d.tentativas+'/3). Pode enviar uma nova agenda.');
@@ -3183,7 +3207,10 @@ function registrarFalta(){
       btn.style.display='none';
       if(d.status==='esgotado'){ var sb2=document.getElementById('dem-agenda-btn'); if(sb2) sb2.style.display='none'; }
       loadDemissoes();
-    }).catch(function(){ setBtnLoading(btn, false, 'Registrar não comparecimento'); msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Erro de conexão. Tente de novo.'; });
+    }).catch(function(){
+      if(!modalVivo('dem-overlay', ger)){ avisar('Erro de conexão ao registrar. Tente de novo.'); return; }
+      setBtnLoading(btn, false, 'Registrar não comparecimento'); msg.style.color='var(--red-tx,#8B1A1A)'; msg.textContent='Erro de conexão. Tente de novo.';
+    });
   }
   confirmar({ titulo: 'Registrar não comparecimento?', botao: 'Registrar', gerundio: 'Registrando…',
     texto: 'Registrar que a pessoa foi convocada e <strong>NÃO compareceu</strong>? Isso libera o horário e conta uma tentativa.',
@@ -3232,11 +3259,19 @@ function salvarJanela(){
   var esp=(document.getElementById('jan-tipo')||{}).value==='especifica';
   var dataEsp=esp?(document.getElementById('jan-data').value||''):'';
   if(esp && !dataEsp){ showModalError('jan-err', 'Escolha a data específica.'); return; }
-  setBtnLoading(btn, true, 'Adicionando…');
+  var ger=modalGer('jan-overlay'); setBtnLoading(btn, true, 'Adicionando…');
   var p={ unidade:'',
           dia_semana:document.getElementById('jan-dia').value, data_especifica:dataEsp,
           hora_inicio:ini, hora_fim:fim, duracao_min:document.getElementById('jan-dur').value, ativo:true };
-  function go(supa){ supa.schema('tata_plus').rpc('homologacao_janela_salvar',{ p:p }).then(function(res){ setBtnLoading(btn, false, 'Adicionar janela'); var d=res&&res.data; if((res&&res.error)||!d||!d.ok){ showModalError('jan-err', 'Não foi possível salvar.'); return; } loadJanelas(); }).catch(function(){ setBtnLoading(btn, false, 'Adicionar janela'); showModalError('jan-err', 'Erro de conexão.'); }); }
+  function go(supa){ supa.schema('tata_plus').rpc('homologacao_janela_salvar',{ p:p }).then(function(res){
+      var d=res&&res.data, ok=!((res&&res.error)||!d||!d.ok);
+      if(!modalVivo('jan-overlay', ger)){ if(ok){ loadJanelas(); avisar('Janela adicionada.'); } else avisar('Não foi possível salvar a janela.'); return; }
+      setBtnLoading(btn, false, 'Adicionar janela');
+      if(!ok){ showModalError('jan-err', 'Não foi possível salvar.'); return; } loadJanelas();
+    }).catch(function(){
+      if(!modalVivo('jan-overlay', ger)){ avisar('Erro de conexão ao salvar a janela.'); return; }
+      setBtnLoading(btn, false, 'Adicionar janela'); showModalError('jan-err', 'Erro de conexão.');
+    }); }
   if(window.__lideresSupa) go(window.__lideresSupa); else { setBtnLoading(btn, false, 'Adicionar janela'); showModalError('jan-err', 'Sessão carregando.'); }
 }
 function excluirJanela(id){
@@ -3287,31 +3322,39 @@ function hmWa(token){ var u=_urlOf(token); if(u){ window.open('https://wa.me/?te
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: depois de fechar o modal */
+
 /* Confirmação no lugar de confirm(): um #ov-confirmar por página, reaproveitado */
 var _confirmarAcao = null, _confirmarId = 0;
 function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio, perigo, acao: function(){ return promise; }} */
@@ -3324,6 +3367,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -3338,7 +3382,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 var _hmTipo=null;
@@ -3360,15 +3404,19 @@ function submitHomolog(){
   if(!mat){ showModalError('hm-err', 'Informe a matrícula.'); return; }
   if(!_hmTipo){ showModalError('hm-err', 'Escolha o tipo de saída.'); return; }
   showModalError('hm-err', '');
-  var btn=document.getElementById('hm-gerar'); setBtnLoading(btn, true, 'Gerando…');
+  var ger=modalGer('hm-overlay'); var btn=document.getElementById('hm-gerar'); setBtnLoading(btn, true, 'Gerando…');
   function go(supa){
     supa.schema('tata_plus').rpc('av_desligamento_emitir',{ p_matricula: mat, p_tipo: _hmTipo }).then(function(res){
       var d=res && res.data;
       if((res && res.error) || !d || !d.ok){
+        var msgErr=(res && res.error && res.error.message) ? res.error.message : 'Não foi possível gerar (confira a matrícula).';
+        if(!modalVivo('hm-overlay', ger)){ avisar(msgErr); return; }
         setBtnLoading(btn, false, 'Gerar link');
-        showModalError('hm-err', (res && res.error && res.error.message) ? res.error.message : 'Não foi possível gerar (confira a matrícula).');
+        showModalError('hm-err', msgErr);
         return;
       }
+      if(!modalVivo('hm-overlay', ger)){ loadAnalitico(); avisar('Link gerado: '+d.url); return; } /* modal já é outro: não mexe nele */
+      setBtnLoading(btn, false, 'Gerar link');
       document.getElementById('hm-form').classList.add('hide');
       document.getElementById('hm-form-foot').classList.add('hide');
       document.getElementById('hm-result').classList.remove('hide');
@@ -3377,7 +3425,10 @@ function submitHomolog(){
       document.getElementById('hm-link').value = d.url;
       document.getElementById('hm-wa').href = 'https://wa.me/?text='+encodeURIComponent('Olá! Segue sua entrevista de saída do TATÁ (leva ~2 min): '+d.url);
       loadAnalitico();
-    }).catch(function(e){ setBtnLoading(btn, false, 'Gerar link'); showModalError('hm-err', 'Erro de conexão. Tente de novo.'); });
+    }).catch(function(e){
+      if(!modalVivo('hm-overlay', ger)){ avisar('Erro de conexão ao gerar o link. Tente de novo.'); return; }
+      setBtnLoading(btn, false, 'Gerar link'); showModalError('hm-err', 'Erro de conexão. Tente de novo.');
+    });
   }
   if (window.__lideresSupa) go(window.__lideresSupa);
   else { showModalError('hm-err', 'Sessão ainda carregando — tente de novo em instantes.'); setBtnLoading(btn, false, 'Gerar link'); }
@@ -3468,21 +3519,24 @@ function dpPickTipo(btn){ _dpTipo=btn.getAttribute('data-tipo'); Array.prototype
 function submitDisparo(){
   if(!_dpTipo){ showModalError('dp-err', 'Escolha o tipo de saída.'); return; }
   showModalError('dp-err', '');
-  var g=document.getElementById('dp-go'); setBtnLoading(g, true, 'Enviando…');
+  var ger=modalGer('dp-overlay'); var g=document.getElementById('dp-go'); setBtnLoading(g, true, 'Enviando…');
   function go(supa){
     supa.functions.invoke('desligamento-disparar',{ body:{ matricula:_dpMat, tipo:_dpTipo } }).then(function(res){
       var d=res&&res.data; var e=res&&res.error;
       if(e || !d || !d.ok){
-        setBtnLoading(g, false, 'Disparar agora');
         var det=(d&&d.erro)?d.erro:((e&&e.message)?e.message:'falhou');
+        if(!modalVivo('dp-overlay', ger)){ avisar('Não foi possível enviar ('+det+').'); return; }
+        setBtnLoading(g, false, 'Disparar agora');
         showModalError('dp-err', 'Não foi possível enviar ('+det+').');
         return;
       }
-      setBtnLoading(g, false, 'Disparar agora');
-      closeDisparo();
+      if(modalVivo('dp-overlay', ger)){ setBtnLoading(g, false, 'Disparar agora'); closeDisparo(); } /* tira o loading ANTES de fechar */
       loadRelacao(); if(_analiticoLoaded) loadAnalitico();
       avisar('WhatsApp enviado'+(d.telefone?(' para '+d.telefone):'')+'.');
-    }).catch(function(){ setBtnLoading(g, false, 'Disparar agora'); showModalError('dp-err', 'Erro de conexão. Tente de novo.'); });
+    }).catch(function(){
+      if(!modalVivo('dp-overlay', ger)){ avisar('Erro de conexão ao disparar. Tente de novo.'); return; }
+      setBtnLoading(g, false, 'Disparar agora'); showModalError('dp-err', 'Erro de conexão. Tente de novo.');
+    });
   }
   if (window.__lideresSupa) go(window.__lideresSupa);
   else { showModalError('dp-err', 'Sessão ainda carregando — tente de novo.'); setBtnLoading(g, false, 'Disparar agora'); }

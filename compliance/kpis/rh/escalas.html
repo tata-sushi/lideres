@@ -2104,14 +2104,22 @@ function salvarNovoHorario(){
   var dEl = document.getElementById('hor-depto');
   var pUni = (uEl && uEl.value) ? uEl.value : null;
   var pDep = (pUni && dEl && dEl.value) ? dEl.value : null;
-  setBtnLoading('hor-salvar', true, 'Adicionando…');
+  var ger = modalGer('hor-overlay');   /* número desta abertura */
+  setBtnLoading('hor-salvar', true, 'Adicionando…');   /* a partir daqui o ✕ fica travado */
   TP().rpc('escala_horario_add', { p_marcacoes: marc, p_unidade: pUni, p_departamento: pDep }).then(function(r){
+    if (!modalVivo('hor-overlay', ger)) {   /* modal já é outro: não mexe nele */
+      if (r.error) avisar(_erroMsg(r.error)); else { carregarHorarios().then(renderListaHorarios); avisar('Horário adicionado.'); }
+      return;
+    }
     setBtnLoading('hor-salvar', false, 'Adicionar horário');
     if (r.error){ showModalError('hor-erro', _erroMsg(r.error)); return; }
     HOR = [{ entrada:'', saida:'' }];
     renderHorMarc();
     carregarHorarios().then(renderListaHorarios);
-  }, function(e){ setBtnLoading('hor-salvar', false, 'Adicionar horário'); showModalError('hor-erro', _erroMsg(e)); });
+  }, function(e){
+    if (!modalVivo('hor-overlay', ger)) { avisar(_erroMsg(e)); return; }
+    setBtnLoading('hor-salvar', false, 'Adicionar horário'); showModalError('hor-erro', _erroMsg(e));
+  });
 }
 function removerHorario(id){
   var h = HORARIOS.filter(function(x){ return x.id === id; })[0];
@@ -2120,11 +2128,13 @@ function removerHorario(id){
     acao: function(){ return _removerHorario(id); } });
 }
 function _removerHorario(id){
+  var ger = modalGer('hor-overlay');
   showModalError('hor-erro', '');
+  var erro = function(m){ if (modalVivo('hor-overlay', ger)) showModalError('hor-erro', m); else avisar(m); };
   return TP().rpc('escala_horario_remover', { p_id: id }).then(function(r){
-    if (r.error){ showModalError('hor-erro', _erroMsg(r.error)); return; }
+    if (r.error){ erro(_erroMsg(r.error)); return; }
     return carregarHorarios().then(renderListaHorarios);
-  }, function(e){ showModalError('hor-erro', _erroMsg(e)); });
+  }, function(e){ erro(_erroMsg(e)); });
 }
 
 /* ── Estado ──────────────────────────────────────────────────────────────── */
@@ -2163,27 +2173,26 @@ function _erroMsg(err){
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay.
-   Cada modal da página fecha pela sua função (que também limpa o estado dela). */
-var _FECHAR_MODAL = { 'el-cel-overlay': 'elabFecharCel', 'el-lista-overlay': 'elabFecharLista', 'pd-overlay': 'fecharPadrao', 'imp-overlay': 'fecharModalImprimir',
-  'pt-overlay': 'fecharPontual', 'hor-overlay': 'fecharCadastroHorario', 'cp-overlay': 'fecharModalCartaoPonto', 'info-overlay': 'closeInfoGrafico' };
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (!topo) return;
-  var f = window[_FECHAR_MODAL[topo.id]];
-  if (typeof f === 'function') f(); else closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
+function _modalAberto(id){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open'); }
 function showModalError(id, msg){ var el = document.getElementById(id); if (!el) return; el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: depois de fechar o modal */
 
@@ -2199,6 +2208,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -2213,7 +2223,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -2288,9 +2298,11 @@ function setBtnLoading(btn, on, label) {
   } else if (!btn.querySelector('.btn-spin')) {
     l.insertAdjacentHTML('beforebegin', '<span class="btn-spin"></span>');
   }
-  if (label != null) l.textContent = label;
+  if (on && !btn.dataset.rotulo) btn.dataset.rotulo = l.textContent; /* guarda o texto original */
   btn.disabled = !!on;
   btn.classList.toggle('is-loading', !!on);
+  l.textContent = label || (on ? l.textContent : (btn.dataset.rotulo || l.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function abrirModalCartaoPonto(){
   if (GOV_BTN_OK['governanca-app-escala::cartao-ponto'] === false){ toast('Sem acesso para enviar o cartão de ponto.'); return; }
@@ -2432,8 +2444,9 @@ function enviarCartaoPontoLote(){
   var emitidoPor = window.__lideresUser || '—';
 
   _cpEnviando = true;
+  var ger = modalGer('cp-overlay');   /* número desta abertura */
   var btn = document.getElementById('cp-btn');
-  setBtnLoading(btn, true, 'Enviando…');
+  setBtnLoading(btn, true, 'Enviando…');   /* a partir daqui o ✕ fica travado */
   var progresso = document.getElementById('cp-progress');
   progresso.style.display = 'block';
 
@@ -2450,9 +2463,14 @@ function enviarCartaoPontoLote(){
     }, Promise.resolve());
   }).then(function(){
     _cpEnviando = false;
+    var okCount = total - falhas.length;
+    if (!modalVivo('cp-overlay', ger)) {   /* modal já é outro: não mexe nele */
+      avisar(falhas.length ? okCount+' de '+total+' enviado(s). Falharam: '+falhas.map(function(f){ return f.item.matricula+' ('+f.erro+')'; }).join(', ')
+                           : okCount+' cartão(ões) de ponto enviado(s) para assinatura digital!');
+      return;
+    }
     setBtnLoading(btn, false, 'Enviar para Assinatura Digital');
     progresso.style.display = 'none';
-    var okCount = total - falhas.length;
     if (!falhas.length) {
       fecharModalCartaoPonto();
       avisar(okCount+' cartão(ões) de ponto enviado(s) para assinatura digital!');
@@ -2462,9 +2480,11 @@ function enviarCartaoPontoLote(){
     }
   }, function(err){
     _cpEnviando = false;
+    var msg = 'Erro: '+((err && err.message) || String(err));
+    if (!modalVivo('cp-overlay', ger)) { avisar(msg); return; }
     setBtnLoading(btn, false, 'Enviar para Assinatura Digital');
     progresso.style.display = 'none';
-    showModalError('cp-error', 'Erro: '+((err && err.message) || String(err)));
+    showModalError('cp-error', msg);
   });
 }
 
@@ -3254,7 +3274,8 @@ function elabImpModelo(){
   var p = RG.p || {}, pes = (RG.pessoas || []).filter(function(x){ return (RG.vinc[String(x.matricula)] || {}).e; });
   if (!pes.length) { showModalError('el-lista-erro', 'Aponte a equipe das pessoas na regra antes de baixar o modelo.'); return; }
   showModalError('el-lista-erro', '');
-  setBtnLoading('el-imp-modelo', true, 'Gerando…');
+  var ger = modalGer('el-lista-overlay');   /* número desta abertura */
+  setBtnLoading('el-imp-modelo', true, 'Gerando…');   /* a partir daqui o ✕ fica travado */
   // o modelo já sai com o que o cadastro sabe do período: férias, folga de aniversário, compensação de feriado
   // com data marcada, e os dias em que a pessoa ainda não foi admitida ou já saiu
   var cad = {};
@@ -3289,8 +3310,12 @@ function elabImpModelo(){
     var wl = XLSX.utils.aoa_to_sheet(leg); wl['!cols'] = [{ wch: 34 }, { wch: 70 }];
     var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Escala'); XLSX.utils.book_append_sheet(wb, wl, 'Legenda');
     XLSX.writeFile(wb, 'modelo-escala-' + rgSlug(RG.unidade + '-' + RG.departamento) + '-' + per.inicio + '.xlsx');
-    setBtnLoading('el-imp-modelo', false, 'Baixar modelo pré-escrito');
-  }).then(null, function(e){ setBtnLoading('el-imp-modelo', false, 'Baixar modelo pré-escrito'); showModalError('el-lista-erro', (e && e.message) || 'Não foi possível gerar o modelo.'); });
+    if (modalVivo('el-lista-overlay', ger)) setBtnLoading('el-imp-modelo', false, 'Baixar modelo pré-escrito');
+  }).then(null, function(e){
+    var msg = (e && e.message) || 'Não foi possível gerar o modelo.';
+    if (!modalVivo('el-lista-overlay', ger)) { avisar(msg); return; }
+    setBtnLoading('el-imp-modelo', false, 'Baixar modelo pré-escrito'); showModalError('el-lista-erro', msg);
+  });
 }
 // lê a planilha no formato do modelo (1ª coluna = Matrícula), sem IA; devolve null se não for o modelo
 function elabImpLerModelo(wb, per){
@@ -3419,15 +3444,20 @@ function elabProgramar(){
 function elabProgramarAgora(){
   if (!EL.id) return;
   showModalError('el-lista-erro', '');
-  setBtnLoading('el-prog-ok', true, 'Compartilhando…');
+  var ger = modalGer('el-lista-overlay');   /* número desta abertura */
+  setBtnLoading('el-prog-ok', true, 'Compartilhando…');   /* a partir daqui o ✕ fica travado */
   TP().rpc('escala_elab_programar', { p_id: EL.id, p_simular: false }).then(function(r){
-    setBtnLoading('el-prog-ok', false, 'Confirmar e compartilhar');
-    if (r.error) { showModalError('el-lista-erro', _erroMsg(r.error)); return; }
-    elabFecharLista();
+    var vivo = modalVivo('el-lista-overlay', ger);   /* resposta atrasada: não mexe no modal reaberto */
+    if (vivo) setBtnLoading('el-prog-ok', false, 'Confirmar e compartilhar');
+    if (r.error) { if (vivo) showModalError('el-lista-erro', _erroMsg(r.error)); else avisar(_erroMsg(r.error)); return; }
+    if (vivo) elabFecharLista();
     var x = r.data || {};
     elStatus('Escala compartilhada: ' + (x.dias_gravados || 0) + ' dia(s) gravados');
     avisar('Escala compartilhada: ' + (x.dias_gravados || 0) + ' dia(s) de ' + (x.pessoas || 0) + ' pessoa(s). Já aparece na Programação.');
-  }, function(e){ setBtnLoading('el-prog-ok', false, 'Confirmar e compartilhar'); showModalError('el-lista-erro', _erroMsg(e)); });
+  }, function(e){
+    if (!modalVivo('el-lista-overlay', ger)) { avisar(_erroMsg(e)); return; }
+    setBtnLoading('el-prog-ok', false, 'Confirmar e compartilhar'); showModalError('el-lista-erro', _erroMsg(e));
+  });
 }
 function elabFecharLista(){ closeModal('el-lista-overlay'); }
 function elabAbrirLista(titulo, html){
@@ -4349,7 +4379,8 @@ function confirmarImprimir(){
   var ini = elD(IMP.ini), fim = elD(IMP.fim);
   // busca as semanas que cobrem o período (no mesmo alinhamento de semana da Programação) e junta tudo por data
   var semanas = [], w = addDias(ini, -((ini.getDay() + 6) % 7)); for (; w <= fim; w = addDias(w, 7)) semanas.push(isoLocal(w));
-  setBtnLoading('imp-btn', true, 'Carregando…');
+  var ger = modalGer('imp-overlay');   /* número desta abertura */
+  setBtnLoading('imp-btn', true, 'Carregando…');   /* a partir daqui o ✕ fica travado */
   Promise.all(semanas.map(function(si){
     return Promise.all([
       TP().rpc('escala_equipe_semana', { p_inicio: si, p_unidade: ST.unidade }),
@@ -4357,8 +4388,9 @@ function confirmarImprimir(){
       TP().rpc('escala_ausencias_equipe_semana', { p_inicio: si, p_unidade: ST.unidade }).then(function(x){ return x; }, function(){ return { data: {} }; })
     ]);
   })).then(function(res){
-    setBtnLoading('imp-btn', false, 'Imprimir');
-    var falha = res.filter(function(r){ return r[0] && r[0].error; })[0]; if (falha) { showModalError('imp-erro', _erroMsg(falha[0].error)); return; }
+    var vivo = modalVivo('imp-overlay', ger);   /* resposta atrasada: não mexe no modal reaberto */
+    if (vivo) setBtnLoading('imp-btn', false, 'Imprimir');
+    var falha = res.filter(function(r){ return r[0] && r[0].error; })[0]; if (falha) { if (vivo) showModalError('imp-erro', _erroMsg(falha[0].error)); else avisar(_erroMsg(falha[0].error)); return; }
     var porMat = {}, ordem = [], aus = {};
     res.forEach(function(r){
       var base = Array.isArray(r[0].data) ? r[0].data : [], frees = (r[1] && !r[1].error && Array.isArray(r[1].data)) ? r[1].data : [];
@@ -4370,9 +4402,12 @@ function confirmarImprimir(){
       var a = (r[2] && r[2].data && typeof r[2].data === 'object') ? r[2].data : {};
       Object.keys(a).forEach(function(m){ aus[m] = Object.assign(aus[m] || {}, a[m]); });
     });
-    fecharModalImprimir();
+    if (vivo) fecharModalImprimir();
     imprimirEscala(ordem.map(function(k){ return porMat[k]; }), aus, ini, fim);
-  }, function(e){ setBtnLoading('imp-btn', false, 'Imprimir'); showModalError('imp-erro', _erroMsg(e)); });
+  }, function(e){
+    if (!modalVivo('imp-overlay', ger)) { avisar(_erroMsg(e)); return; }
+    setBtnLoading('imp-btn', false, 'Imprimir'); showModalError('imp-erro', _erroMsg(e));
+  });
 }
 
 // imprime o período em blocos de 7 dias a partir da data inicial
@@ -4961,7 +4996,7 @@ function abrirPadrao(pi){
     renderPdGrid();
   }, function(){ pintarSeg('pd-ciclo','c',String(PD.ciclo)); renderPdGrid(); });
 }
-function fecharPadrao(){ closeModal('pd-overlay'); PD = null; }
+function fecharPadrao(){ closeModal('pd-overlay'); if (!_modalAberto('pd-overlay')) PD = null; }   /* durante o envio o ✕ não fecha: o estado fica */
 
 function pintarSeg(containerId, attr, val){
   var c = document.getElementById(containerId); if(!c) return;
@@ -5085,7 +5120,8 @@ function salvarPadrao(){
       dias.push({ semana_ciclo:c, dia_semana:d, entrada: m0.entrada||null, saida: m0.saida||null, folga: !!cell.folga, marcacoes: marc });
     }
   }
-  setBtnLoading('pd-salvar', true, 'Salvando…');
+  var ger = modalGer('pd-overlay');   /* número desta abertura */
+  setBtnLoading('pd-salvar', true, 'Salvando…');   /* a partir daqui o ✕ fica travado */
   var mat = PD.matricula, ciclo = PD.ciclo, controla = PD.controla;
   // escala_pessoa_set ANTES de escala_padrao_set (handoff §4.2 / §5.4).
   TP().rpc('escala_pessoa_set', { p_matricula: mat, p_controla: controla }).then(function(r){
@@ -5104,12 +5140,17 @@ function salvarPadrao(){
       p_dias: dias.filter(function(x){ return x.semana_ciclo === sc; }).map(function(x){ return { dia_semana: x.dia_semana, folga: x.folga, marcacoes: x.marcacoes }; }) });
   }).then(function(r){
     if (r && r.error) throw r.error;
-    setBtnLoading('pd-salvar', false, 'Salvar semana');
     confirmarMembroSemana(mat);
-    fecharPadrao();
+    if (modalVivo('pd-overlay', ger)) {   /* resposta atrasada: não mexe no modal reaberto */
+      setBtnLoading('pd-salvar', false, 'Salvar semana');   /* tira o loading ANTES de fechar */
+      fecharPadrao();
+    }
     carregarSemana();
     avisar('Semana salva.');
-  }).catch(function(e){ setBtnLoading('pd-salvar', false, 'Salvar semana'); showModalError('pd-erro', _erroMsg(e)); });
+  }).catch(function(e){
+    if (!modalVivo('pd-overlay', ger)) { avisar(_erroMsg(e)); return; }
+    setBtnLoading('pd-salvar', false, 'Salvar semana'); showModalError('pd-erro', _erroMsg(e));
+  });
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -5145,7 +5186,7 @@ function abrirPontual(pi, di){
   openModal('pt-overlay');
   if (!PT.freelance) carregarFolgaAniv();   // freelance não tem folga-aniversário
 }
-function fecharPontual(){ closeModal('pt-overlay'); PT = null; var fa=document.getElementById('pt-folga-aniv'); if(fa) fa.innerHTML=''; }
+function fecharPontual(){ closeModal('pt-overlay'); if (_modalAberto('pt-overlay')) return; /* durante o envio o ✕ não fecha: o estado fica */ PT = null; var fa=document.getElementById('pt-folga-aniv'); if(fa) fa.innerHTML=''; }
 
 /* Folga Aniversário — elegibilidade da pessoa no dia (só quando o dia é o
    aniversário e quem abriu pode gerir a escala dela). RPC calcula tudo. */
@@ -5271,13 +5312,21 @@ function salvarPontual(){
 // grava o dia pelo botão do modal (loading no botão; erro no banner do modal; sucesso fecha e avisa)
 function _ptGravar(a, msgOk){
   showModalError('pt-erro', '');
-  setBtnLoading('pt-salvar', true, 'Salvando…');
-  var mat = PT.matricula;
+  var ger = modalGer('pt-overlay');   /* número desta abertura */
+  setBtnLoading('pt-salvar', true, 'Salvando…');   /* a partir daqui o ✕ fica travado */
+  var mat = PT.matricula, free = PT.freelance;
   _ptDiaSet(a).then(function(r){
+    if (!modalVivo('pt-overlay', ger)) {   /* modal já é outro: não mexe nele */
+      if (r.error) { avisar(_erroMsg(r.error)); return; }
+      if (!free) confirmarMembroSemana(mat); carregarSemana(); avisar(msgOk); return;
+    }
     setBtnLoading('pt-salvar', false, 'Salvar ajuste');
     if (r.error) { showModalError('pt-erro', _erroMsg(r.error)); return; }
     _ptMembro(mat); fecharPontual(); carregarSemana(); avisar(msgOk);
-  }, function(e){ setBtnLoading('pt-salvar', false, 'Salvar ajuste'); showModalError('pt-erro', _erroMsg(e)); });
+  }, function(e){
+    if (!modalVivo('pt-overlay', ger)) { avisar(_erroMsg(e)); return; }
+    setBtnLoading('pt-salvar', false, 'Salvar ajuste'); showModalError('pt-erro', _erroMsg(e));
+  });
 }
 function marcarFolga(tipo){
   if(!PT) return;
@@ -5287,20 +5336,21 @@ function marcarFolga(tipo){
 function resetPontual(){
   if (GOV_BTN_OK['governanca-app-escala::editar-dia'] === false){ toast('Sem acesso para ajustar o dia.'); return; }
   if(!PT) return;
-  var pt = PT;
+  var pt = PT, ger = modalGer('pt-overlay');
   confirmar({ titulo: 'Voltar ao padrão?', perigo: true, botao: 'Voltar ao padrão', gerundio: 'Voltando…',
     texto: pt.freelance ? 'O dia do freelance <strong>' + esc(pt.nome) + '</strong> fica em branco. Esta ação não pode ser desfeita.'
                         : 'O ajuste deste dia de <strong>' + esc(pt.nome) + '</strong> é apagado e o dia volta ao padrão da semana. Esta ação não pode ser desfeita.',
     acao: function(){
-      showModalError('pt-erro', '');
+      var erro = function(m){ if (modalVivo('pt-overlay', ger)) showModalError('pt-erro', m); else avisar(m); };
+      if (modalVivo('pt-overlay', ger)) showModalError('pt-erro', '');
       var pr = (pt.freelance)
         ? TP().rpc('escala_freelance_dia_reset', { p_matricula:pt.matricula, p_data:pt.data })
         : TP().rpc('escala_dia_reset', { p_matricula:pt.matricula, p_data:pt.data });
       return pr.then(function(r){
-        if (r.error) { showModalError('pt-erro', _erroMsg(r.error)); return; }
-        if (PT === pt) fecharPontual();
+        if (r.error) { erro(_erroMsg(r.error)); return; }
+        if (modalVivo('pt-overlay', ger)) fecharPontual();   /* resposta atrasada: não mexe no modal reaberto */
         carregarSemana(); avisar(pt.freelance ? 'Dia do freelance limpo.' : 'Dia voltou ao padrão.');
-      }, function(e){ showModalError('pt-erro', _erroMsg(e)); });
+      }, function(e){ erro(_erroMsg(e)); });
     } });
 }
 function hardRefresh() {

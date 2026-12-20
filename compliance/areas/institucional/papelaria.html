@@ -756,31 +756,35 @@ function setDocType(type) {
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay.
-   _aoFechar: modal cujo fechar tem limpeza própria da página (o ✕ chama a mesma função). */
-var _aoFechar = {};
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) { if (_aoFechar[topo.id]) _aoFechar[topo.id](); else closeModal(topo.id); }
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -817,6 +821,7 @@ function gerarAssinatura() {
   hint.textContent = 'Preparando…';
   var lbl = document.getElementById('btn-label');
   if (lbl) lbl.textContent = 'Gerando…';
+  var ger = modalGer('overlay');   // resposta atrasada não mexe no modal reaberto
   setBtnLoading('btn-gerar', true);
 
   var tpl = new Image();
@@ -852,15 +857,17 @@ function gerarAssinatura() {
       a.href = URL.createObjectURL(blob);
       a.download = 'assinatura-tata-' + slug + '.png';
       a.click();
-      hint.textContent = 'PNG gerado ✓';
-      closeModal('overlay'); avisar('PNG gerado ✓');
+      if (modalVivo('overlay', ger)) { hint.textContent = 'PNG gerado ✓'; closeModal('overlay'); }
+      avisar('PNG gerado ✓');
     }, 'image/png');
 
+    if (!modalVivo('overlay', ger)) return;
     setBtnLoading('btn-gerar', false);
     if (lbl) lbl.textContent = 'Gerar Assinatura';
   };
 
   tpl.onerror = function() {
+    if (!modalVivo('overlay', ger)) { avisar('Erro ao carregar template. Verifique sua conexão.'); return; }
     showError('Erro ao carregar template. Verifique sua conexão.');
     setBtnLoading('btn-gerar', false);
     if (lbl) lbl.textContent = 'Gerar Assinatura';
@@ -881,6 +888,7 @@ function gerarComunicadoVisual() {
   hint.textContent = 'Preparando…';
   var lbl = document.getElementById('btn-label');
   if (lbl) lbl.textContent = 'Gerando…';
+  var ger = modalGer('overlay');   // resposta atrasada não mexe no modal reaberto
   setBtnLoading('btn-gerar', true);
 
   var tpl = new Image();
@@ -937,15 +945,17 @@ function gerarComunicadoVisual() {
       a.href = URL.createObjectURL(blob);
       a.download = 'comunicado-tata-' + slug + '.png';
       a.click();
-      hint.textContent = 'PNG gerado ✓';
-      closeModal('overlay'); avisar('PNG gerado ✓');
+      if (modalVivo('overlay', ger)) { hint.textContent = 'PNG gerado ✓'; closeModal('overlay'); }
+      avisar('PNG gerado ✓');
     }, 'image/png');
 
+    if (!modalVivo('overlay', ger)) return;
     setBtnLoading('btn-gerar', false);
     if (lbl) lbl.textContent = 'Gerar Comunicado';
   };
 
   tpl.onerror = function() {
+    if (!modalVivo('overlay', ger)) { avisar('Erro ao carregar template. Verifique sua conexão.'); return; }
     showError('Erro ao carregar template. Verifique sua conexão.');
     setBtnLoading('btn-gerar', false);
     if (lbl) lbl.textContent = 'Gerar Comunicado';
@@ -1115,6 +1125,7 @@ function gerarTimbrado() {
   hint.textContent = 'Preparando PDF…';
   var lbl = document.getElementById('btn-label');
   if (lbl) lbl.textContent = 'Gerando…';
+  _tbGer = modalGer('overlay');   // resposta atrasada não mexe no modal reaberto
   setBtnLoading('btn-gerar', true);
 
   /* Carregar logo, depois gerar PDF */
@@ -1135,6 +1146,7 @@ function gerarTimbrado() {
   logoImg.src = 'logos/logo_simples_branco_preto.png';
 }
 
+var _tbGer = 0;
 function gerarTimbradoPDF(unidade, depto, titulo, corpo, assina, cargo) {
   var hint = document.getElementById('tb-hint');
   var lbl  = document.getElementById('btn-label');
@@ -1377,10 +1389,12 @@ function gerarTimbradoPDF(unidade, depto, titulo, corpo, assina, cargo) {
     hint.textContent = '';
 
   } catch(e) {
+    if (!modalVivo('overlay', _tbGer)) { avisar('Erro ao gerar PDF: ' + e.message); return; }
     showError('Erro ao gerar PDF: ' + e.message);
     hint.textContent = '';
   }
 
+  if (!modalVivo('overlay', _tbGer)) return;
   setBtnLoading('btn-gerar', false);
   if (lbl) lbl.textContent = 'Gerar Documento';
 }

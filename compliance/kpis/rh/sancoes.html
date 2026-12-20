@@ -1752,29 +1752,35 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -1796,6 +1802,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -1810,7 +1817,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -2409,7 +2416,14 @@ function openDrawer() {
     } catch(e) {}
   }
 
+  /* Enquanto gera, o botão que disparou fica em loading: o ✕ do modal não fecha (closeModal recusa com .btn.is-loading). */
   async function gerarTextoIA() {
+    var ger = modalGer('ai-modal');
+    setBtnLoading('ai-btn-next', true, 'Gerando…');
+    try { await _gerarTextoIA(); }
+    finally { if (modalVivo('ai-modal', ger)) setBtnLoading('ai-btn-next', false); } /* reaberto: o openModal já zerou */
+  }
+  async function _gerarTextoIA() {
     var q0  = document.getElementById('ai-q0').value.trim();
     var q1  = document.getElementById('ai-q1').value.trim();
     var q1b = document.getElementById('ai-q1b').value;
@@ -2430,6 +2444,7 @@ function openDrawer() {
     var baseLegal = baseLegalPorTipo[tipo] || 'CLT, Convenção Coletiva e Regulamento Interno TATÁ';
 
     var resultEl = document.getElementById('ai-result-text');
+    var ger = modalGer('ai-modal'); /* resposta atrasada não escreve num modal reaberto */
     resultEl.className = 'ai-result loading';
     resultEl.textContent = 'Gerando texto...';
 
@@ -2482,6 +2497,7 @@ function openDrawer() {
         throw new Error('HTTP ' + res.status);
       }
       var data = await res.json();
+      if (!modalVivo('ai-modal', ger)) return;
       // aceita dois formatos: OpenRouter/OpenAI (choices[0].message.content)
       // ou Anthropic direto (content[0].text)
       var texto = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
@@ -2504,6 +2520,7 @@ function openDrawer() {
         resumo: q0.slice(0, 120)
       });
     } catch(e) {
+      if (!modalVivo('ai-modal', ger)) { avisar('Erro de conexão com o serviço de IA (' + e.message + ').'); return; }
       resultEl.className = 'ai-result';
       resultEl.textContent = 'Erro de conexão com o serviço de IA (' + e.message + '). Verifique sua internet ou contate o RH.';
     }

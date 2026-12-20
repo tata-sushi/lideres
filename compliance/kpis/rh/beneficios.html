@@ -2090,29 +2090,35 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
 function openModal(id){
   var ov = document.getElementById(id); if (!ov) return;
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1; /* cada abertura tem um número (ver modalVivo) */
+  ov.querySelectorAll('.btn.is-loading').forEach(function(b){ setBtnLoading(b, false); }); /* envio antigo não trava o reaberto */
   ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
   ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
   ov.classList.add('open');
   document.body.style.overflow = 'hidden';
 }
+/* Fecha pelo ✕ (e pelo código, depois de tirar o loading). Trava enquanto algum botão do modal carrega. */
 function closeModal(id){
-  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  var ov = document.getElementById(id); if (!ov) return;
+  if (ov.querySelector('.btn.is-loading')) return; /* "Salvando…": o ✕ não fecha */
+  ov.classList.remove('open');
   if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
-document.addEventListener('keydown', function(e){
-  if (e.key !== 'Escape') return;
-  var abertos = document.querySelectorAll('.overlay.open');
-  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
-  if (topo) closeModal(topo.id);
-});
+/* Esc NÃO fecha modal. NÃO existe listener de teclado para fechar nem de clique no overlay. */
+
+/* Resposta atrasada: guarde o número da abertura antes de enviar e confira na volta. */
+function modalGer(id){ var ov = document.getElementById(id); return ov ? (+ov.dataset.ger || 0) : 0; }
+function modalVivo(id, ger){ var ov = document.getElementById(id); return !!ov && ov.classList.contains('open') && (+ov.dataset.ger || 0) === ger; }
 
 /* Botão: assinatura única (btn = elemento ou id) */
 function setBtnLoading(btn, on, label){
   if (typeof btn === 'string') btn = document.getElementById(btn);
   if (!btn) return;
+  var lb = btn.querySelector('.btn-label');
+  if (on && lb && !btn.dataset.rotulo) btn.dataset.rotulo = lb.textContent; /* guarda o texto original */
   btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
-  if (label) btn.querySelector('.btn-label').textContent = label;
+  if (lb) lb.textContent = label || (on ? lb.textContent : (btn.dataset.rotulo || lb.textContent));
+  if (!on) delete btn.dataset.rotulo;
 }
 function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
 function marcarCampo(campoId, msg){
@@ -2134,6 +2140,7 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
   _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
+  ov.dataset.ger = (+ov.dataset.ger || 0) + 1;
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
@@ -2148,7 +2155,7 @@ function _confirmarClique(b){
     .catch(function(err){
       console.error(err);
       if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
-      alert('Não foi possível concluir. Tente de novo.');
+      avisar('Não foi possível concluir. ' + (err && err.message ? err.message : 'Tente de novo.'));
     });
 }
 
@@ -2992,12 +2999,15 @@ function enviarTermosParaAssinatura() {
     });
   }
 
+  var ger = modalGer('benef-overlay');
   setBtnLoading('benef-btn-digital', true, 'Enviando…');
   jobs.reduce(function(promise, job) { return promise.then(job); }, Promise.resolve()).then(function() {
+    if (!modalVivo('benef-overlay', ger)) { avisar(jobs.length + ' termo(s) enviado(s) para assinatura digital!'); return; }
     setBtnLoading('benef-btn-digital', false, 'Enviar para Assinatura Digital');
     closeModalBenef();
     avisar(jobs.length + ' termo(s) enviado(s) para assinatura digital!');
   }, function(err) {
+    if (!modalVivo('benef-overlay', ger)) { avisar('Erro ao enviar: ' + (err && err.message || err)); return; }
     setBtnLoading('benef-btn-digital', false, 'Enviar para Assinatura Digital');
     _benefShowError('Erro ao enviar: ' + (err && err.message || err));
   });
@@ -3060,12 +3070,14 @@ function openPremModal(){
   mb.innerHTML = '';
   setBtnLoading('prem-save-btn', false, 'Salvar');
   openModal('prem-overlay');
+  var ger = modalGer('prem-overlay'); /* carga atrasada não preenche um modal reaberto */
   comLoading(new Promise(function(fim){
     comSupa(function(supa){
       supa.schema('tata_plus').rpc('premiacao_itens_listar').then(function(res){
+        if (!modalVivo('prem-overlay', ger)) return;
         var itens = (res && !res.error && Array.isArray(res.data)) ? res.data : [];
         renderPremModal(itens);
-      }, function(){ renderPremModal([]); }).then(fim, fim);
+      }, function(){ if (modalVivo('prem-overlay', ger)) renderPremModal([]); }).then(fim, fim);
     });
   }));
 }
@@ -3084,15 +3096,23 @@ function savePrem(){
     });
   });
   showModalError('prem-erro', '');
+  var ger = modalGer('prem-overlay');
   setBtnLoading('prem-save-btn', true, 'Salvando…');
   comSupa(function(supa){
     supa.schema('tata_plus').rpc('premiacoes_itens_substituir', { p_itens: payload }).then(function(res){
-      setBtnLoading('prem-save-btn', false, 'Salvar');
-      if (res && res.error) { showModalError('prem-erro', 'Erro ao salvar premiações: ' + (res.error.message || res.error)); return; }
+      var vivo = modalVivo('prem-overlay', ger);
+      if (res && res.error) {
+        var m = 'Erro ao salvar premiações: ' + (res.error.message || res.error);
+        if (!vivo) { avisar(m); return; }
+        setBtnLoading('prem-save-btn', false, 'Salvar'); showModalError('prem-erro', m); return;
+      }
       fetchPremiacoes().then(function(){ if (typeof updateAll === 'function') updateAll(); });
+      if (!vivo) { avisar('Premiações salvas.'); return; }
+      setBtnLoading('prem-save-btn', false, 'Salvar');
       closePremModal();
       avisar('Premiações salvas.');
     }, function(err){
+      if (!modalVivo('prem-overlay', ger)) { avisar('Falha ao salvar premiações.'); return; }
       setBtnLoading('prem-save-btn', false, 'Salvar');
       showModalError('prem-erro', 'Falha ao salvar premiações.');
     });
@@ -4610,7 +4630,7 @@ function renderFtBeneficios(tools, parceiros) {
     setBtnLoading('vt-save-btn', false, 'Salvar');
     openModal('vt-overlay');
   };
-  window.vtpCloseModal = function(){ closeModal('vt-overlay'); var cs=vtpEl('vtm-colab'); if(cs) cs.disabled=false; };
+  window.vtpCloseModal = function(){ closeModal('vt-overlay'); if (vtpEl('vt-overlay').classList.contains('open')) return; /* travado durante o envio */ var cs=vtpEl('vtm-colab'); if(cs) cs.disabled=false; };
 
   window.vtpSave = function(){
     function showErr(m){ showModalError('vt-modal-error', m); }
@@ -4621,18 +4641,26 @@ function renderFtBeneficios(tools, parceiros) {
     var ano = parseInt(vtpEl('vtAno').value,10), mes = parseInt(vtpEl('vtMes').value,10);
     var admIso = vtpIso(vtpParseDate(c.admissao));
     var valor = vtpParseValor(vtpEl('vtm-valor').value);
+    var ger = modalGer('vt-overlay');
     setBtnLoading('vt-save-btn', true, 'Salvando…');
     comSupa(function(supa){
       supa.schema('tata_plus').rpc('vt_roster_salvar',{
         p_id:id, p_matricula:c.matricula, p_nome:c.nome, p_unidade:c.unidade, p_departamento:c.departamento,
         p_admissao:admIso, p_ano:ano, p_mes:mes, p_valor:valor
       }).then(function(res){
-        setBtnLoading('vt-save-btn', false, 'Salvar');
+        var vivo = modalVivo('vt-overlay', ger);
+        function erro(m){ if (!vivo) { avisar(m); return; } setBtnLoading('vt-save-btn', false, 'Salvar'); showErr(m); }
         var d=res&&res.data, e=res&&res.error;
-        if (e){ showErr('Erro: '+(e.message||'falha')); return; }
-        if (!d || !d.ok){ showErr('Não deu pra salvar ('+((d&&d.motivo)||'desconhecido')+').'); return; }
-        vtpCloseModal(); vtpRender(true); avisar('Lançamento salvo.');
-      }).catch(function(){ setBtnLoading('vt-save-btn', false, 'Salvar'); showErr('Erro de conexão. Tente de novo.'); });
+        if (e){ erro('Erro: '+(e.message||'falha')); return; }
+        if (!d || !d.ok){ erro('Não deu pra salvar ('+((d&&d.motivo)||'desconhecido')+').'); return; }
+        vtpRender(true);
+        if (!vivo) { avisar('Lançamento salvo.'); return; }
+        setBtnLoading('vt-save-btn', false, 'Salvar');
+        vtpCloseModal(); avisar('Lançamento salvo.');
+      }).catch(function(){
+        if (!modalVivo('vt-overlay', ger)) { avisar('Erro de conexão. Tente de novo.'); return; }
+        setBtnLoading('vt-save-btn', false, 'Salvar'); showErr('Erro de conexão. Tente de novo.');
+      });
     });
   };
 
@@ -4688,7 +4716,7 @@ function renderFtBeneficios(tools, parceiros) {
   <div class="modal">
     <div class="modal-header">
       <div class="modal-title" id="modal-rec-vt-titulo">Recibos de VT</div>
-      <button class="modal-close" onclick="closeModal('modal-rec-vt')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      <button class="modal-close" onclick="fecharModalRecibosVT()" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="modal-body">
       <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
@@ -4823,8 +4851,10 @@ function renderFtBeneficios(tools, parceiros) {
     }
     wrap.innerHTML = '';
     var _fimCarga; comLoading(new Promise(function(r){ _fimCarga = r; }));
+    var _rvtGer = modalGer('modal-rec-vt'), _rvtPedido = (window._rvtPedidoN = (window._rvtPedidoN || 0) + 1);
     _rvtCarregarRoster(ano, mes, function(rows){
       _fimCarga();
+      if (!modalVivo('modal-rec-vt', _rvtGer) || _rvtPedido !== window._rvtPedidoN) return; /* resposta antiga: não mexe na lista */
       var weeks = _rvtWeeks(ano, mes);
       var w = weeks.filter(function(x){ return x.n===semN; })[0]; if (!w) { wrap.innerHTML='<div style="padding:20px;text-align:center;color:var(--muted);font-size:11px;">Semana inválida.</div>'; return; }
       var lista = (rows||[]).map(function(r){
@@ -4875,6 +4905,7 @@ function renderFtBeneficios(tools, parceiros) {
       supa.schema('tata_plus').rpc('vt_semana_valor_salvar', { p_matricula:mat, p_ano:ano, p_mes:mes, p_semana:semN, p_valor:valor }).then(function(res){
         inp.disabled = false;
         var d = res && res.data;
+        if (!inp.isConnected) { if (!d || !d.ok) avisar('Não foi possível salvar o valor da semana.'); return; } /* lista já é outra */
         if (!d || !d.ok){ inp.style.borderColor = 'var(--red,#b42828)'; return; }
         inp.style.borderColor = 'var(--border)';
         if (item){
@@ -4883,7 +4914,7 @@ function renderFtBeneficios(tools, parceiros) {
         }
         inp.value = _rvtBRL((item?item._pagar:valor)||0);
         inp.style.background = (valor!=null) ? '#FFF7E0' : '#fff';   // amarelo = ajustado manualmente
-      }).catch(function(){ inp.disabled=false; inp.style.borderColor='var(--red,#b42828)'; });
+      }).catch(function(){ inp.disabled=false; if (!inp.isConnected) { avisar('Não foi possível salvar o valor da semana.'); return; } inp.style.borderColor='var(--red,#b42828)'; });
     });
   };
   window._rvtMarcarTodos = function(on){
@@ -4899,7 +4930,10 @@ function renderFtBeneficios(tools, parceiros) {
     openModal('modal-rec-vt');
     _rvtCarregaSemanas();
   };
-  window.fecharModalRecibosVT = function(){ closeModal('modal-rec-vt'); };
+  window.fecharModalRecibosVT = function(){
+    if (document.querySelector('#rvt-lista input.rvt-item-val-inp[disabled]')) return; /* salvando o valor da semana: o ✕ não fecha */
+    closeModal('modal-rec-vt');
+  };
   window.gerarRecibosVTPDF = function(){
     var mes = parseInt(document.getElementById('rvt-mes').value, 10);
     var ano = parseInt(document.getElementById('rvt-ano').value, 10);
