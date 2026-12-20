@@ -99,7 +99,7 @@ Medidas: **altura 40px no desktop e 34px no celular** (`max-width:767px`) para t
 **Hover:** primário/danger = `opacity:.85`.
 **Disabled:** `opacity:.4; cursor:not-allowed`.
 
-**Loading (canônico — igual ao `readmemodal.md`):** o botão fica **`disabled`**, mostra o **spinner inline** e o texto vai pra **gerúndio** ("Salvando…", "Gerando…", "Enviando…").
+**Loading (canônico — igual à skill `modal-formulario`):** o botão fica **`disabled`**, mostra o **spinner inline** e o texto vai pra **gerúndio** ("Salvando…", "Gerando…", "Enviando…").
 
 ```css
 .btn-spin { width: 11px; height: 11px; border: 2px solid rgba(207,255,0,0.25); border-top-color: var(--citric); border-radius: 50%; animation: btnRot .6s linear infinite; display: none; flex-shrink: 0; }
@@ -118,7 +118,7 @@ function setBtnLoading(on, label){
   if (label) b.querySelector('.btn-label').textContent = label;  /* gerúndio */
 }
 ```
-> Nomes a padronizar (hoje divergem no repo): use **`.btn-spin`** (não `.spin`/`.ns-spin`), **`btnRot`** (não `rot`), **`setBtnLoading`**. O ícone girando do header "Atualizar" (`#btn-hard-refresh.is-loading` + `hr-spin`) é da skill `header-abas-footer`. O overlay de tela cheia (`.loading-overlay`) é pra carregamento de PÁGINA (readmeload.md), não de botão.
+> Nomes a padronizar (hoje divergem no repo): use **`.btn-spin`** (não `.spin`/`.ns-spin`), **`btnRot`** (não `rot`), **`setBtnLoading`**. O ícone girando do header "Atualizar" (`#btn-hard-refresh.is-loading` + `hr-spin`) é da skill `header-abas-footer`. O overlay de tela cheia (`.loading-overlay`) é pra carregamento de PÁGINA (skill `carregamento`), não de botão.
 
 **Erro (banner do modal, acima do botão):** `.modal-error` (DM Mono 10px, `color:#7A1A1A`, `background:#FDEAEA`, `border:1px solid #FECACA`, aparece com `.show`). No erro: reabilita o botão (`setBtnLoading(false, 'Salvar')`) e mostra o banner. Detalhe na skill `modal-formulario`.
 
