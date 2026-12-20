@@ -90,23 +90,24 @@ funcionando.
 ## 3. JS (copiar e colar, junto das funções utilitárias)
 
 ```javascript
-/* LOADING — skill carregamento: contador (cargas em paralelo) + trava de segurança de 20 s */
-var _loadN = 0, _loadWatch = null;
+/* LOADING — skill carregamento: contador (cargas em paralelo) + geração + trava de segurança de 20 s */
+var _loadN = 0, _loadGen = 0, _loadWatch = null;
 function _loadEl(){ return document.getElementById('loading-overlay'); }
 function _loadArm(){
   clearTimeout(_loadWatch);
   _loadWatch = setTimeout(function(){
-    _loadN = 0; var el = _loadEl(); if (el) el.classList.remove('show');
+    _loadGen++; _loadN = 0; var el = _loadEl(); if (el) el.classList.remove('show'); /* cargas antigas não descontam mais */
     console.warn('[carregamento] passou de 20 s: overlay escondido pela trava de segurança');
   }, 20000);
 }
-function showLoading(){ _loadN++; var el = _loadEl(); if (el) el.classList.add('show'); _loadArm(); }
-function hideLoading(){
+function showLoading(){ _loadN++; var el = _loadEl(); if (el) el.classList.add('show'); _loadArm(); return _loadGen; }
+function hideLoading(gen){
+  if (gen !== undefined && gen !== _loadGen) return; /* carga de antes da trava de 20 s: ignora */
   _loadN = Math.max(0, _loadN - 1);
   if (_loadN === 0) { var el = _loadEl(); if (el) el.classList.remove('show'); clearTimeout(_loadWatch); }
 }
 /* Envolve qualquer promise (fetch, rpc do Supabase, Promise.all): mostra e SEMPRE esconde, no sucesso e no erro. */
-function comLoading(p){ showLoading(); return Promise.resolve(p).finally(hideLoading); }
+function comLoading(p){ var g = showLoading(); return Promise.resolve(p).finally(function(){ hideLoading(g); }); }
 _loadArm(); /* cobre o .show inicial do HTML caso a página nunca chame hideLoading */
 ```
 
@@ -134,14 +135,17 @@ function abrirAbaHistorico(){
 ```
 
 **Regras do JS:**
-1. **Toda** carga de dados passa por `comLoading(...)` (ou `showLoading()` + `hideLoading()` em `.finally`). Nunca
-   esconda só no `.then` de sucesso: erro de rede deixa a tela travada.
+1. **Toda** carga de dados passa por `comLoading(...)`. Se precisar fazer à mão, guarde o retorno do `showLoading()`
+   e devolva no fim: `var g = showLoading(); … .finally(function(){ hideLoading(g); })`. Nunca esconda só no
+   `.then` de sucesso: erro de rede deixa a tela travada.
 2. Cargas em paralelo: um `comLoading` em volta do `Promise.all`, **ou** um `comLoading` em cada (o contador só
    esconde quando a última terminar). Nunca um `hideLoading()` solto no meio.
 3. Não esconda **antes** de terminar o que a tela precisa (ex.: esconder no fim das "Ferramentas" do drawer
    enquanto a lista principal ainda carrega).
 4. Sem `if (aba === 'sobre') return;` dentro do `showLoading`: quem decide é quem chama.
-5. A trava de 20 s é o último recurso. Se ela disparar, o bug é da página (faltou `.finally`): corrija.
+5. A trava de 20 s é o último recurso. Se ela disparar, o bug é da página (faltou `.finally`): corrija. Quando ela
+   dispara, as cargas que ainda estavam pendentes ficam "velhas" (`_loadGen` muda): se voltarem depois, não
+   escondem o carregando de uma carga nova. `hideLoading()` sem argumento só serve para tirar o `.show` inicial.
 6. Funções e nomes fixos: `showLoading`, `hideLoading`, `comLoading`. Sem `setLoading(bool)`, sem
    `showLoading(true/false)`, sem `classList` direto espalhado pela página.
 
@@ -208,8 +212,8 @@ Ao trocar de semana/filtro, descarte a resposta antiga (guarde a chave da busca 
 ## Checklist
 - [ ] Um único `#loading-overlay`, já com `.show`, antes do `<footer>`, fora do `#zoom-content`, das views e do drawer.
 - [ ] CSS da seção 1, uma vez: fundo 75%, z-index 500, spinner 28px/3px carbon, texto "Carregando dados..." DM Mono 11px `--mid`.
-- [ ] JS da seção 3: `showLoading`/`hideLoading` com contador, `comLoading`, trava de 20 s.
-- [ ] Toda carga passa por `comLoading` (ou `.finally(hideLoading)`); some no sucesso **e** no erro.
+- [ ] JS da seção 3: `showLoading`/`hideLoading` com contador e geração, `comLoading`, trava de 20 s.
+- [ ] Toda carga passa por `comLoading` (ou `var g = showLoading()` + `.finally(function(){ hideLoading(g); })`); some no sucesso **e** no erro.
 - [ ] Cargas em paralelo não escondem antes da última terminar.
 - [ ] Aba lazy usa o overlay na 1ª carga.
 - [ ] Ações (salvar/excluir/gerar) usam o botão, não o overlay.

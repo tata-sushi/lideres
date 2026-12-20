@@ -296,7 +296,7 @@ function marcarCampo(campoId, msg){
 function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: depois de fechar o modal */
 
 /* Confirmação no lugar de confirm(): um #ov-confirmar por página, reaproveitado */
-var _confirmarAcao = null;
+var _confirmarAcao = null, _confirmarId = 0;
 function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio, perigo, acao: function(){ return promise; }} */
   var ov = document.getElementById('ov-confirmar');
   ov.querySelector('.confirm-icon').style.display = opt.perigo ? '' : 'none';
@@ -306,15 +306,23 @@ function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio,
   b.className = 'btn ' + (opt.perigo ? 'btn--danger' : 'btn--primary');
   b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
   setBtnLoading(b, false, b.dataset.label);
-  _confirmarAcao = opt.acao;
+  _confirmarAcao = opt.acao; _confirmarId++; /* cada confirmação aberta tem um número */
   ov.classList.add('open'); document.body.style.overflow = 'hidden';
 }
 function _confirmarClique(b){
-  if (!_confirmarAcao) return;
+  if (!_confirmarAcao || b.disabled) return;
+  var id = _confirmarId, acao = _confirmarAcao;
   setBtnLoading(b, true, b.dataset.gerundio);
-  Promise.resolve().then(_confirmarAcao)
-    .then(function(){ setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); })
-    .catch(function(err){ setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); console.error(err); alert('Não foi possível concluir. Tente de novo.'); });
+  Promise.resolve().then(acao)
+    .then(function(){
+      if (id !== _confirmarId) return; /* outra confirmação foi aberta depois: não mexe nela */
+      setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar');
+    })
+    .catch(function(err){
+      console.error(err);
+      if (id === _confirmarId) { setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); }
+      alert('Não foi possível concluir. Tente de novo.');
+    });
 }
 ```
 
@@ -354,6 +362,8 @@ Regras do JS:
 3. Erro do servidor → `showModalError`; campo inválido → `marcarCampo`; sucesso → fechar + `avisar()`.
 4. Texto que vem do banco entra com `textContent` ou escapado (`esc()`), nunca cru no `innerHTML`.
 5. Abrir sempre com `openModal(id)` (limpa erro e validação). Para editar, preencha os campos **depois** do `openModal`.
+6. A confirmação é reaproveitada: o `_confirmarId` garante que a resposta de uma ação antiga (a pessoa fechou e
+   abriu outra confirmação enquanto ela rodava) não feche nem destrave a confirmação nova.
 
 ---
 
