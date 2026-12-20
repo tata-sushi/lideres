@@ -2,7 +2,7 @@
 
 Especificação completa das páginas de **Governança/Compliance** do Portal Líderes — inclui header, **corpo da página** (breadcrumb, título, descrição e divisores de seção) e rodapé.
 
-> **Atenção:** Este padrão é **distinto** do padrão dashboard (`readmehefdash.md`).  
+> **Atenção:** Este padrão é **distinto** do padrão dashboard (skill `header-abas-footer`).  
 > Páginas de Governança não usam `.header-title`, têm altura menor, wrappers `.header-left` / `.header-right`, footer inline `.page-footer` e usam `var(--white)` (não `var(--surface)`) no fundo do header.
 
 **Referências canônicas:**
@@ -477,7 +477,7 @@ Envolve todo o conteúdo entre o `.header` e o `.page-footer`. Centraliza e dá 
 
 ---
 
-## Diferenças vs. padrão Dashboard (`readmehefdash.md`)
+## Diferenças vs. padrão Dashboard (skill `header-abas-footer`)
 
 | Aspecto | Dashboard (`acessorapido/*`) | Governança (`compliance/*`) |
 |---|---|---|
