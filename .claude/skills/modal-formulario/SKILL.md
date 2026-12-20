@@ -1,209 +1,412 @@
 ---
 name: modal-formulario
 description: >-
-  Modal / formulário de registro padrão do Portal Líderes (repo lideres): o
-  shell do modal (.overlay + .modal + .modal-handle + .modal-header com
-  eyebrow/título/✕ + .modal-body + .modal-footer) como bottom-sheet no mobile e
-  centralizado no desktop, os campos de formulário (.form-group/.form-label/
-  .form-input/.form-select/.form-textarea/.form-row), o botão de ação
-  .btn-gerar (carbon/citric) com spinner .btn-spin e o banner .modal-error, mais
-  o comportamento (openModal/closeModal, loading em gerúndio, fecha só no ✕ ou
-  Esc — nunca por clique fora, z-index 300). Referência: git-claude/readmemodal.md
-  (compliance/areas/institucional/papelaria.html) + campos de
-  compliance/kpis/manutencao/index.html; catálogo visual: git-claude/catalogo-modal.html.
-  Use SEMPRE que for criar, editar ou padronizar um modal, um formulário de
-  registro/nova entrada, um drawer de formulário, campos de input/select/
-  textarea, o botão de salvar/gerar, o estado de carregando ou o banner de erro
-  de um modal; e quando o pedido falar em "modal", "formulário", "form", "novo
-  registro", "nova entrada", "cadastro", "campo", "input", "select", "salvar",
-  "overlay", "popup". NÃO cobre o drawer "Sobre" de navegação (ver
-  git-claude/readmedrawer.md) nem os IDs de acesso dos botões (skill
+  Modais e formulários do Portal Líderes (repo lideres, compliance/**), padrão
+  único: o shell .overlay/.modal (centralizado, raio 14px, só o .modal-body rola,
+  header com título e ✕ em SVG, footer fixo embaixo), os tipos (formulário/
+  registro, confirmação de exclusão ou de ação no lugar de confirm(), detalhe só
+  leitura, informação do botão "i", foto, modal largo), os campos .form-* (grupo,
+  rótulo, input, select, textarea, linha de 2 colunas, obrigatório, erro no
+  campo, dica, seção, checkbox, travado, upload), os botões do rodapé no sistema
+  .btn (skill botoes) com loading .btn-spin + gerúndio, o banner .modal-error e o
+  comportamento (abre com .open, fecha só no ✕ ou Esc, nunca clicando fora; Esc
+  fecha o de cima; trava o scroll do fundo; z-index 300 e confirmação 400). Inclui
+  o mapa de migração dos nomes antigos (.modal-overlay, .active, .modal-box,
+  .btn-gerar, .f-*, .modal-input, .ev-field, prefixos adm-/benef-/mf-/ns-/ces-…).
+  Catálogo visual (página de teste): git-claude/catalogo-modal.html. Use SEMPRE
+  que for criar, editar ou padronizar um modal, popup, janela, diálogo de
+  confirmação, formulário de registro/nova entrada/cadastro, campos de input/
+  select/textarea, o botão de salvar/gerar de um modal, o carregando ou o erro de
+  um modal; e quando o pedido falar em "modal", "formulário", "form", "novo
+  registro", "cadastro", "campo", "confirmar exclusão", "confirm()", "popup",
+  "overlay". NÃO cobre: o drawer "Sobre" (skill drawer-sobre), o carregamento de
+  página (skill carregamento), o botão "i" dos cards (skill dashboards-kpi-graficos;
+  o modal que ele abre usa o shell daqui) nem os IDs de acesso dos botões (skill
   controle-de-acessos-e-visibilidade).
 ---
 
-# Modal & Formulário de Registro — Portal Líderes
+# Modais e formulários — Portal Líderes
 
-Modal padrão (bottom-sheet no mobile, centralizado no desktop) usado para **registrar nova entrada** e para formulários em geral. **Referência do shell: `git-claude/readmemodal.md`** (canônica: `compliance/areas/institucional/papelaria.html`). **Campos de formulário:** `compliance/kpis/manutencao/index.html`. **Catálogo visual: `git-claude/catalogo-modal.html`**.
+Um modal é **uma caixa centralizada sobre a página**, com título, corpo que rola e rodapé com a ação.
+**Catálogo visual (página de teste): `git-claude/catalogo-modal.html`** — abra para ver cada tipo funcionando.
+Página real mais próxima do padrão: `compliance/auditoria/paginas.html`.
+
+> Esta skill substitui o `git-claude/readmemodal.md`. A papelaria e a manutenção, citadas antes como referência,
+> **não** seguem o padrão: não use como modelo.
 
 ## Relação com as outras skills
-- **`header-abas-footer`** — o botão que **abre** o modal (o `+`/Menu do header, `openDrawer`/FAB).
-- **`controle-de-acessos-e-visibilidade`** — o `data-botao-id` que controla **quem vê** o botão que abre o modal.
-- **`dashboards-kpi-graficos`** — os cards/gráficos por trás do modal.
-- Não confundir com o **drawer "Sobre"** (painel lateral de navegação) — esse é o `readmedrawer.md`.
+- **`botoes`** — todo botão do modal é do sistema `.btn` (`.btn--primary`, `.btn--danger`, `.btn--danger-ghost`,
+  `.btn--block`, `.btn-link`, `.btn-icon`) e o loading é o `.btn-spin` dela. Aqui só está como eles se arrumam no
+  modal.
+- **`carregamento`** — o overlay de página **não** aparece por causa de ação de modal. Dentro do modal o
+  carregando é sempre o do botão.
+- **`dashboards-kpi-graficos`** — o botão "i" (`.chart-info-btn`) é de lá; o modal de informação que ele abre usa
+  **o shell desta skill** (seção 3.4).
+- **`controle-de-acessos-e-visibilidade`** — `data-aba-id`/`data-botao-id` nos botões do modal (quem vê). Ortogonal
+  ao visual.
+- **`drawer-sobre`** — o painel lateral é outra coisa (z-index 300/301).
 
-Tokens de cor e fontes: mesmos do portal (`:root` — `--surface #FFF`, `--carbon #35383F`, `--citric #CFFF00`, `--border #E2E2E2`, `--muted #999`, `--radius 8px`). Corpo em **DM Sans**; rótulos/eyebrow/botão em **DM Mono**.
+Tokens: `:root` do portal (`--surface #FFF`, `--bg #F4F4F4`, `--carbon #35383F`, `--citric #CFFF00`,
+`--border #E2E2E2`, `--mid #555`, `--muted #999`, `--red #7A1A1A`, `--red-bg #FDEAEA`, `--radius 8px`).
+Corpo em **DM Sans**; rótulos em **DM Mono**.
 
 ---
 
-## 1. Shell do modal (.overlay / .modal)
+## 1. Regras fixas
 
-**Comportamento / dimensões:**
-- **Overlay:** `position:fixed; inset:0`, fundo `rgba(0,0,0,.5)`, **`z-index:300`**. Mobile = **bottom-sheet** (`align-items:flex-end`); desktop ≥768px = **centralizado** (`align-items:center`).
-- **Abre** com a classe **`.open`** (nunca `.active`); **fecha só pelo ✕** (e Esc) — **NÃO** fecha por clique fora.
-- **Modal:** `max-width:580px` (largo: `860px`), `max-height:92vh` (mobile) / `88vh` (desktop), `overflow-y:auto`. Cantos `12px 12px 0 0` (mobile) → `12px` (desktop, com animação `modalIn`).
-- **Handle:** pílula `36×4px` — **só no mobile** (some no desktop).
-- **Header:** `padding:14px 20px 12px`, `border-bottom:1px`, **sticky top**. **Eyebrow** DM Mono 9px uppercase muted; **Título** 18px/700 carbon; **✕** DM 20px muted.
-- **Footer:** `padding:12px 20px 28px`, `border-top:1px`, **sticky bottom**, coluna com `gap:8px` (banner de erro em cima do botão).
+| Regra | Valor |
+|---|---|
+| Abrir | classe **`.open`** no overlay (nunca `.active`, `.show`, `style.display`) |
+| Fechar | **só** no ✕ e com **Esc**. **Nunca** clicando fora (sem listener no overlay) |
+| Esc com vários abertos | fecha **o de cima** (confirmação antes do formulário) |
+| Posição | **centralizado** em qualquer tela (`padding:20px` em volta). Sem bottom-sheet, sem handle |
+| Cantos | **14px**, sempre (o `.modal` tem `overflow:hidden`; **só o `.modal-body` rola**) |
+| Largura | `max-width:580px` (formulário) · `460px` (detalhe/info, `.modal--sm`) · `360px` (confirmação) · `860px` (`.modal--wide`) |
+| Altura | `max-height:88vh` |
+| z-index | modal **300** · confirmação **400** (acima do modal) · carregamento de página 500 |
+| Scroll do fundo | trava ao abrir (`body.style.overflow='hidden'`); destrava só quando **nenhum** modal ficar aberto |
+| Loading | no **botão**: `.is-loading` + `disabled` + texto em **gerúndio** (`Salvando…`) |
+| Erro do servidor | banner **`.modal-error.show`** no rodapé, acima do botão. Nunca `alert()` para erro |
+| Erro de campo | `.form-group.is-invalid` + `.form-error` embaixo do campo |
+| Sucesso | fecha o modal, recarrega o que mudou e confirma com **`alert()`** curto (`setTimeout` de 50 ms, para fechar antes). Sem toast, sem faixa verde |
+| Confirmar / excluir | **modal de confirmação** (seção 3.2). **Nunca** `confirm()` nem `prompt()` |
+| Acessibilidade | `role="dialog" aria-modal="true" aria-labelledby="<id do título>"`; ✕ com `aria-label="Fechar"` |
+| Vários modais na página | IDs únicos (`#ov-novo`, `#ov-editar`…), **mesmas** classes |
+
+---
+
+## 2. Shell (CSS + HTML)
 
 ```css
-.overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 300; align-items: flex-end; justify-content: center; }
+/* MODAL — skill modal-formulario */
+.overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 300; align-items: center; justify-content: center; padding: 20px; }
 .overlay.open { display: flex; }
-.modal { background: var(--surface); border-radius: 12px 12px 0 0; width: 100%; max-width: 580px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; }
-.modal-handle { width: 36px; height: 4px; background: var(--border); border-radius: 100px; margin: 12px auto 0; flex-shrink: 0; }
-.modal-header { padding: 14px 20px 12px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; justify-content: space-between; position: sticky; top: 0; background: var(--surface); z-index: 1; flex-shrink: 0; }
-.modal-eyebrow { font-family: 'DM Mono', monospace; font-size: 9px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 2px; }
+.modal { background: var(--surface); border-radius: 14px; width: 100%; max-width: 580px; max-height: 88vh; overflow: hidden; display: flex; flex-direction: column; animation: modalIn .22s ease; }
+.modal--sm { max-width: 460px; }
+.modal--wide { max-width: 860px; }
+@keyframes modalIn { from { opacity: 0; transform: scale(.97) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.modal-header { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); flex-shrink: 0; }
+.modal-eyebrow { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
 .modal-title { font-size: 18px; font-weight: 700; color: var(--carbon); letter-spacing: -0.3px; }
-.modal-close { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 20px; line-height: 1; padding: 2px 4px; flex-shrink: 0; }
-.modal-footer { padding: 12px 20px 28px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; position: sticky; bottom: 0; background: var(--surface); flex-shrink: 0; }
-@media (min-width: 768px) {
-  .overlay { align-items: center; }
-  .modal { border-radius: 12px; max-height: 88vh; animation: modalIn 0.22s ease; }
-  @keyframes modalIn { from { opacity: 0; transform: scale(.97) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-  .modal-handle { display: none; }
-}
+.modal-close { width: 28px; height: 28px; background: none; border: none; padding: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.modal-close svg { width: 16px; height: 16px; stroke: var(--mid); fill: none; stroke-width: 2; stroke-linecap: round; transition: stroke .15s; }
+.modal-close:hover svg { stroke: var(--carbon); }
+.modal-body { padding: 14px 20px 4px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; -webkit-overflow-scrolling: touch; flex: 1 1 auto; }
+.modal-footer { padding: 12px 20px 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; background: var(--surface); flex-shrink: 0; }
+.modal-footer-row { display: flex; gap: 8px; }
+.modal-footer-row .btn { flex: 1; }
+.modal-error { font-family: 'DM Mono', monospace; font-size: 10px; color: var(--red, #7A1A1A); background: var(--red-bg, #FDEAEA); border: 1px solid #FECACA; border-radius: var(--radius); padding: 7px 10px; display: none; }
+.modal-error.show { display: block; }
 ```
 
 ```html
-<div class="overlay" id="overlay">
-  <div class="modal" id="modal">
-    <div class="modal-handle"></div>
+<div class="overlay" id="ov-novo" role="dialog" aria-modal="true" aria-labelledby="ov-novo-titulo">
+  <div class="modal">
     <div class="modal-header">
       <div>
-        <div class="modal-eyebrow">NOVO REGISTRO</div>
-        <div class="modal-title" id="modal-title">Nova solicitação</div>
+        <div class="modal-eyebrow">Novo registro</div>  <!-- opcional -->
+        <div class="modal-title" id="ov-novo-titulo">Nova solicitação</div>
       </div>
-      <button class="modal-close" onclick="closeModal()">✕</button>
+      <button class="modal-close" onclick="closeModal('ov-novo')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
-    <div class="modal-body"><!-- campos --></div>
+    <div class="modal-body"><!-- campos (seção 4) --></div>
     <div class="modal-footer">
-      <div class="modal-error" id="modal-error"></div>
-      <button class="btn-gerar" id="btn-gerar" onclick="salvar()">
-        <div class="btn-spin" id="btn-spin"></div>
-        <span id="btn-label">Salvar</span>
+      <div class="modal-error" id="ov-novo-erro"></div>
+      <button class="btn btn--primary btn--block" id="ov-novo-salvar" onclick="salvarNovo()">
+        <span class="btn-spin"></span><span class="btn-label">Salvar</span>
       </button>
     </div>
   </div>
 </div>
 ```
 
+- **Eyebrow** é opcional (uma palavra de contexto: "Novo registro", "Editar", "Admissão"). O título é sempre o que
+  a pessoa está fazendo ou vendo.
+- O ✕ é **SVG 16px num botão de 28×28**. Nada de "×"/"✕" em texto, nem `.btn-icon` como fechar.
+- Modal com abas internas (ex.: tipos de documento): as abas ficam no topo do `.modal-body`; o rodapé não muda.
+
 ---
 
-## 2. Campos do formulário (.form-*)
+## 3. Os tipos de modal
 
-Todo campo é um `.form-group` (rótulo em cima, controle embaixo). Corpo do modal = `.modal-body` (`padding:14px 20px 0; gap:12px`).
+### 3.1 Formulário / registro
+Shell da seção 2 + campos (seção 4). Rodapé:
+- **uma ação** → `.btn.btn--primary.btn--block` (padrão);
+- **duas ações do mesmo peso** (ex.: "Gerar PDF" e "Enviar para assinatura") → `.modal-footer-row` com dois
+  `.btn--primary`, cada um com seu `.btn-spin`;
+- **ação destrutiva secundária** (ex.: "Excluir vaga", "Remover agendamento") → `.btn.btn--danger-ghost.btn--block`
+  **embaixo** da ação principal; ela abre a confirmação (3.2), nunca exclui direto;
+- **não existe botão "Cancelar"**: quem cancela é o ✕ ou o Esc;
+- ação leve no corpo ("Selecionar todos", "Gerar para vários") → `.btn-link`.
 
-**Especificação:**
-- **`.form-label`:** DM Mono **9px**, uppercase, `letter-spacing:.8px`, cor `--muted`.
-- **`.form-input` / `.form-select` / `.form-textarea`:** DM Sans **13px**, `border:1px solid --border`, `border-radius:6px`, `padding:8px 10px`, cor `--carbon`, fundo `--surface`, `width:100%`. **Foco:** `border-color:--carbon` (sem outline).
-- **`.form-textarea`:** `resize:vertical`, `min-height:72px`.
-- **`.form-row`:** grid `1fr 1fr`, `gap:12px` (dois campos lado a lado).
-- **`.form-select`:** seta custom (`appearance:none` + SVG de fundo, à direita 12px).
+Formulário em etapas: indicador "Etapa 1 de 3" como `.modal-eyebrow`; no rodapé `.modal-footer-row` com
+"Voltar" (`.btn--primary`, some na 1ª etapa) e "Próximo"/"Salvar".
+
+### 3.2 Confirmação (no lugar de `confirm()`)
+Pequeno, centralizado, **z-index 400**, abre **por cima** de outro modal se precisar. Um botão de ação; fecha no ✕/Esc.
 
 ```css
-.modal-body { padding: 14px 20px 0; display: flex; flex-direction: column; gap: 12px; }
-.form-group { display: flex; flex-direction: column; gap: 5px; }
-.form-label { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
-.form-input, .form-select, .form-textarea { font-family: 'DM Sans', sans-serif; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--carbon); background: var(--surface); outline: none; width: 100%; }
-.form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--carbon); }
-.form-textarea { resize: vertical; min-height: 72px; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.form-select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 7L11 1' stroke='%23555' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.confirm-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 400; align-items: center; justify-content: center; padding: 20px; }
+.confirm-overlay.open { display: flex; }
+.confirm-modal { position: relative; background: var(--surface); border-radius: 14px; width: 100%; max-width: 360px; max-height: 88vh; overflow: hidden; display: flex; flex-direction: column; animation: modalIn .2s ease; }
+.confirm-close { position: absolute; top: 8px; right: 10px; width: 28px; height: 28px; background: none; border: none; padding: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.confirm-close svg { width: 16px; height: 16px; stroke: var(--mid); fill: none; stroke-width: 2; stroke-linecap: round; }
+.confirm-body { padding: 24px 22px 4px; overflow-y: auto; text-align: center; }
+.confirm-icon { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 14px; background: var(--red-bg); }
+.confirm-icon svg { width: 24px; height: 24px; stroke: var(--red); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.confirm-title { font-size: 17px; font-weight: 700; color: var(--carbon); margin-bottom: 6px; }
+.confirm-desc { font-size: 13px; color: var(--mid); line-height: 1.45; }
+.confirm-desc strong { color: var(--carbon); }
+.confirm-footer { padding: 18px 22px 20px; display: flex; gap: 8px; }
+.confirm-footer .btn { flex: 1; }
+.btn--danger .btn-spin { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
 ```
 
 ```html
-<div class="form-group">
-  <label class="form-label" for="f-titulo">Título</label>
-  <input class="form-input" id="f-titulo" type="text" placeholder="…">
-</div>
-<div class="form-row">
-  <div class="form-group"><label class="form-label" for="f-unidade">Unidade</label><select class="form-select" id="f-unidade">…</select></div>
-  <div class="form-group"><label class="form-label" for="f-categoria">Categoria</label><select class="form-select" id="f-categoria">…</select></div>
-</div>
-<div class="form-group">
-  <label class="form-label" for="f-desc">Descrição</label>
-  <textarea class="form-textarea" id="f-desc"></textarea>
+<div class="confirm-overlay" id="ov-confirmar" role="alertdialog" aria-modal="true" aria-labelledby="ov-confirmar-titulo">
+  <div class="confirm-modal">
+    <button class="confirm-close" onclick="closeModal('ov-confirmar')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <div class="confirm-body">
+      <div class="confirm-icon"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></div>
+      <div class="confirm-title" id="ov-confirmar-titulo"></div>
+      <div class="confirm-desc"></div>
+    </div>
+    <div class="confirm-footer">
+      <button class="btn btn--danger" onclick="_confirmarClique(this)"><span class="btn-spin"></span><span class="btn-label">Confirmar</span></button>
+    </div>
+  </div>
 </div>
 ```
 
----
+- **Exclusão:** ícone de lixeira no círculo vermelho, título "Excluir …?", texto dizendo **o que** sai (em
+  `<strong>`) e "Esta ação não pode ser desfeita.", botão `.btn--danger` ("Excluir" → "Excluindo…").
+- **Ação** (concluir, enviar, aprovar): sem ícone, botão `.btn--primary`.
+- **Pedir um dado** (o antigo `prompt()`): é um formulário 3.1 pequeno (`.modal--sm`), não uma confirmação.
+- No lugar de `if (confirm('Excluir?')) excluir(id);` use `confirmar({...})` (seção 5). **Um** `#ov-confirmar` por página.
 
-## 3. Botão de ação + estados (.btn-gerar / .btn-spin / .modal-error)
-
-Botão principal **full-width** carbon/citric no footer, com spinner inline e banner de erro acima.
+### 3.3 Detalhe (só leitura)
+`.modal.modal--sm` com linhas rótulo/valor; rodapé com as ações do registro (copiar, reimprimir, enviar).
 
 ```css
-.btn-gerar { width: 100%; height: 40px; background: var(--carbon); color: var(--citric); border: none; border-radius: var(--radius); font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: 0.6px; text-transform: uppercase; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; transition: opacity 0.15s; }
-.btn-gerar:hover { opacity: 0.85; }
-.btn-gerar:disabled { opacity: 0.4; cursor: not-allowed; }
-.btn-spin { width: 11px; height: 11px; border: 2px solid rgba(207,255,0,0.25); border-top-color: var(--citric); border-radius: 50%; animation: btnRot 0.6s linear infinite; display: none; flex-shrink: 0; }
-@keyframes btnRot { to { transform: rotate(360deg); } }
-.modal-error { font-family: 'DM Mono', monospace; font-size: 10px; color: #7A1A1A; background: #FDEAEA; border: 1px solid #FECACA; border-radius: var(--radius); padding: 7px 10px; display: none; }
-.modal-error.show { display: block; }
+.detail-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.detail-row:last-child { border-bottom: none; }
+.detail-label { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); flex-shrink: 0; padding-top: 2px; }
+.detail-value { font-size: 13px; color: var(--carbon); text-align: right; line-height: 1.4; }
+.detail-footer-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 ```
+Copiar dá retorno **no próprio botão** (o ícone vira ✓ ou o texto vira "Copiado" por ~1,2 s), sem alert.
 
-- **Botão:** `40px` de altura, DM Mono **10px** uppercase `letter-spacing:.6px`, carbon/citric. Hover `opacity:.85`; carregando/`:disabled` `opacity:.4`.
-- **Loading:** mostra `.btn-spin` (11px) + `disabled`; texto em **gerúndio** (`Salvando…`, `Gerando…`, `Enviando…`).
-- **Erro:** `.modal-error.show` (DM Mono 10px, coral) no footer, **acima** do botão.
+### 3.4 Informação (o modal do botão "i")
+Mesmo shell, `.modal.modal--sm`, sem rodapé. Título = nome do gráfico; corpo = `.info-note` (texto à esquerda,
+13px `--mid`) e, se houver, a tabela de regras. Abre com `.open` como os outros. (O botão "i" em si é da skill
+`dashboards-kpi-graficos`.)
+
+### 3.5 Foto
+Shell padrão (520px), `.modal-body` sem padding com `<img>` `max-height:62vh; object-fit:contain`, e no rodapé a
+navegação: `.btn-icon` anterior / contador DM Mono 11px / `.btn-icon` próxima. Setas ← → também navegam.
+
+### 3.6 Modal largo
+`.modal.modal--wide` (860px) para tabela dentro do modal ou formulário de muitas colunas. A tabela fica dentro do
+`.modal-body` num wrapper com `overflow-x:auto`. Não crie outra largura por `style` inline.
 
 ---
 
-## 4. Comportamento (JS)
+## 4. Campos do formulário (.form-*)
+
+```css
+.form-group { display: flex; flex-direction: column; gap: 5px; }
+.form-label { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); }
+.form-req { color: var(--red, #7A1A1A); margin-left: 2px; }
+.form-input, .form-select, .form-textarea { font-family: 'DM Sans', sans-serif; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--carbon); background: var(--surface); outline: none; width: 100%; }
+.form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--carbon); }
+.form-textarea { resize: vertical; min-height: 72px; }
+.form-select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 7L11 1' stroke='%23555' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; padding-right: 32px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.form-error { font-size: 11px; color: var(--red, #7A1A1A); display: none; }
+.form-group.is-invalid .form-input, .form-group.is-invalid .form-select, .form-group.is-invalid .form-textarea { border-color: var(--red, #7A1A1A); }
+.form-group.is-invalid .form-error { display: block; }
+.form-input.is-locked, .form-input[readonly] { background: var(--bg); color: var(--mid); cursor: not-allowed; }
+.form-section { font-family: 'DM Mono', monospace; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; color: var(--mid); display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.form-section::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.form-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--carbon); cursor: pointer; }
+.form-check input { width: 16px; height: 16px; accent-color: var(--carbon); margin: 0; }
+.form-drop { border: 1px dashed var(--border); border-radius: var(--radius); padding: 18px; text-align: center; font-size: 12px; color: var(--mid); background: var(--bg); cursor: pointer; }
+.form-drop.is-over { border-color: var(--carbon); background: var(--surface); }
+.form-files { display: flex; flex-direction: column; gap: 6px; }
+.form-file { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--carbon); padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; }
+@media (max-width: 480px) { .form-row { grid-template-columns: 1fr; } }
+```
+
+| Elemento | Regra |
+|---|---|
+| `.form-group` | rótulo em cima, controle embaixo, `gap:5px`; os grupos ficam no `.modal-body` (`gap:12px`) |
+| `.form-label` | DM Mono 9px uppercase `--muted`; sempre com `for=` apontando para o campo |
+| Obrigatório | `<span class="form-req">*</span>` no fim do rótulo + validação no JS (seção 5) |
+| `.form-input/.form-select/.form-textarea` | DM Sans 13px, borda 1px `--border`, raio 6px, `padding:8px 10px`; foco = borda carbon |
+| `.form-row` | **grid de 2 colunas** (dois campos lado a lado); vira 1 coluna até 480px. Não use `.form-row` como "um campo" |
+| `.form-hint` | dica curta embaixo do campo (11px `--muted`) |
+| `.form-error` | mensagem do campo (11px vermelho), aparece com `.is-invalid` no grupo |
+| `.form-section` | divisor com título entre blocos de campos |
+| `.form-check` | checkbox/rádio com texto ao lado (`accent-color` carbon) |
+| Travado | `readonly` + `.is-locked` (fundo `--bg`, texto `--mid`) |
+| Data / período | `type="date"`; período = dois campos numa `.form-row` ("De" / "Até") |
+| Valor em R$ | `type="text" inputmode="decimal"` + máscara no JS; placeholder "0,00" |
+| Upload | `.form-drop` (clique ou arraste) + `<input type="file" hidden>` + lista `.form-files` com remover (`.btn-icon--danger`) |
+
+---
+
+## 5. Comportamento (JS)
 
 ```javascript
-function openModal(){
-  setBtnLoading(false, 'Salvar'); clearError();
-  document.getElementById('overlay').classList.add('open');
-  document.body.style.overflow = 'hidden';           /* trava o scroll do fundo */
+/* MODAL — skill modal-formulario */
+function _algumModalAberto(){ return !!document.querySelector('.overlay.open, .confirm-overlay.open'); }
+function openModal(id){
+  var ov = document.getElementById(id); if (!ov) return;
+  ov.querySelectorAll('.modal-error').forEach(function(e){ e.textContent = ''; e.classList.remove('show'); });
+  ov.querySelectorAll('.form-group.is-invalid').forEach(function(g){ g.classList.remove('is-invalid'); });
+  ov.classList.add('open');
+  document.body.style.overflow = 'hidden';
 }
-function closeModal(){
-  document.getElementById('overlay').classList.remove('open');
-  document.body.style.overflow = '';
+function closeModal(id){
+  var ov = document.getElementById(id); if (ov) ov.classList.remove('open');
+  if (!_algumModalAberto()) document.body.style.overflow = '';
 }
-function setBtnLoading(loading, label){
-  document.getElementById('btn-gerar').disabled = loading;
-  document.getElementById('btn-spin').style.display = loading ? 'block' : 'none';
-  if (label) document.getElementById('btn-label').textContent = label;
-}
-function showError(msg){ var el=document.getElementById('modal-error'); el.textContent=msg; el.classList.toggle('show', !!msg); }
-function clearError(){ showError(''); }
+/* Esc fecha o de cima. NÃO existe listener de clique no overlay. */
+document.addEventListener('keydown', function(e){
+  if (e.key !== 'Escape') return;
+  var abertos = document.querySelectorAll('.overlay.open');
+  var topo = document.querySelector('.confirm-overlay.open') || abertos[abertos.length - 1];
+  if (topo) closeModal(topo.id);
+});
 
-function salvar(){
-  clearError(); setBtnLoading(true, 'Salvando…');
-  fetch(URL, { method:'POST', body: JSON.stringify(dados) })
-    .then(function(r){ return r.json(); })
-    .then(function(){ closeModal(); /* + recarregar dados */ })
-    .catch(function(){ setBtnLoading(false, 'Salvar'); showError('Erro ao salvar. Tente novamente.'); });
+/* Botão: assinatura única (btn = elemento ou id) */
+function setBtnLoading(btn, on, label){
+  if (typeof btn === 'string') btn = document.getElementById(btn);
+  if (!btn) return;
+  btn.disabled = !!on; btn.classList.toggle('is-loading', !!on);
+  if (label) btn.querySelector('.btn-label').textContent = label;
 }
+function showModalError(id, msg){ var el = document.getElementById(id); el.textContent = msg || ''; el.classList.toggle('show', !!msg); }
+function marcarCampo(campoId, msg){
+  var g = document.getElementById(campoId).closest('.form-group');
+  g.classList.toggle('is-invalid', !!msg);
+  var e = g.querySelector('.form-error'); if (e) e.textContent = msg || '';
+}
+function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: depois de fechar o modal */
 
-/* Fecha SÓ pelo ✕ — NÃO pôr listener de clique no overlay. Esc fecha. */
-document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeModal(); });
+/* Confirmação no lugar de confirm(): um #ov-confirmar por página, reaproveitado */
+var _confirmarAcao = null;
+function confirmar(opt){ /* {titulo, texto (HTML já escapado), botao, gerundio, perigo, acao: function(){ return promise; }} */
+  var ov = document.getElementById('ov-confirmar');
+  ov.querySelector('.confirm-icon').style.display = opt.perigo ? '' : 'none';
+  ov.querySelector('.confirm-title').textContent = opt.titulo;
+  ov.querySelector('.confirm-desc').innerHTML = opt.texto;
+  var b = ov.querySelector('.confirm-footer .btn');
+  b.className = 'btn ' + (opt.perigo ? 'btn--danger' : 'btn--primary');
+  b.dataset.label = opt.botao || 'Confirmar'; b.dataset.gerundio = opt.gerundio || 'Aguarde…';
+  setBtnLoading(b, false, b.dataset.label);
+  _confirmarAcao = opt.acao;
+  ov.classList.add('open'); document.body.style.overflow = 'hidden';
+}
+function _confirmarClique(b){
+  if (!_confirmarAcao) return;
+  setBtnLoading(b, true, b.dataset.gerundio);
+  Promise.resolve().then(_confirmarAcao)
+    .then(function(){ setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); })
+    .catch(function(err){ setBtnLoading(b, false, b.dataset.label); closeModal('ov-confirmar'); console.error(err); alert('Não foi possível concluir. Tente de novo.'); });
+}
 ```
 
-### Regras (de `readmemodal.md`)
-| Regra | Valor |
-|---|---|
-| Classe do estado aberto | `.open` (**nunca** `.active`) |
-| Z-index do overlay | `300` |
-| Mobile | bottom-sheet, cantos `12px 12px 0 0`, handle visível |
-| Desktop ≥768px | centralizado, cantos `12px`, animação `modalIn`, handle oculto |
-| Max-width | `580px` (largo: `860px` via `style` inline/`.modal-wide`) |
-| Max-height | `92vh` mobile / `88vh` desktop |
-| Fechar por clique fora | **NÃO** — só pelo ✕ |
-| Fechar por Esc | **sim** (listener `keydown`) |
-| Loading | `.btn-spin` + `disabled` + texto em **gerúndio** |
-| Erro | banner `.modal-error.show` no footer, acima do botão |
-| Salvou (sucesso) | fecha o modal e confirma com o **`alert()` do navegador** (ex.: `alert('Salvo para Fulano: 2 mudanças.')`, num `setTimeout` curto para o modal fechar antes). **Nada de faixa/aviso verde na página** (decisão do dono, 04/10/2026) |
-| Vários modais | IDs únicos por modal (`#overlay-x`), **mesmas** classes CSS |
-| Scroll do fundo | travar com `body.style.overflow='hidden'` ao abrir |
+Salvar (modelo):
+
+```javascript
+function salvarNovo(){
+  var nome = document.getElementById('f-nome').value.trim();
+  marcarCampo('f-nome', nome ? '' : 'Informe o nome.');
+  if (!nome) return;
+  showModalError('ov-novo-erro', '');
+  setBtnLoading('ov-novo-salvar', true, 'Salvando…');
+  supa.schema('dp_rh').rpc('x_salvar', { p_nome: nome })
+    .then(function(r){
+      if (r.error) throw r.error;
+      setBtnLoading('ov-novo-salvar', false, 'Salvar');
+      closeModal('ov-novo'); recarregar(); avisar('Solicitação salva.');
+    })
+    .catch(function(err){
+      setBtnLoading('ov-novo-salvar', false, 'Salvar');
+      showModalError('ov-novo-erro', 'Não foi possível salvar. ' + (err && err.message ? err.message : 'Tente de novo.'));
+    });
+}
+```
+
+Excluir (modelo):
+
+```javascript
+confirmar({ titulo: 'Excluir item?', perigo: true, botao: 'Excluir', gerundio: 'Excluindo…',
+  texto: 'Você vai excluir <strong>' + esc(nome) + '</strong>. Esta ação não pode ser desfeita.',
+  acao: function(){ return supa.schema('dp_rh').rpc('x_excluir', { p_id: id }).then(function(r){ if (r.error) throw r.error; recarregar(); }); } });
+```
+
+Regras do JS:
+1. Sem `onclick` no overlay, sem `addEventListener('click')` no fundo, sem `if (e.target === overlay)`.
+2. Um único listener de Esc por página (o de cima). Tire os listeners antigos que chamam um `closeModal()` fixo.
+3. Erro do servidor → `showModalError`; campo inválido → `marcarCampo`; sucesso → fechar + `avisar()`.
+4. Texto que vem do banco entra com `textContent` ou escapado (`esc()`), nunca cru no `innerHTML`.
+5. Abrir sempre com `openModal(id)` (limpa erro e validação). Para editar, preencha os campos **depois** do `openModal`.
 
 ---
 
+## 6. Mapa de migração (antigo → novo)
+
+| Antigo | Novo |
+|---|---|
+| `.modal-overlay`, `.modal-bg`, `.sub-modal-bg`, `.info-ovl`, `.info-ov`, `.ginfo-overlay`, `.hm-overlay`, `.rl-overlay`, `#info-overlay` sem classe, overlays com prefixo (`adm-`, `benef-`, `mf-`, `ns-`, `epc-`, `ces-modal-`, `reg-modal-`, `rel-`, `cat-form`) | `.overlay` |
+| `.active`, `.show`, `style.display='flex'`, `.modal-bg--hidden` | `.open` |
+| `.modal-box`, `.modal-ed`, `.hm-card`, `.np-panel`, `.adm-modal`, `.mf-modal`… | `.modal` (+ `.modal--sm` / `.modal--wide`) |
+| `.modal-handle` | remover |
+| `.modal-head`, título `h3` 14px, `.candidate-name` | `.modal-header` + `.modal-title` |
+| fechar em texto (`✕`, `×`), SVG 20px, `.btn-icon` como fechar | `.modal-close` (SVG 16 em 28×28) |
+| `.modal-foot`, rodapé em linha à direita com fundo `#FAFAFA` | `.modal-footer` (coluna) / `.modal-footer-row` |
+| `.btn-gerar`, `.spin` + `@keyframes rot`, `#btn-spin` com `style.display` | `.btn.btn--primary.btn--block` + `.btn-spin` + `.is-loading` (skill botoes) |
+| botão "Cancelar" no rodapé | remover (fecha no ✕/Esc) |
+| `.f-group/.f-label/.f-input/.f-select/.f-textarea`, `.modal-input/.modal-select/.modal-textarea`, `.modal-field-label`, `.ev-field`, `.field`, `.cert-field`, `.mf-*`, `.np-*`, `.hm-*` | `.form-group/.form-label/.form-input/.form-select/.form-textarea` |
+| `.f-row.c2`, `.form-grid`, `.field-row`, `.dl-periodo-row` | `.form-row` (2 colunas) |
+| `.form-row` usado como "um campo" (admissao, beneficios, sancoes) | `.form-group` |
+| `.modal-section-title`, `.f-section`, `.form-divider` | `.form-section` |
+| `.f-note` | `.form-hint` |
+| `.f-checkbox`, `.ev-check`, `.modal-radio-label` | `.form-check` |
+| `.ev-field-error` | `.form-group.is-invalid` + `.form-error` |
+| `.cp-drop` | `.form-drop` + `.form-files` |
+| `.sam-error`, `.adm-error`, `.benef-error`, `.epc-error`, `.ces-modal-error`, `.reg-err`, `.hm-err`, `.rl-error`, `.rel-error`, `.hol-erro`, `dg-erro`/`dl-erro`, erro inline com `style`, `alert('Erro…')` | `.modal-error` (`showModalError`) |
+| `confirm(...)`, `prompt(...)`, `.del-modal` | modal de confirmação (`confirmar({...})`) / formulário `.modal--sm` |
+| toast (`.toast`, `showToast`), tela de sucesso dentro do modal | fechar + `avisar()` |
+| 5 assinaturas de `setBtnLoading` | `setBtnLoading(btn, on, label)` |
+| z-index 100/200/400/450/500/9000/99999 em modal | 300 (modal) · 400 (confirmação) |
+
+**Não migrar aqui:** `.drawer-*` (drawer-sobre), `.chart-info-btn` (dashboards), `.loading-overlay` (carregamento).
+
+---
+
+## 7. Roteiro para padronizar uma página
+
+1. Sincronize com o `main`; confira se outro agente mexeu no arquivo há pouco.
+2. Liste os modais da página (overlays, `confirm()`, `prompt()`, toasts).
+3. Troque CSS e classes pelo shell e campos desta skill (mapa da seção 6); apague o CSS antigo que ficar sem uso.
+4. Cole o JS da seção 5 e troque as funções antigas de abrir/fechar, Esc e loading.
+5. Troque cada `confirm()`/`prompt()` por `confirmar()` / formulário pequeno; acrescente **um** `#ov-confirmar` na página.
+6. Mantenha os `data-aba-id`/`data-botao-id` e os `onclick` de negócio exatamente como estavam.
+7. Valide: `node git-claude/testes/jscheck.js <arquivo>` e `node git-claude/testes/oncheck.js <arquivo>`; abra no
+   app: abre, fecha no ✕ e no Esc, **não** fecha clicando fora, erro aparece no banner, sucesso fecha e avisa.
+8. Um PR por página (ou grupo pequeno); merge só com "merge" explícito do dono.
+
 ## Checklist
-- [ ] `.overlay` com `z-index:300`, fundo `rgba(0,0,0,.5)`; `.open` abre; **fecha só no ✕ + Esc** (sem clique-fora).
-- [ ] Mobile = bottom-sheet (handle visível, cantos `12px 12px 0 0`); desktop ≥768px = centralizado (cantos `12px`, `modalIn`, handle oculto).
-- [ ] Header sticky com eyebrow (DM Mono 9px) + título (18px/700) + ✕; footer sticky.
-- [ ] Campos em `.form-group`: rótulo DM Mono 9px uppercase; controle DM Sans 13px, borda 1px raio 6px, foco `border-color:--carbon`; `.form-row` 1fr/1fr; `.form-select` com seta custom; textarea `min-height:72px`.
-- [ ] Botão `.btn-gerar` full-width 40px carbon/citric; loading = `.btn-spin` + disabled + gerúndio; erro = `.modal-error.show`.
-- [ ] Salvou → fecha o modal e confirma com `alert()` do navegador (sem aviso/faixa verde na página).
-- [ ] `body.style.overflow='hidden'` ao abrir / `''` ao fechar.
+- [ ] `.overlay` + `.open`, z-index 300 (confirmação 400); centralizado; `padding:20px`; sem handle.
+- [ ] `.modal` raio 14px, `overflow:hidden`, só o `.modal-body` rola; larguras 580 / 460 / 360 / 860.
+- [ ] Header com título (eyebrow opcional) e ✕ SVG 16 em 28×28 com `aria-label`; `role="dialog" aria-modal aria-labelledby`.
+- [ ] Fecha só no ✕ e no Esc (Esc fecha o de cima); nenhum clique fora; scroll do fundo travado e destravado no fim.
+- [ ] Campos `.form-*` (rótulo DM Mono 9px; controle DM Sans 13px raio 6px; `.form-row` 2 colunas; obrigatório `*`; erro no campo).
+- [ ] Botões do sistema `.btn` (skill botoes); sem "Cancelar"; loading `.btn-spin` + gerúndio; erro em `.modal-error`.
+- [ ] Sucesso fecha o modal e avisa com `alert()`; sem toast; sem `confirm()`/`prompt()`.
+- [ ] Nenhum carregamento de página (`.loading-overlay`) disparado por ação do modal.
 - [ ] JS validado (sem erro de sintaxe).

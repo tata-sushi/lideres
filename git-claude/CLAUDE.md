@@ -82,7 +82,7 @@ menus"). **Não** crie trava própria na página: o script que lia a sessão e t
 
 ## 6. Loading overlay padrão (NÃO REMOVER)
 
-Toda página que faça `fetch` de dados (Apps Script, Sheets API, etc.) **deve usar** o `.loading-overlay` padrão documentado em `git-claude/readmeload.md`. Página-modelo: `compliance/kpis/manutencao/index.html`.
+Toda página que busca dados **deve usar** o `.loading-overlay` padrão da skill **`carregamento`** (`.claude/skills/carregamento/SKILL.md`). Página de teste: `git-claude/catalogo-carregamento.html`. As regras abaixo continuam valendo e estão detalhadas na skill.
 
 **Regras invioláveis ao editar páginas existentes:**
 
