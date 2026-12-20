@@ -34,4 +34,4 @@ Trocar as ~40 classes antigas de botão pelas canônicas, página por página (o
 - Raio **8px**. Padrão **novo + migração** (sem reinventar classes). O `.btn-help` âmbar (`#E8A020`) é a única cor fora da paleta — trate caso a caso, pergunte ao usuário.
 
 ## Referências (ler, não reescrever)
-`compliance/kpis/rh/recrutamento.html`, `compliance/kpis/manutencao/index.html`, `compliance/areas/institucional/papelaria.html`, `git-claude/readmemodal.md`, `git-claude/readmehefdash.md`, `git-claude/readmeload.md`, e a skill `.claude/skills/botoes/SKILL.md` (+ catálogo `git-claude/catalogo-botoes.html`).
+`compliance/kpis/rh/recrutamento.html`, `compliance/kpis/manutencao/index.html`, `compliance/areas/institucional/papelaria.html`, `git-claude/readmemodal.md`, skill `header-abas-footer`, `git-claude/readmeload.md`, e a skill `.claude/skills/botoes/SKILL.md` (+ catálogo `git-claude/catalogo-botoes.html`).

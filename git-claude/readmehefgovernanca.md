@@ -2,7 +2,7 @@
 
 Especificações completas de layout para **headers e rodapés** das páginas de **Governança/Compliance** do Portal Líderes TATÁ. Referência: `compliance/menucompliance.html` (menu central) e `compliance/areas/institucional/index.html` (seção institucional).
 
-> ⚠️ Este padrão é **distinto** do padrão dashboard (ver `readmehefdash.md`). Páginas de Governança não usam `.header-title`, têm altura menor, wrappers `.header-left` / `.header-right`, footer inline `.page-footer` e usam `var(--white)` (não `var(--surface)`) no fundo do header.
+> ⚠️ Este padrão é **distinto** do padrão dashboard (ver skill `header-abas-footer`). Páginas de Governança não usam `.header-title`, têm altura menor, wrappers `.header-left` / `.header-right`, footer inline `.page-footer` e usam `var(--white)` (não `var(--surface)`) no fundo do header.
 
 ---
 
@@ -543,7 +543,7 @@ if (window.__lideresUser) {
 
 ---
 
-## DIFERENÇAS vs. PADRÃO DASHBOARD (`readmehefdash.md`)
+## DIFERENÇAS vs. PADRÃO DASHBOARD (skill `header-abas-footer`)
 
 | Aspecto | Dashboard (`acessorapido/*`) | Governança (`compliance/*`) |
 |---|---|---|

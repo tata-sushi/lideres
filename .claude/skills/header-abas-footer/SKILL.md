@@ -22,7 +22,7 @@ description: >-
 
 Chrome padrão das páginas **dashboard** (`compliance/kpis/**`). **Referência canônica: `compliance/kpis/rh/recrutamento.html`** (e `compliance/kpis/manutencao/index.html`). **Catálogo visual: `git-claude/catalogo-chrome.html`** — abra pra ver o header, as abas e o footer funcionando.
 
-> ⚠️ Os readmes antigos `readmehefdash.md` / `CLAUDE.md §2` descreviam um header com **`.header-title` + chip de usuário** — esse padrão foi **superado**. O header atual é a **barra de ferramentas** (sem título, sem chip). Siga o recrutamento / este documento.
+> ⚠️ Os readmes antigos (já apagados) e o `CLAUDE.md §2` descreviam um header com **`.header-title` + chip de usuário** — esse padrão foi **superado**. O header atual é a **barra de ferramentas** (sem título, sem chip). Siga o recrutamento / este documento.
 
 ## Relação com as outras skills
 - **`controle-de-acessos-e-visibilidade`** — os `data-aba-id`/`data-botao-id` (quem vê cada aba/botão). Esta skill cuida do **visual/estrutura**; a outra, do **acesso**.

@@ -35,7 +35,7 @@ Aprofundamento de gráficos (plugins, multi-série, tabela-info, scroll) →
 
 **Escopo:** esta skill cobre o **miolo do dashboard** — cards de KPI, gráficos, status
 e painéis. **Fora do escopo:**
-- **Header e rodapé** → `README-HEADER-FOOTER-DASHBOARD.md` (logo, título, chip do líder).
+- **Header e rodapé** → skill `header-abas-footer` (barra de ferramentas, abas e footer).
 - **Auth gate e acesso por aba/botão** → skill `controle-de-acessos-e-visibilidade`.
 
 ---
