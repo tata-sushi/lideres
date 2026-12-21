@@ -18,14 +18,14 @@
     { v: '1', l: '1 · 23.894.533/0001-60 (Itaim / Administrativo)' }, { v: '2', l: '2 · 23.894.533/0002-40' },
     { v: '3', l: '3 · 23.894.533/0003-21' }, { v: '4', l: '4 · 23.894.533/0004-02' },
     { v: '5', l: '5 · 23.894.533/0005-93' }, { v: '6', l: '6 · 23.894.533/0006-74' },
-    { v: '7', l: '7 · 23.894.533/0007-55 (Pinheiros)' }, { v: '8', l: '8 · 23.894.533/0008-36 (Poke - Pinheiros)' }
+    { v: '7', l: '7 · 23.894.533/0007-55 (Pinheiros)' }, { v: '8', l: '8 · 23.894.533/0008-36 (Poke - Pinheiros / Tatá House Pinheiros)' }
   ];
   var UNIDADES = {
     'ITAIM': { filial: '1', cc: 'ITAIM' }, 'ITAIM BIBI': { filial: '1', cc: 'ITAIM' },
     'ADMINISTRATIVO': { filial: '1', cc: 'ESCRITORIO' },
     'PINHEIROS': { filial: '7', cc: 'PINHEIROS' }, 'POKE PINHEIROS': { filial: '8', cc: 'POKE PINHEIROS' },
     'TATA HOUSE': { filial: '1', cc: 'TATA HOUSE' }, 'TATA HOUSE ITAIM': { filial: '1', cc: 'TATA HOUSE' },
-    'TATA HOUSE PINHEIROS': { filial: '', cc: 'TATA HOUSE' }   // CNPJ não informado: o RH escolhe
+    'TATA HOUSE PINHEIROS': { filial: '8', cc: 'TATA HOUSE' }   // usa o CNPJ da Poke (RH, 12/2026)
   };
   // cargo com nome repetido na lista da Cadis: código que vale (RH, 12/2026)
   var CARGO_CERTO = { 'SUSHIMAN PL': 108 };

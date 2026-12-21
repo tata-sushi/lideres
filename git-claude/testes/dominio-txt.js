@@ -21,10 +21,10 @@ const esperado = { 1: '8652', 4: '12345678909', 5: '7', 6: '7', 7: '33', 8: '200
 for (const k in esperado) assert.strictEqual(c[k], esperado[k], 'posição ' + k);
 assert.deepStrictEqual(r.avisos, []);
 
-// estágio, estrangeiro, cargo repetido (código escolhido pelo RH) e unidade sem código
+// estágio, estrangeiro, cargo repetido (código escolhido pelo RH) e unidade no CNPJ da Poke
 fi = ficha({ cargo: 'Sushiman PL', unidade: 'Tatá House Pinheiros' }, { 'trabalho.proposta': 'Contrato: Estágio', 'pessoais.nacionalidade': 'Estrangeira', 'pessoais.local_nascimento': 'Benin' });
 s = D.sugerir(fi, cod);
-assert.deepStrictEqual([s.form.cargo, s.form.filial, s.form.vinculo, s.form.dias1, s.form.nacionalidade], ['108', '', '50', '0', '']);
+assert.deepStrictEqual([s.form.cargo, s.form.filial, s.form.vinculo, s.form.dias1, s.form.nacionalidade], ['108', '8', '50', '0', '']);
 assert.strictEqual(s.dicas.cargo, undefined);
 c = D.gerar(fi, cod, Object.assign(s.form, { nacionalidade: '32' })).campos;
 assert.deepStrictEqual([c[14], c[15], c[93], c[95], c[103], c[104]], ['N', '', '', '30', '0', '']);
