@@ -1,0 +1,306 @@
+/* dominio-txt.js — TXT de importação de admissões na folha (Domínio, usado pela Cadis).
+ *
+ * Leiaute de 107 posições (planilha "layout_txt" da Cadis), separado por TAB, UTF-8, CRLF,
+ * datas DD/MM/AAAA e decimal com ponto, como no arquivo de exemplo deles.
+ * Os códigos internos (cargo, jornada, depto, agência, município) ficam em dominio-codigos.json.
+ *
+ * Puro: não lê banco nem tela. Nada de dado de pessoa aqui.
+ *   DominioTxt.sugerir(ficha, cod, colab) → valores iniciais do formulário + dicas
+ *   DominioTxt.gerar(ficha, cod, form)    → { linha, campos, avisos }
+ */
+(function (root) {
+  'use strict';
+  var TOTAL = 107;
+  var EMPRESA = '8652', SINDICATO = '4266', BRASIL = '30';
+
+  // unidade do portal → filial/serviço no Domínio (o mesmo código nos dois campos) e nome no centro de custo
+  var FILIAIS = [
+    { v: '1', l: '1 · 23.894.533/0001-60 (Itaim / Administrativo)' }, { v: '2', l: '2 · 23.894.533/0002-40' },
+    { v: '3', l: '3 · 23.894.533/0003-21' }, { v: '4', l: '4 · 23.894.533/0004-02' },
+    { v: '5', l: '5 · 23.894.533/0005-93' }, { v: '6', l: '6 · 23.894.533/0006-74' },
+    { v: '7', l: '7 · 23.894.533/0007-55 (Pinheiros)' }, { v: '8', l: '8 · 23.894.533/0008-36 (Poke - Pinheiros)' }
+  ];
+  var UNIDADES = {
+    'ITAIM': { filial: '1', cc: 'ITAIM' }, 'ITAIM BIBI': { filial: '1', cc: 'ITAIM' },
+    'ADMINISTRATIVO': { filial: '1', cc: 'ESCRITORIO' },
+    'PINHEIROS': { filial: '7', cc: 'PINHEIROS' }, 'POKE PINHEIROS': { filial: '8', cc: 'POKE PINHEIROS' },
+    'TATA HOUSE': { filial: '1', cc: 'TATA HOUSE' }, 'TATA HOUSE ITAIM': { filial: '1', cc: 'TATA HOUSE' },
+    'TATA HOUSE PINHEIROS': { filial: '', cc: 'TATA HOUSE' }   // CNPJ não informado: o RH escolhe
+  };
+  var VINCULOS = [{ v: '1', l: '1 · Celetista' }, { v: '5', l: '5 · Celetista, prazo determinado' }, { v: '50', l: '50 · Estagiário' },
+    { v: '51', l: '51 · Contrato de experiência' }, { v: '53', l: '53 · Menor aprendiz' }, { v: '99', l: '99 · Celetista, tempo parcial' }];
+  var NACIONALIDADES = [[10, 'Brasileiro'], [11, 'Naturalizado'], [12, 'Argentino'], [13, 'Boliviano'], [14, 'Chileno'], [15, 'Paraguaio'],
+    [16, 'Uruguaio'], [17, 'Alemão'], [18, 'Belga'], [19, 'Britânico'], [20, 'Canadense'], [21, 'Espanhol'], [22, 'Norte-americano'],
+    [23, 'Francês'], [24, 'Suíço'], [25, 'Italiano'], [26, 'Japonês'], [27, 'Chinês'], [28, 'Coreano'], [29, 'Português'],
+    [30, 'Outros latino-americanos'], [31, 'Outros asiáticos'], [32, 'Outros']].map(function (x) { return { v: String(x[0]), l: x[0] + ' · ' + x[1] }; });
+  var INDICATIVOS = [{ v: '1', l: '1 · Primeiro emprego' }, { v: '2', l: '2 · Normal' }, { v: '3', l: '3 · Ação fiscal' }, { v: '4', l: '4 · Decisão judicial' }];
+
+  // tipo de endereço: palavra (ou abreviação) que abre o logradouro → código
+  var TIPOS_END = { ALAMEDA: 2, AL: 2, AVENIDA: 4, AV: 4, CHACARA: 6, CONDOMINIO: 8, CONJUNTO: 9, ESTRADA: 13, EST: 13, ESTR: 13, FAZENDA: 15,
+    JARDIM: 17, LADEIRA: 18, LARGO: 21, LOTEAMENTO: 22, MORRO: 23, PARQUE: 25, PASSARELA: 26, PATIO: 27, PRACA: 28, PCA: 28, QUADRA: 29,
+    RESIDENCIAL: 31, RODOVIA: 32, ROD: 32, RUA: 33, R: 33, SITIO: 35, TRAVESSA: 36, TV: 36, TRAV: 36, VEREDA: 40, VIA: 41, VIADUTO: 42,
+    VIELA: 43, VILA: 44 };
+  var UFS = ' AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO ';
+
+  function limpa(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
+  function dig(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+  function norm(s) { return limpa(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
+  function ufOk(s) { s = limpa(s).toUpperCase(); return s.length === 2 && UFS.indexOf(' ' + s + ' ') >= 0 ? s : ''; }
+  function sim(s) { return /^s(im)?\b/i.test(limpa(s)); }
+
+  function leitor(ficha) {
+    var M = {};
+    ((ficha && ficha.respostas) || []).forEach(function (x) { if (x.ordem == null) M[x.grupo + '.' + x.campo] = x.valor; });
+    return function (k) { return limpa(M[k]); };
+  }
+
+  // "São Paulo/SP" (a ficha às vezes vem sem a barra: "São PauloSP")
+  function cidadeUf(s) {
+    s = limpa(s);
+    var m = s.match(/^(.*?)\s*[\/,\-]\s*([A-Za-z]{2})$/) || s.match(/^(.*?)\s*([A-Z]{2})$/);
+    return m && m[1] && ufOk(m[2]) ? { cidade: m[1], uf: ufOk(m[2]) } : { cidade: s, uf: '' };
+  }
+  function municipio(cod, cidade, uf) { return cidade && uf ? (cod.municipios[norm(cidade) + '|' + uf] || '') : ''; }
+
+  // endereço em texto livre → logradouro, número (o campo só aceita inteiro) e complemento.
+  // Sem número reconhecível, fica tudo no logradouro.
+  function partesEndereco(s) {
+    s = limpa(s);
+    var N = '(?:n(?:[úu]mero)?\\s*[º°⁰o.]?\\s*)?(\\d+)([A-Za-z]?)(?![\\dA-Za-z])';
+    var m = s.match(new RegExp('^(.*?[^\\d\\s,])\\s*,\\s*' + N + '(.*)$', 'i')) ||
+      // "Rua 25 de Março 100": número seguido de "de" é nome da rua
+      s.match(new RegExp('^(.*?[^\\d\\s,])\\s*[\\s,]\\s*' + N + '(?!\\s+de\\s)(.*)$', 'i'));
+    if (!m || norm(m[1]).length < 3) return { rua: s, num: '', compl: '' };
+    var resto = m[4].replace(/^[\s,.\-–]+|[\s,.\-–]+$/g, '');
+    return { rua: m[1], num: m[2], compl: limpa(m[3] + ' ' + resto) };
+  }
+  function tipoEndereco(rua) { return rua ? String(TIPOS_END[norm(rua).split(' ')[0]] || 99) : ''; }
+
+  // CTPS digital = CPF: número são os 7 primeiros dígitos e série os 4 últimos
+  function ctps(s) {
+    s = limpa(s);
+    var d = dig(s), m;
+    if (d.length === 11) return { num: d.slice(0, 7), serie: d.slice(7) };
+    m = s.match(/^(\d+)\D+(\d+)/);
+    return m ? { num: m[1], serie: m[2] } : { num: d, serie: '' };
+  }
+
+  // conta: tira a agência repetida na frente e separa o dígito ("12345-6")
+  function contaPartes(conta, agencia) {
+    conta = limpa(conta);
+    if (agencia && conta.indexOf(agencia + '-') === 0 && conta.length > agencia.length + 2) conta = conta.slice(agencia.length + 1);
+    var m = conta.match(/^(.+)-(\w)$/);
+    return m ? { conta: m[1], digito: m[2] } : { conta: conta, digito: '' };
+  }
+
+  function grau(s) {
+    var n = norm(s), inc = /INCOMPLET/.test(n);
+    if (/ANALFAB/.test(n)) return '1';
+    if (/DOUTOR/.test(n)) return '11';
+    if (/MESTR/.test(n)) return '10';
+    if (/POS GRAD|ESPECIALIZ/.test(n)) return '13';
+    if (/SUPERIOR/.test(n)) return inc ? '8' : '9';
+    if (/MEDIO/.test(n)) return inc ? '6' : '7';
+    if (/FUNDAMENTAL/.test(n)) return inc ? '4' : '5';
+    return '';
+  }
+  function cor(s) {
+    var n = norm(s);
+    return /INDIGENA/.test(n) ? '0' : /BRANCA/.test(n) ? '2' : /PRETA/.test(n) ? '4' : /AMARELA/.test(n) ? '6' : /PARDA/.test(n) ? '8' : /NAO/.test(n) ? '9' : '';
+  }
+  function civil(s) {
+    var n = norm(s);
+    return /SOLTEIR/.test(n) ? 'S' : /CASAD/.test(n) ? 'C' : /VIUV/.test(n) ? 'V' : /DIVORC/.test(n) ? 'D' : /SEPAR/.test(n) ? 'J' : /UNIAO/.test(n) ? 'U' : /CONCUB/.test(n) ? 'O' : '';
+  }
+
+  /* ── proposta (texto livre) ── */
+  function hm(s) { var m = String(s).match(/(\d{1,2})[:h](\d{2})/i); return m ? +m[1] * 60 + +m[2] : null; }
+  function proposta(txt) {
+    txt = String(txt || '');
+    var h = txt.match(/Hor[aá]rio:\s*(\d{1,2}:\d{2})\s*[àa]s\s*(\d{1,2}:\d{2})/i);
+    var i = txt.match(/intervalo de\s*(\d+)\s*(hora|min)/i);
+    var s = txt.match(/sal[áa]rio\s+fixo\s+de\s+R\$\s*([\d.]+,\d{2})/i);
+    var e = txt.match(/Escala:\s*(\dx\d)/i), c = txt.match(/Contrato:\s*([^\n]*)/i);
+    return { ini: h ? hm(h[1]) : null, fim: h ? hm(h[2]) : null, intervalo: i ? +i[1] * (/hora/i.test(i[2]) ? 60 : 1) : null,
+      salario: s ? s[1] : '', escala: e ? e[1].toLowerCase() : '', contrato: norm(c ? c[1] : '') };
+  }
+  // jornada pelo início/fim (e intervalo, quando a jornada diz). Só vale se sobrar uma única.
+  function jornadaDe(p, jornadas) {
+    if (p.ini == null) return '';
+    var exatas = [], semInt = [];
+    jornadas.forEach(function (j) {
+      var n = norm(j[1]).replace(/(\d{1,2}) (\d{2})\b/g, '$1:$2'), t = n.match(/\d{1,2}:\d{2}/g) || [];
+      if (!/^\d/.test(n) || /\bSAB\b/.test(n) || hm(t[0]) !== p.ini || hm(t[1]) !== p.fim) return;   // "TER A DOM…" tem dias próprios: escolha manual
+      var m, it = null;
+      if (t.length >= 4) it = hm(t[3]) - hm(t[2]);
+      else if ((m = n.match(/(\d+) ?MIN/))) it = +m[1];
+      else if ((m = n.match(/(\d+) ?HR?S?\b/))) it = +m[1] * 60;
+      if (it == null) semInt.push(j[0]); else if (it === p.intervalo) exatas.push(j[0]);
+    });
+    var r = exatas.length ? exatas : semInt;
+    return r.length === 1 ? String(r[0]) : '';
+  }
+
+  function sugerir(ficha, cod, colab) {
+    var g = leitor(ficha), a = (ficha && ficha.admissao) || {}, p = proposta(respostaCrua(ficha, 'trabalho', 'proposta')), dicas = {};
+    var f = { vinculo: '1', indicativo: '2', seguro: '0', dias1: '14', dias2: '46', codEmpregado: '' };
+    colab = colab || {};
+
+    var alvo = norm(a.cargo).replace(/\b(DE|DA|DO)\b/g, '').replace(/ +/g, ' ').trim();
+    var iguais = cod.cargos.filter(function (c) { return norm(c[1]).replace(/\b(DE|DA|DO)\b/g, '').replace(/ +/g, ' ').trim() === alvo; });
+    var exatos = iguais.filter(function (c) { return norm(c[1]) === norm(a.cargo); });
+    if (exatos.length) iguais = exatos;
+    f.cargo = iguais.length === 1 ? String(iguais[0][0]) : '';
+    if (iguais.length > 1) dicas.cargo = 'A Cadis tem mais de um código para esse cargo: ' + iguais.map(function (c) { return c[0]; }).join(', ') + '.';
+    else if (!iguais.length) dicas.cargo = 'Não há cargo com o nome "' + limpa(a.cargo) + '" na lista da Cadis.';
+
+    var u = UNIDADES[norm(a.unidade)] || { filial: '', cc: '' };
+    f.filial = u.filial;
+    var dep = norm(a.departamento); if (dep === 'RH') dep = 'RECURSOS HUMANOS';
+    var cc = cod.deptos.filter(function (d) { return norm(d[1]) === dep && norm(d[3]) === u.cc; });
+    f.depto = cc.length === 1 ? cc[0][0] + '|' + cc[0][2] : '';
+    if (!f.depto) dicas.depto = 'Sem correspondência para "' + limpa(a.departamento) + ' / ' + limpa(a.unidade) + '" na lista da Cadis.';
+
+    f.jornada = jornadaDe(p, cod.jornadas);
+    var mp = String(respostaCrua(ficha, 'trabalho', 'proposta')).match(/Hor[aá]rio:[^\n]*/i);
+    if (mp) dicas.jornada = 'Na proposta: ' + limpa(mp[0]) + (p.escala ? ' · escala ' + p.escala : '');
+
+    var aprendiz = /APRENDIZ/.test(p.contrato) || /APRENDIZ/.test(norm(a.cargo)), estagio = /ESTAGI/.test(p.contrato) || /^ESTAGIARI/.test(norm(a.cargo));
+    if (estagio) { f.vinculo = '50'; f.dias1 = f.dias2 = '0'; }
+    else if (aprendiz) { f.vinculo = '53'; f.dias1 = f.dias2 = '0'; }
+    var H = estagio || aprendiz ? ['', '', ''] : p.escala === '6x1' ? ['7,33', '44,00', '220,00'] : p.escala === '5x2' ? ['8,40', '42,00', '210,00'] : ['', '', ''];
+    f.hDia = H[0]; f.hSemana = H[1]; f.hMes = H[2];
+
+    f.salario = p.salario;
+    f.admissao = /^\d{4}-\d{2}-\d{2}/.test(colab.admissao || '') ? colab.admissao.slice(0, 10) : '';
+    f.matricula = limpa(colab.matricula);
+
+    var nac = norm(g('pessoais.nacionalidade'));
+    f.nacionalidade = /NATURALIZ/.test(nac) ? '11' : /^BRASILEIR/.test(nac) ? '10' : '';
+    if (!f.nacionalidade) dicas.nacionalidade = 'Na ficha: ' + (g('pessoais.nacionalidade') || 'não informada') + (g('pessoais.local_nascimento') ? ', nascimento em ' + g('pessoais.local_nascimento') : '') + '.';
+
+    var ag = dig(g('bancario.agencia')); if (ag) ag = ('0000' + ag).slice(-4);
+    f.banco = ag && cod.itauAgencias[ag] ? String(cod.itauAgencias[ag]) : '';
+    dicas.banco = ag ? 'Itaú, agência ' + ag + (f.banco ? '' : ': não está na lista da Cadis.') : 'A pessoa ainda não informou conta. Pode ficar em branco.';
+    return { form: f, dicas: dicas };
+  }
+  function respostaCrua(ficha, grupo, campo) {
+    var r = ((ficha && ficha.respostas) || []).filter(function (x) { return x.grupo === grupo && x.campo === campo; })[0];
+    return (r && r.valor) || '';
+  }
+
+  // "2.070,32" | "2070,32" | "2070.32" → "2070.32"
+  function decimal(s) {
+    s = limpa(s).replace(/^R\$\s*/, '');
+    if (/^\d{1,3}(\.\d{3})*(,\d{1,2})?$/.test(s) || /^\d+,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s).toFixed(2) : '';
+  }
+  function dataBr(s) {
+    s = limpa(s);
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    return /^\d{2}\/\d{2}\/\d{4}$/.test(s) ? s : '';
+  }
+
+  function gerar(ficha, cod, x) {
+    var g = leitor(ficha), a = (ficha && ficha.admissao) || {}, F = [], avisos = [];
+    function pos(n, v, max, nome) {
+      v = limpa(v);
+      if (max && v.length > max) { avisos.push(nome + ' passou de ' + max + ' caracteres e foi cortado'); v = v.slice(0, max).trim(); }
+      F[n] = v;
+    }
+    function falta(v, nome) { if (!v) avisos.push(nome + ' em branco'); return v; }
+
+    var estagio = x.vinculo === '50', brasileiro = x.nacionalidade === '10' || x.nacionalidade === '11';
+    var adm = dataBr(x.admissao), dc = String(x.depto || '').split('|');
+    var end = partesEndereco(g('endereco.endereco')), cid = cidadeUf(g('endereco.cidade_estado')), nasc = cidadeUf(g('pessoais.local_nascimento'));
+    if (!nasc.uf) nasc.uf = ufOk(g('pessoais.nasc_uf'));
+    var ct = contaPartes(g('bancario.conta'), g('bancario.agencia')), pis = dig(g('pessoais.pis_numero')), cp = ctps(g('pessoais.ctps_numero'));
+    var tel = dig(g('pessoais.telefone')); if (tel.length >= 12 && tel.indexOf('55') === 0) tel = tel.slice(2);
+    var orgao = g('pessoais.rg_orgao');
+    if (/^outro$/i.test(orgao)) orgao = g('pessoais.rg_orgao_outro'); else if (/^cnh/i.test(orgao)) orgao = 'DETRAN';
+    var pai = g('pessoais.nome_pai'); if (/^n[ãa]o\s+consta/i.test(pai)) pai = '';
+    var tipoConta = norm(g('bancario.tipo_conta'));
+    var d1 = +x.dias1 || 0, d2 = +x.dias2 || 0;
+
+    pos(1, EMPRESA);
+    pos(2, dig(x.codEmpregado));
+    pos(3, falta(g('pessoais.nome') || a.nome, 'Nome'), 70, 'Nome');
+    pos(4, falta(dig(g('pessoais.cpf') || a.cpf), 'CPF'));
+    pos(5, x.filial); pos(6, x.filial);
+    pos(7, x.cargo);
+    pos(8, dc[0]); pos(9, dc[1]);
+    pos(10, decimal(x.salario));
+    pos(11, adm);
+    pos(12, falta(pis, 'PIS'));                                   // matric_inss = PIS (Cadis, 11/2026)
+    pos(13, x.vinculo);
+    pos(14, estagio ? 'N' : 'S');
+    pos(15, estagio ? '' : adm);
+    pos(16, 1);                                                   // sem exposição a agente nocivo (como no exemplo)
+    pos(17, falta(end.rua, 'Endereço'), 40, 'Endereço');
+    pos(18, falta(end.num, 'Número do endereço'));
+    pos(19, end.compl, 30, 'Complemento');
+    pos(20, falta(g('endereco.bairro'), 'Bairro'), 40, 'Bairro');
+    pos(21, falta(cid.cidade, 'Cidade'), 25, 'Cidade'); pos(22, falta(cid.uf, 'UF do endereço'));
+    pos(23, falta(dig(g('endereco.cep')), 'CEP'));
+    pos(24, falta(dataBr(g('pessoais.nascimento')), 'Data de nascimento'));
+    pos(25, x.banco);
+    pos(26, falta(ct.conta, 'Conta bancária'), 15, 'Conta'); pos(27, ct.digito);
+    pos(28, dig(g('pessoais.titulo_numero')).slice(0, 12));
+    pos(29, 1); pos(30, 'X'); pos(31, SINDICATO);
+    pos(32, x.jornada);
+    pos(33, 'N'); pos(34, 'N'); pos(35, 1); pos(36, 'S');
+    pos(37, x.nacionalidade === '11' ? 'S' : 'N');
+    pos(38, 'N'); pos(39, 0); pos(40, 0); pos(41, 0); pos(42, 0); pos(43, 'N'); pos(44, 1); pos(45, 2); pos(46, 1); pos(47, 1);
+    pos(48, '');
+    pos(49, decimal(x.hDia));
+    pos(50, 0); pos(51, 0); pos(52, 0); pos(53, 'N'); pos(54, 0);
+    pos(55, 1);                                                   // mensalista
+    pos(56, x.indicativo);
+    pos(57, falta(grau(g('pessoais.escolaridade')), 'Escolaridade'));
+    pos(58, 0); pos(59, 0);
+    pos(60, sim(g('pessoais.deficiencia')) ? 1 : 0);
+    pos(61, 'N'); pos(62, 0); pos(63, 0); pos(64, 0);
+    pos(65, 1);
+    pos(66, decimal(x.hSemana)); pos(67, 'C'); pos(68, decimal(x.hMes));
+    pos(69, 1);
+    pos(70, falta((g('pessoais.sexo').charAt(0).toUpperCase().match(/[MF]/) || [''])[0], 'Sexo'));
+    pos(71, 0); pos(72, 0);
+    pos(73, x.nacionalidade);
+    pos(74, falta(cor(g('pessoais.raca_cor')), 'Raça/cor'));
+    pos(75, falta(civil(g('pessoais.estado_civil')), 'Estado civil'));
+    pos(76, x.seguro);
+    pos(77, 1);                                                   // o leiaute repete a posição 69
+    pos(78, 0);
+    pos(79, x.jornada);
+    pos(80, '');                                                  // local de trabalho: em branco (Cadis)
+    pos(81, dig(g('pessoais.titulo_zona'))); pos(82, dig(g('pessoais.titulo_secao')));
+    pos(83, pai, 70, 'Nome do pai');
+    pos(84, falta(g('pessoais.nome_mae'), 'Nome da mãe'), 70, 'Nome da mãe');
+    pos(85, falta(cp.num, 'CTPS')); pos(86, falta(cp.serie, 'Série da CTPS'));
+    pos(87, falta(tel, 'Telefone'), 15, 'Telefone');
+    pos(88, pis);
+    pos(89, dataBr(g('pessoais.ctps_emissao'))); pos(90, ufOk(g('pessoais.ctps_uf')));
+    pos(91, tipoEndereco(end.rua));
+    pos(92, falta(municipio(cod, cid.cidade, cid.uf), 'Código do município do endereço'));
+    pos(93, brasileiro ? falta(municipio(cod, nasc.cidade, nasc.uf), 'Código do município de nascimento') : '');
+    pos(94, BRASIL);
+    pos(95, brasileiro ? BRASIL : falta('', 'País de nascimento (estrangeiro)'));
+    pos(96, falta(g('pessoais.rg_numero'), 'RG'), 15, 'RG');
+    pos(97, orgao, 10, 'Órgão do RG'); pos(98, ufOk(g('pessoais.rg_uf')));
+    pos(99, falta(dataBr(g('pessoais.rg_expedicao')), 'Data de expedição do RG'));
+    pos(100, ''); pos(101, '');
+    pos(102, dig(x.matricula));
+    pos(103, d1 ? 1 : 0); pos(104, d1 || ''); pos(105, d1 && d2 ? d2 : '');
+    pos(106, ''); pos(107, '');
+
+    if (!x.banco && ct.conta) avisos.push('Código do banco em branco');
+    if (tipoConta && !/CORR|SALARIO/.test(tipoConta)) avisos.push('Tipo de conta "' + g('bancario.tipo_conta') + '" não tem campo no leiaute');
+    return { linha: F.slice(1).join('\t'), campos: F, avisos: avisos };
+  }
+
+  var api = { TOTAL: TOTAL, FILIAIS: FILIAIS, VINCULOS: VINCULOS, NACIONALIDADES: NACIONALIDADES, INDICATIVOS: INDICATIVOS,
+    sugerir: sugerir, gerar: gerar, decimal: decimal, partesEndereco: partesEndereco, cidadeUf: cidadeUf, jornadaDe: jornadaDe, proposta: proposta, ctps: ctps };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.DominioTxt = api;
+})(typeof window !== 'undefined' ? window : this);
