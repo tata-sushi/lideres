@@ -698,6 +698,8 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-cel.FX { background: var(--red-bg); color: var(--red); }
 .el-cel.FE { background: #E6F4EA; color: #1E5B2E; }
 .el-cel.NA, .el-cel.DL { background: repeating-linear-gradient(45deg, #F4F4F4, #F4F4F4 4px, #E9E9E9 4px, #E9E9E9 8px); color: var(--muted); }
+/* jornada do dia acima de 10h (regra geral: até 10h por dia): mesma cor de alerta da conferência, e vale por cima do destaque de horário */
+.el-cel.el-10h { border: none; background: var(--red-bg); color: var(--red); font-weight: 500; box-shadow: inset 0 0 0 2px var(--red); }
 .el-tab td.tot { font-size: 10px; padding: 0 6px; }
 .el-tab td.ruim, .el-tab td.tot.ruim { background: var(--red-bg); color: var(--red); font-weight: 500; }
 .el-tab td.sobra { background: #FFF4D6; color: #7A5A00; font-weight: 500; }
@@ -2912,16 +2914,22 @@ function elabGerarAgora(){ EL.imp = null;
 
 // horário completo na célula: uma linha por período (entrada e saída), com 2, 4 ou 6 marcações
 function elabMarcHtml(m){ return (m || []).map(function(x){ return '<span>'+esc(x[0])+' '+esc(x[1])+'</span>'; }).join(''); }
+// jornada do dia: soma dos períodos (sem os intervalos). Acima de EL_MAX_DIA horas o quadrado do dia fica em alerta.
+var EL_MAX_DIA = 10;
+function elabHorasMarc(m){ var h = 0; (m || []).forEach(function(x){ if (!x || !x[0] || !x[1]) return; var a = String(x[0]).split(':'), b = String(x[1]).split(':');
+  var ma = (+a[0]) * 60 + (+(a[1] || 0)), mb = (+b[0]) * 60 + (+(b[1] || 0)); if (mb <= ma) mb += 1440; h += (mb - ma) / 60; }); return h; }
+function elabAcima10(m){ return elabHorasMarc(m) > EL_MAX_DIA + 1e-9; }
+function elabTit10(m){ return elabAcima10(m) ? ' — jornada de ' + EscalaMotor.fmtH(elabHorasMarc(m)) + ', acima de ' + EL_MAX_DIA + 'h no dia' : ''; }
 function elabCelHtml(p, dia, x, turnos){
   var dis = (EL.status === 'publicada') ? ' disabled' : '';
   var at = ' data-m="'+esc(p.matricula)+'" data-d="'+dia+'" onclick="elabAbrirCel(this)"'+dis;
   if (!x) return '<button class="el-cel"'+at+'></button>';
   if (x.s === 'T' && x.m && x.m.length)   // horário livre (digitado ou vindo de escala importada)
-    return '<button class="el-cel dobra" title="Horário livre — fora dos horários da regra"'+at+'>'+elabMarcHtml(x.m)+'</button>';
+    return '<button class="el-cel dobra'+(elabAcima10(x.m) ? ' el-10h' : '')+'" title="Horário livre — fora dos horários da regra'+esc(elabTit10(x.m))+'"'+at+'>'+elabMarcHtml(x.m)+'</button>';
   if (x.s === 'T') {
     var t = turnos[x.t] || {}, m = t.marc || [];
     var hab = ((EL.ctx.regra.equipes || {})[p.equipe] || {}).normal, fora = !!hab && x.t !== hab && x.t !== p.sab_turno;   // carbon/citric só quando sai do horário habitual da pessoa
-    return '<button class="el-cel'+(fora ? ' dobra' : '')+'" title="'+esc((t.nome || x.t) + (fora ? ' — fora do horário habitual' : ''))+'"'+at+'>'+elabMarcHtml(m)+'</button>';
+    return '<button class="el-cel'+(fora ? ' dobra' : '')+(elabAcima10(m) ? ' el-10h' : '')+'" title="'+esc((t.nome || x.t) + (fora ? ' — fora do horário habitual' : '') + elabTit10(m))+'"'+at+'>'+elabMarcHtml(m)+'</button>';
   }
   var rot9 = (x.s === 'SP' && p.jornada === 'lid') ? 'Liderança' : (x.s === 'SP' && p.jornada === 'pj') ? 'PJ' : (EL_ROT[x.s] || x.s);   // sem ponto: mostra a jornada da pessoa
   return '<button class="el-cel '+x.s+'" title="'+esc(EL_NOME[x.s] || x.s)+'"'+at+'>'+esc(rot9)+'</button>';
@@ -2974,7 +2982,7 @@ function elabRender(){
         if (d.tipo === 'FECHADO') c = '<span class="el-cel FX">Fechado</span>';
         else if (d.semExtra) c = '<span class="el-cel NA" title="Período sem extras"><span>Sem</span><span>extra</span></span>';
         else if (v) { tot++; var tx = turnos[v] || {}, inf = ((EL.grade.extrasInfo || {})[k + '|' + n + '|' + d.dia]) || {}, cob = inf.cobre && porMat[inf.cobre] ? porMat[inf.cobre].nome : '';
-          c = '<button class="el-cel el-extra" title="Vaga de extra — '+esc(tx.nome || '')+(inf.nome ? ' · '+esc(inf.nome) : '')+(cob ? ' · cobre '+esc(cob) : '')+'"'+abre+'>'+elabMarcHtml(tx.marc || [])
+          c = '<button class="el-cel el-extra'+(elabAcima10(tx.marc) ? ' el-10h' : '')+'" title="Vaga de extra — '+esc(tx.nome || '')+(inf.nome ? ' · '+esc(inf.nome) : '')+(cob ? ' · cobre '+esc(cob) : '')+esc(elabTit10(tx.marc))+'"'+abre+'>'+elabMarcHtml(tx.marc || [])
             + (inf.nome ? '<span class="el-ex-inf"><b>'+esc(elabNomeCurto(inf.nome))+'</b></span>' : '') + (cob ? '<span class="el-ex-inf">cobre '+esc(elabNomeCurto(cob))+'</span>' : '') + '</button>'; }
         else c = '<button class="el-cel" style="color:var(--muted)" title="Extra não necessário neste dia — toque para incluir"'+abre+'><span>Não</span><span>necessário</span></button>';
         h += '<td'+(d.dow === 1 ? ' class="dom"' : '')+'>'+c+'</td>';
