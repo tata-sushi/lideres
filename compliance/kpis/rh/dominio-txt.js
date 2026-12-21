@@ -27,6 +27,8 @@
     'TATA HOUSE': { filial: '1', cc: 'TATA HOUSE' }, 'TATA HOUSE ITAIM': { filial: '1', cc: 'TATA HOUSE' },
     'TATA HOUSE PINHEIROS': { filial: '', cc: 'TATA HOUSE' }   // CNPJ não informado: o RH escolhe
   };
+  // cargo com nome repetido na lista da Cadis: código que vale (RH, 12/2026)
+  var CARGO_CERTO = { 'SUSHIMAN PL': 108 };
   var VINCULOS = [{ v: '1', l: '1 · Celetista' }, { v: '5', l: '5 · Celetista, prazo determinado' }, { v: '50', l: '50 · Estagiário' },
     { v: '51', l: '51 · Contrato de experiência' }, { v: '53', l: '53 · Menor aprendiz' }, { v: '99', l: '99 · Celetista, tempo parcial' }];
   var NACIONALIDADES = [[10, 'Brasileiro'], [11, 'Naturalizado'], [12, 'Argentino'], [13, 'Boliviano'], [14, 'Chileno'], [15, 'Paraguaio'],
@@ -150,6 +152,8 @@
     var iguais = cod.cargos.filter(function (c) { return norm(c[1]).replace(/\b(DE|DA|DO)\b/g, '').replace(/ +/g, ' ').trim() === alvo; });
     var exatos = iguais.filter(function (c) { return norm(c[1]) === norm(a.cargo); });
     if (exatos.length) iguais = exatos;
+    var certo = iguais.filter(function (c) { return c[0] === CARGO_CERTO[norm(c[1])]; });
+    if (certo.length) iguais = certo;
     f.cargo = iguais.length === 1 ? String(iguais[0][0]) : '';
     if (iguais.length > 1) dicas.cargo = 'A Cadis tem mais de um código para esse cargo: ' + iguais.map(function (c) { return c[0]; }).join(', ') + '.';
     else if (!iguais.length) dicas.cargo = 'Não há cargo com o nome "' + limpa(a.cargo) + '" na lista da Cadis.';
@@ -285,7 +289,7 @@
     pos(92, falta(municipio(cod, cid.cidade, cid.uf), 'Código do município do endereço'));
     pos(93, brasileiro ? falta(municipio(cod, nasc.cidade, nasc.uf), 'Código do município de nascimento') : '');
     pos(94, BRASIL);
-    pos(95, brasileiro ? BRASIL : falta('', 'País de nascimento (estrangeiro)'));
+    pos(95, BRASIL);                                              // 30 também para estrangeiro (RH, 12/2026)
     pos(96, falta(g('pessoais.rg_numero'), 'RG'), 15, 'RG');
     pos(97, orgao, 10, 'Órgão do RG'); pos(98, ufOk(g('pessoais.rg_uf')));
     pos(99, falta(dataBr(g('pessoais.rg_expedicao')), 'Data de expedição do RG'));
