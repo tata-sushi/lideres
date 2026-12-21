@@ -768,6 +768,7 @@ span.el-cel { cursor: default; } span.el-cel:hover { outline: none; }
 .el-rg-linha + .el-rg-linha .el-rg-alt .esc-uni-label { display: block; }
 .el-rg-par--dobra { flex: 1 1 190px; min-width: 170px; }
 .el-rg-horas { font-family: 'DM Mono', monospace; font-size: 13px; font-weight: 500; color: var(--carbon); min-width: 52px; }
+.el-rg-horas.acima { color: var(--red); }   /* jornada do turno acima do Máx. horas por dia (regras antigas, antes da trava) */
 .el-rg-linha.rg-turno { align-items: flex-end; gap: 14px; }
 .el-rg-chk, .el-rg-dias label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mid); }
 .el-rg-nota { font-size: 11px; color: var(--muted); line-height: 1.4; }
@@ -3604,7 +3605,7 @@ function rgMarcAlt(l){
   for (var n = 0; n < 3; n++) { var e = l.querySelector('[data-c="ae'+n+'"]'), sd = l.querySelector('[data-c="as'+n+'"]'); if (e && sd && e.value && sd.value) out.push([e.value, sd.value]); }
   return out;
 }
-function rgHorasAlt(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horasAlt"]'); if (h) h.textContent = rgHorasTxt(rgMarcAlt(l)); }
+function rgHorasAlt(el){ var l = el.closest('.rg-turno'); if (!l || !rgTrava(el, rgMarcAlt(l), 'O horário de compensação')) return; rgPintaHoras(l.querySelector('[data-c="horasAlt"]'), rgMarcAlt(l)); }
 // Regras antigas tinham o horário da dobra como uma equipe à parte (ex.: "Manhã dobra"). Aqui ele vira o horário
 // alternativo da equipe dona. Se houver gente apontada nessa equipe, ou se duas equipes usarem o mesmo, é feita uma cópia.
 function rgNormAlt(p, vinc){
@@ -3636,7 +3637,20 @@ function rgHorasTxt(m){
   var t = 0; (m || []).forEach(function(x){ var a = _mins(x[0]), b = _mins(x[1]); if (a == null || b == null) return; if (b <= a) b += 1440; t += b - a; });
   return t ? Math.floor(t / 60) + 'h' + pad(t % 60) : '—';
 }
-function rgHorasTurno(el){ var l = el.closest('.rg-turno'), h = l && l.querySelector('[data-c="horas"]'); if (h) h.textContent = rgHorasTxt(rgMarcLinha(l)); }
+function rgHorasTurno(el){ var l = el.closest('.rg-turno'); if (!l || !rgTrava(el, rgMarcLinha(l), 'O horário da equipe')) return; rgPintaHoras(l.querySelector('[data-c="horas"]'), rgMarcLinha(l)); }
+// Trava do Máx. horas por dia (Parâmetros de jornada, padrão 10:00): nenhum horário de equipe ou de compensação passa disso.
+function rgMinMarc(m){ var t = 0; (m || []).forEach(function(x){ var a = _mins(x[0]), b = _mins(x[1]); if (a == null || b == null) return; if (b <= a) b += 1440; t += b - a; }); return t; }
+function rgMaxDia(){ var e = document.getElementById('rg-j-dia'), v = e && e.value ? rgHoraDe(e.value) : null;
+  if (v == null) { var j = (RG && RG.p && RG.p.jornada) || {}; v = +j.max_dia; }
+  return v > 0 ? v : EL_MAX_DIA; }
+function rgAcima(m){ return rgMinMarc(m) > Math.round(rgMaxDia() * 60); }
+function rgPintaHoras(h, m){ if (!h) return; h.textContent = rgHorasTxt(m); var a = rgAcima(m); h.classList.toggle('acima', a); h.title = a ? 'Acima do máximo de ' + rgHoraTxt(rgMaxDia()) + ' por dia' : ''; }
+// ao mudar um horário: se a soma dos períodos passar do máximo, o campo volta ao valor anterior
+function rgTrava(el, m, quem){
+  if (rgAcima(m)) { el.value = el.defaultValue; toast(quem + ' ficaria com ' + rgHorasTxt(m) + ': o máximo é ' + rgHoraTxt(rgMaxDia()) + ' por dia (Parâmetros de jornada).'); return false; }
+  el.defaultValue = el.value; return true; }
+// trocou o Máx. horas por dia: repinta as horas das equipes
+function rgMaxDiaMudou(){ document.querySelectorAll('.rg-turno').forEach(function(l){ rgPintaHoras(l.querySelector('[data-c="horas"]'), rgMarcLinha(l)); rgPintaHoras(l.querySelector('[data-c="horasAlt"]'), rgMarcAlt(l)); }); }
 function elabAbrirRegras(auto){
   if (!auto && !elPode()) return;
   if (!EL.regras.length) { RG = null; document.getElementById('el-regra-cab').innerHTML = ''; rgAcoesVis(); document.getElementById('el-regra-box').innerHTML = ''; var b0 = document.getElementById('rg-salvar'); if (b0) b0.style.display = 'none'; return; }
@@ -3742,7 +3756,7 @@ function rgRender(){
   // o primeiro bloco (horas, intervalos e formato da jornada) é do RH: só o administrador da escala altera; o resto da regra o líder pode alterar
   var disG = dis; dis = RG.adm ? '' : ' disabled';
   // ordem em 2 linhas de 5 no desktop: horas (semana, dia, tolerância, feriado, dias seguidos) e intervalos + formato
-  var jorCampos = hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-dia', 'Máx. horas por dia', J.max_dia == null ? 10 : J.max_dia, false, 'Jornada máxima trabalhada por dia (soma dos períodos, sem os intervalos)')
+  var jorCampos = hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-dia', 'Máx. horas por dia', J.max_dia == null ? 10 : J.max_dia, false, 'Jornada máxima trabalhada por dia (soma dos períodos, sem os intervalos)').replace('<input ', '<input onchange="rgMaxDiaMudou()" ')
     + hora('rg-j-tol', 'Tolerância', J.tolerancia) + hora('rg-j-fer', 'Horas feriado / comp.', J.feriado_horas, false, 'Horas do feriado / compensação')
     + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos)
     + hora('rg-j-imin', 'Intrajornada mín.', J.intra_min, false, 'Intervalo intrajornada mínimo') + hora('rg-j-imax', 'Intrajornada máx.', J.intra_max, false, 'Intervalo intrajornada máximo')
@@ -3787,7 +3801,7 @@ function rgRender(){
         + '<input class="el-input" type="time" data-c="s'+n+'" title="Saída" aria-label="Saída do '+(n + 1)+'º período" value="'+esc(par[1])+'" onchange="rgHorasTurno(this)"'+dis+'></div></div>';
     }
     h += '<div class="el-rg-linha rg-turno" data-k="'+esc(k)+'"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Nome da equipe</span><input class="el-input" data-c="nome" placeholder="Nome" style="text-transform:uppercase" value="'+esc(String(t.nome || k).toUpperCase())+'" onchange="rgColher();rgRender()"'+dis+'></div>' + cps
-      + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horas">'+rgHorasTxt(m)+'</b>'
+      + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas'+(rgAcima(m) ? ' acima' : '')+'" data-c="horas">'+rgHorasTxt(m)+'</b>'
       + rm('rgRemTurno', i)+'</div></div>'
       + '<div class="el-rg-par el-rg-par--dobra"><span class="esc-uni-label">Dobra na semana</span><select class="esc-select" data-c="quando" onchange="rgColher();rgRender()"'+dis+'><option value="">Não tem dobra</option><option value="antes_folga"'+(qd === 'antes_folga' ? ' selected' : '')+'>Dobra antes da folga</option><option value="depois_folga"'+(qd === 'depois_folga' ? ' selected' : '')+'>Dobra depois da folga</option><option value="livre"'+(qd === 'livre' ? ' selected' : '')+'>Dobra em qualquer dia</option></select>'
       + '</div>'
@@ -3796,7 +3810,7 @@ function rgRender(){
             ca += '<div class="el-rg-par"><span class="esc-uni-label">'+(n2 + 1)+'º período</span><div><input class="el-input" type="time" data-c="ae'+n2+'" title="Entrada" aria-label="Entrada do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[0])+'" onchange="rgHorasAlt(this)"'+dis+'>'
               + '<input class="el-input" type="time" data-c="as'+n2+'" title="Saída" aria-label="Saída do '+(n2 + 1)+'º período no dia da dobra" value="'+esc(pa[1])+'" onchange="rgHorasAlt(this)"'+dis+'></div></div>'; }
           return '<div class="el-rg-alt"><div class="el-rg-par el-rg-par--nome"><span class="esc-uni-label">Horário de compensação</span><span class="el-rg-nota">Horário alternativo que quem é desta equipe faz no dia da dobra.</span></div>' + ca
-            + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas" data-c="horasAlt">'+rgHorasTxt(ma)+'</b></div></div></div>'; })() : '')
+            + '<div class="el-rg-par el-rg-par--fim"><span class="esc-uni-label">Horas</span><div><b class="el-rg-horas'+(rgAcima(ma) ? ' acima' : '')+'" data-c="horasAlt">'+rgHorasTxt(ma)+'</b></div></div></div>'; })() : '')
       + '</div>'; });
   h += add('rgAddTurno', 'equipe') + '</div>';
 
@@ -4005,6 +4019,7 @@ function rgSalvar(){
   var p = RG.p, tk = Object.keys(p.turnos), ek = Object.keys(p.equipes), erro = '';
   if (!tk.length) erro = 'Cadastre pelo menos uma equipe.';
   tk.forEach(function(k){ if (!p.turnos[k].marc.length) erro = erro || 'Equipe "' + p.turnos[k].nome + '": preencha a entrada e a saída de pelo menos um período.'; });
+  tk.forEach(function(k){ var t = p.turnos[k]; if (rgAcima(t.marc)) erro = erro || (t.alt ? 'Horário de compensação' : 'Equipe') + ' "' + t.nome + '": ' + rgHorasTxt(t.marc) + ' passa do máximo de ' + rgHoraTxt(rgMaxDia()) + ' por dia. Ajuste os períodos.'; });
   if (!ek.length) erro = erro || 'Cadastre pelo menos uma equipe.';
   ek.forEach(function(k){ var e = p.equipes[k];
     if (!p.turnos[e.normal]) erro = erro || 'Equipe "' + e.nome + '": escolha o turno normal.';
