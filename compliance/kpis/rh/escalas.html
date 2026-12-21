@@ -655,6 +655,13 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 /* ── Elaboração de escala (aba) ───────────────────────────────────────────── */
 .el-bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
 .el-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+/* Parâmetros de jornada: colunas fixas (2 no celular, 3 no tablet, 5 no desktop), rótulo numa linha só e todos os campos com a mesma altura */
+.el-campos--jor { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+@media (min-width: 768px) { .el-campos--jor { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .el-campos--jor { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.el-campos--jor .esc-uni { min-width: 0; }
+.el-campos--jor .esc-uni-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.el-campos--jor .el-input, .el-campos--jor .esc-select { height: 40px; box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
 .el-input { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 12px; font-family: 'DM Sans', sans-serif; font-size: 13px; color: var(--text); width: 100%; }
 .el-input:focus { outline: none; border-color: var(--carbon); }
 .el-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -2915,11 +2922,12 @@ function elabGerarAgora(){ EL.imp = null;
 // horário completo na célula: uma linha por período (entrada e saída), com 2, 4 ou 6 marcações
 function elabMarcHtml(m){ return (m || []).map(function(x){ return '<span>'+esc(x[0])+' '+esc(x[1])+'</span>'; }).join(''); }
 // jornada do dia: soma dos períodos (sem os intervalos). Acima de EL_MAX_DIA horas o quadrado do dia fica em alerta.
-var EL_MAX_DIA = 10;
+var EL_MAX_DIA = 10;   // padrão quando a regra não define "Máx. horas por dia"
+function elMaxDia(){ var j = EL.ctx && EL.ctx.regra && EL.ctx.regra.jornada, v = j ? +j.max_dia : NaN; return v > 0 ? v : EL_MAX_DIA; }
 function elabHorasMarc(m){ var h = 0; (m || []).forEach(function(x){ if (!x || !x[0] || !x[1]) return; var a = String(x[0]).split(':'), b = String(x[1]).split(':');
   var ma = (+a[0]) * 60 + (+(a[1] || 0)), mb = (+b[0]) * 60 + (+(b[1] || 0)); if (mb <= ma) mb += 1440; h += (mb - ma) / 60; }); return h; }
-function elabAcima10(m){ return elabHorasMarc(m) > EL_MAX_DIA + 1e-9; }
-function elabTit10(m){ return elabAcima10(m) ? ' — jornada de ' + EscalaMotor.fmtH(elabHorasMarc(m)) + ', acima de ' + EL_MAX_DIA + 'h no dia' : ''; }
+function elabAcima10(m){ return elabHorasMarc(m) > elMaxDia() + 1e-9; }
+function elabTit10(m){ return elabAcima10(m) ? ' — jornada de ' + EscalaMotor.fmtH(elabHorasMarc(m)) + ', acima de ' + EscalaMotor.fmtH(elMaxDia()) + ' no dia' : ''; }
 function elabCelHtml(p, dia, x, turnos){
   var dis = (EL.status === 'publicada') ? ' disabled' : '';
   var at = ' data-m="'+esc(p.matricula)+'" data-d="'+dia+'" onclick="elabAbrirCel(this)"'+dis;
@@ -3536,7 +3544,7 @@ var RG_SUBS = [];
 function rgNormParams(p){
   var pad = function(o, k, v){ if (o[k] == null || o[k] === '') o[k] = v; };
   p.jornada = p.jornada || {}; p.folgas = p.folgas || {};
-  pad(p.jornada, 'semanal', 42); pad(p.jornada, 'tolerancia', 1); pad(p.jornada, 'max_dias_seguidos', 5); pad(p.jornada, 'feriado_horas', 8.4);
+  pad(p.jornada, 'semanal', 42); pad(p.jornada, 'tolerancia', 1); pad(p.jornada, 'max_dias_seguidos', 5); pad(p.jornada, 'feriado_horas', 8.4); pad(p.jornada, 'max_dia', 10);
   pad(p.folgas, 'por_semana', 2); pad(p.folgas, 'domingo_cada', 4); pad(p.folgas, 'max_seguidas', 2); pad(p.folgas, 'casada_janela', 15); pad(p.folgas, 'max_sub', 2);
   pad(p.folgas, 'um_de_folga_por_dia', false); pad(p.folgas, 'fechado_conta_folga', false);
   pad(p, 'dobras_semana', 1);
@@ -3568,7 +3576,7 @@ function rgNormEquipes(p, quando, subs, dobraDe){
   p.equipes = eqs; p.subequipes = novoSubs;
 }
 function rgSubsDe(p, k){ var out = ((p.subequipes || {})[k] || []).slice(); RG_SUBS.forEach(function(x){ if (out.indexOf(x) < 0) out.push(x); }); return out; }
-var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4, intra_min: 1, intra_max: 2, inter_min: 11 },
+var RG_PADRAO = { jornada: { semanal: 42, mensal: 210, tolerancia: 1, max_dias_seguidos: 5, feriado_horas: 8.4, max_dia: 10, intra_min: 1, intra_max: 2, inter_min: 11 },
   folgas: { por_semana: 2, domingo_cada: 4, max_seguidas: 2, casada_janela: 15, max_sub: 2, fechado_conta_folga: false },
   dobras_semana: 0, dias_fortes: [0, 4, 5, 6],
   turnos: { manha: { nome: 'Manhã', marc: [['08:30', '11:00'], ['12:00', '17:00']] },
@@ -3708,11 +3716,12 @@ function rgToggle(abrir){
 function rgRender(){
   var p = RG.p, J = p.jornada || {}, F = p.folgas || {}, dis = RG.edita ? '' : ' disabled', h = '';
   // campo de horas igual ao dos turnos (relógio); só "horas por semana" passa de 24h e por isso fica como 00:00 digitado
-  function hora(id, rot, v, longo){
-    if (!longo && !(+v >= 24)) return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="time" id="'+id+'" value="'+rgHoraTxt(v)+'"'+dis+'></div>';
-    return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="text" inputmode="numeric" placeholder="00:00" id="'+id+'" value="'+rgHoraTxt(v)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value))"'+dis+'></div>'; }
+  function lab(rot, tit){ return '<span class="esc-uni-label"'+(tit ? ' title="'+esc(tit)+'"' : '')+'>'+rot+'</span>'; }
+  function hora(id, rot, v, longo, tit){
+    if (!longo && !(+v >= 24)) return '<div class="esc-uni">'+lab(rot, tit)+'<input class="el-input" type="time" id="'+id+'" value="'+rgHoraTxt(v)+'"'+dis+'></div>';
+    return '<div class="esc-uni">'+lab(rot, tit)+'<input class="el-input" type="text" inputmode="numeric" placeholder="00:00" id="'+id+'" value="'+rgHoraTxt(v)+'" onchange="this.value = rgHoraTxt(rgHoraDe(this.value))"'+dis+'></div>'; }
   function cp(rot, campo, estreito){ return '<div class="el-rg-cp'+(estreito ? ' el-rg-cp--n' : '')+'"><span class="esc-uni-label">'+rot+'</span>'+campo+'</div>'; }
-  function num(id, rot, v, passo){ return '<div class="esc-uni"><span class="esc-uni-label">'+rot+'</span><input class="el-input" type="number" step="'+(passo || 1)+'" id="'+id+'" value="'+(v == null ? '' : v)+'"'+dis+'></div>'; }
+  function num(id, rot, v, passo, tit){ return '<div class="esc-uni">'+lab(rot, tit)+'<input class="el-input" type="number" step="'+(passo || 1)+'" id="'+id+'" value="'+(v == null ? '' : v)+'"'+dis+'></div>'; }
   // cada seção tem uma setinha para recolher; todas começam recolhidas e o estado se mantém enquanto a página está aberta
   function sec(t, sub){ var ab = !!RG_SEC[t];
     return '<div class="el-rg-sec'+(ab ? '' : ' fechada')+'" data-sec="'+esc(t)+'"><div class="el-rg-sec-cab"><button type="button" class="el-rg-seta" onclick="rgSecToggle(this)" title="Abrir ou recolher" aria-label="Abrir ou recolher '+esc(t)+'"><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button><h4>'+t+'</h4></div>'+(sub ? '<p>'+sub+'</p>' : ''); }
@@ -3732,13 +3741,16 @@ function rgRender(){
 
   // o primeiro bloco (horas, intervalos e formato da jornada) é do RH: só o administrador da escala altera; o resto da regra o líder pode alterar
   var disG = dis; dis = RG.adm ? '' : ' disabled';
-  var jorCampos = hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-tol', 'Tolerância', J.tolerancia)
-    + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos) + hora('rg-j-fer', 'Horas do feriado / comp.', J.feriado_horas) + hora('rg-j-imin', 'Intervalo intrajornada mín.', J.intra_min) + hora('rg-j-imax', 'Intervalo intrajornada máx.', J.intra_max)
-    + hora('rg-j-inter', 'Descanso interjornada mín.', J.inter_min)
+  // ordem em 2 linhas de 5 no desktop: horas (semana, dia, tolerância, feriado, dias seguidos) e intervalos + formato
+  var jorCampos = hora('rg-j-sem', 'Horas por semana', J.semanal, true) + hora('rg-j-dia', 'Máx. horas por dia', J.max_dia == null ? 10 : J.max_dia, false, 'Jornada máxima trabalhada por dia (soma dos períodos, sem os intervalos)')
+    + hora('rg-j-tol', 'Tolerância', J.tolerancia) + hora('rg-j-fer', 'Horas feriado / comp.', J.feriado_horas, false, 'Horas do feriado / compensação')
+    + num('rg-j-seg', 'Máx. dias seguidos', J.max_dias_seguidos)
+    + hora('rg-j-imin', 'Intrajornada mín.', J.intra_min, false, 'Intervalo intrajornada mínimo') + hora('rg-j-imax', 'Intrajornada máx.', J.intra_max, false, 'Intervalo intrajornada máximo')
+    + hora('rg-j-inter', 'Interjornada mín.', J.inter_min, false, 'Descanso interjornada mínimo')
     + '<div class="esc-uni"><span class="esc-uni-label">Formato da jornada</span><select class="esc-select" id="rg-j-dias"'+dis+'>'
       + [['ciclica', 'Cíclica: folgas distribuídas pela regra'], ['seg_sex', 'Segunda a sexta']].map(function(o){ return '<option value="'+o[0]+'"'+((J.dias || 'ciclica') === o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('') + '</select></div>';
   dis = disG;
-  h += sec('Parâmetros de jornada', 'Horas, intervalos e formato da jornada são definidos pelo RH: só o administrador da escala altera. Horas no formato 00:00.') + '<div class="el-campos">' + jorCampos
+  h += sec('Parâmetros de jornada', 'Horas, intervalos e formato da jornada são definidos pelo RH: só o administrador da escala altera. Horas no formato 00:00.') + '<div class="el-campos el-campos--jor">' + jorCampos
     + '<div class="esc-uni"><span class="esc-uni-label">Jornadas especiais</span><select class="esc-select" id="rg-je-usa" onchange="rgColher();rgRender()"'+dis+'><option value="0">Não tem</option><option value="1"'+(jeUsa ? ' selected' : '')+'>Tem: aprendiz, estagiário, reduzida…</option></select></div>'
     + '</div>'
     + (!jeUsa ? '' : '<h4 style="margin-top:10px">Jornadas especiais</h4><p>Regras de quem não segue a jornada da equipe. Quem faz cada uma você aponta em Particularidades da equipe, em "Jornada de pessoas".</p>'
@@ -3895,7 +3907,7 @@ function rgColher(){
   var dsel = document.getElementById('rg-depto'); if (dsel) RG.dep = +dsel.value || 0;
   var p = RG.p, g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; }, n = function(id, d){ var v = parseFloat(g(id)); return isNaN(v) ? d : v; }, nh = function(id, d){ var v = rgHoraDe(g(id)); return v == null ? d : v; };
   p.jornada = p.jornada || {};
-  if (RG.adm !== false) p.jornada = Object.assign({}, p.jornada, { dias: g('rg-j-dias') === 'seg_sex' ? 'seg_sex' : 'ciclica', semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4) });
+  if (RG.adm !== false) p.jornada = Object.assign({}, p.jornada, { dias: g('rg-j-dias') === 'seg_sex' ? 'seg_sex' : 'ciclica', semanal: nh('rg-j-sem', 42), tolerancia: nh('rg-j-tol', 1), max_dias_seguidos: n('rg-j-seg', 5), feriado_horas: nh('rg-j-fer', 8.4), max_dia: nh('rg-j-dia', 10) });
   if (RG.adm !== false) ['intra_min:rg-j-imin', 'intra_max:rg-j-imax', 'inter_min:rg-j-inter'].forEach(function(x){ var kv = x.split(':'), v = rgHoraDe(g(kv[1])); if (v == null) delete p.jornada[kv[0]]; else p.jornada[kv[0]] = v; });
   // jornadas especiais (regras) e as pessoas que fazem cada uma
   var usaAntes = elJeUsa(p), selUsa = document.getElementById('rg-je-usa');
