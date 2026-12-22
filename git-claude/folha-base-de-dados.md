@@ -89,10 +89,16 @@ Regras:
 - **`fechamento.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
 - **`fechamento.orcamento_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
 
-### Etapa 5: lançamentos e encargos
-- **`fechamento.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `entra_bch`, `tem_encargo`, `ativo`.
-  - Iniciais: Hora extra, Feriado trabalhado, Bonificação, Banco de horas, Desconto, Falta, Adiantamento.
-- **`fechamento.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `valor` (maior que zero), `obs`.
+### Etapa 5: lançamentos, envios e encargos
+Os lançamentos são os recados que o RH envia à contabilidade. Item enviado não muda nem é excluído.
+- **`fechamento.envios`**: `competencia`, `numero`, `enviado_em`, `enviado_por`. PK nas duas primeiras. É criado ao gerar o arquivo, na mesma transação que marca os itens.
+- **`fechamento.admissao_descontos`**: `competencia`, `matricula`, `assistencial`, `vale_refeicao`, `vale_transporte` (os três começam como verdadeiro), `envio`. Uma linha por pessoa admitida no período.
+- **`fechamento.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
+- **`fechamento.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `em_horas`, `entra_bch`, `tem_encargo`, `ativo`.
+  - Iniciais: Banco de horas (em horas), Hora extra, Feriado trabalhado, Bonificação, Reembolso, Desconto de horas, Desconto de uniforme, Desconto de falta, Outro desconto, Adiantamento.
+- **`fechamento.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` (só banco de horas), `valor` (maior que zero), `obs`, `envio`.
+  - Banco de horas: valor = salário ÷ 220 × 1,5 × horas, calculado no servidor. Não pode passar do saldo. Para a contabilidade vão só as horas.
+- **`fechamento.premio_enviado`**: `competencia`, `matricula`, `envio`, `valor`. Guarda o prêmio que a contabilidade tem; se o cálculo mudar depois do primeiro envio, entra "Alterar valor de premiação para…" no próximo.
 - **`fechamento.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
 
 ### Etapa 6: resultado e histórico
@@ -119,6 +125,9 @@ Regras:
 | `folha_regra_salvar` | Regra e orçamento de pedidos | `editar-regra-premio` |
 | `folha_premio_marcar` | Resultado da meta | `editar-premio` |
 | `folha_lancamento_salvar` / `_excluir` | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
+| `folha_correcao_salvar` / `_excluir` | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
+| `folha_admissao_salvar` | Descontos da admissão | `novo-lancamento` |
+| `folha_envio_gerar` | Arquivo da contabilidade: numera, marca os itens e devolve as linhas | `exportar-csv` (avaliar permissão própria) |
 | `folha_conferir` | Conferência | `conferir-fechamento` |
 | `folha_etapa` | Concluir ou reabrir etapa | `concluir-etapa` |
 | `folha_fechar` | Fechar o mês | `fechar-mes` |
@@ -164,5 +173,6 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 | Suspensão de Contrato conta como afastamento? | 3 |
 | Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
 | Divergências da regra: quebra de louça do Bar, limite de sacolas, valor do ponto da Tatá House, meta do TripAdvisor | 4 |
+| De qual tabela vem o saldo do banco de horas a pagar? | 5 |
 | Desde que mês importar o histórico? | 6 |
 | Quem pode ver os valores da Folha? | 7 |
