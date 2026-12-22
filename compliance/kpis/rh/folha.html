@@ -628,8 +628,9 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; }
 #gor-apur td.dia:hover, #gor-apur td.dia:focus-within { box-shadow: inset 0 0 0 1px var(--carbon); }
 /* a sobra de largura vai para os dias, não para nome, cargo e pontos */
 #gor-apur .fat-comp thead th:first-child, #gor-apur .fat-comp thead th.gp-cargo, #gor-apur .fat-comp thead th.c { width: 1%; }
-/* total à direita, à vista mesmo com os dias rolando */
-.fat-comp .total-dir { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--border); }
+/* gorjeta do mês à vista enquanto os dias rolam; os encargos vêm depois dela */
+.fat-comp .total-dir { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.fat-comp td.enc-total { font-weight: 700; }
 .fat-comp td.fixo-total { border-right: 1px solid var(--border); }
 #gor-dias .fat-comp td, #gor-valores .fat-comp td { min-width: 82px; }
 @media (max-width: 767px) { #gor-apur .fat-comp th:first-child, #gor-valores .fat-comp th:first-child { max-width: 124px; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; } }
@@ -2765,6 +2766,12 @@ function carAndar(id, d){ var e = $(id + '-car'); e.scrollBy({ left: d * (e.chil
 window.addEventListener('resize', function(){ carPos('fat'); });
 
 /* ── Gorjeta: dia a dia (unidade × dia) e por colaborador (pessoa × dia) ── */
+// Encargos sobre a gorjeta, como na planilha do RH: 13º e 1/3 de férias são a parte do mês; FGTS e INSS incidem sobre a soma dos três
+var ENCARGOS = { fgts: 0.08, inss: 0.268 };
+function encargos(g){
+  var base = g + g / 12 + g / 36;
+  return { gorjeta: g, dec: cent(g / 12), ferias: cent(g / 36), fgts: cent(base * ENCARGOS.fgts), inss: cent(base * ENCARGOS.inss), total: cent(base * (1 + ENCARGOS.fgts + ENCARGOS.inss)) };
+}
 function pintarGorjeta(calc, pessoas){
   var c = comp(), u = $('f-unidade').value, datas = periodo(c);
   var lojas = LOJAS_GORJETA.filter(function(l){ return u === 'Todas' || l === u; });
@@ -2803,11 +2810,14 @@ function pintarGorjeta(calc, pessoas){
       datas.map(function(dt){ return celDia(r, dt); }).join('') + '</tr>'; }) +
     '<tr class="fat-sub gp-total"><th scope="row">Pontos no dia</th><td class="gp-cargo"></td><td class="c fixo-total">' + n0(tot('ptG')) + '</td>' +
       datas.map(function(dt){ return '<td>' + n0(pessoas.reduce(function(a, r){ return a + (r.sit[dt] === 'P' ? r.ptG : 0); }, 0)) + '</td>'; }).join('') + '</tr>', 'Ninguém neste filtro');
-  quadro('gor-valores', 'gorValores', 'Valores distribuídos', '<th>Colaborador</th>', !pessoas.length ? '' : blocos(datas.length + 1, function(r){
-    return '<tr class="fat-sub">' + nome(r) + datas.map(function(dt){ return '<td>' + (r.porDia[dt] ? rs(r.porDia[dt]) : '—') + '</td>'; }).join('') + '<td class="total-dir"><span class="num">' + rs(r.gorjeta) + '</span></td></tr>'; }) +
+  var dec = function(x){ return String(Math.round(x * 1000) / 10).replace('.', ',') + '%'; }, ENC = [['dec', '13º', '1/12'], ['ferias', '1/3 férias', '1/36'], ['fgts', 'FGTS', dec(ENCARGOS.fgts)], ['inss', 'INSS', dec(ENCARGOS.inss)], ['total', 'Total', 'com encargos']], enc = {};
+  pessoas.forEach(function(r){ enc[r.id] = encargos(r.gorjeta); });
+  var fim = function(v){ return '<td class="total-dir"><span class="num">' + rs(v('gorjeta')) + '</span></td>' + ENC.map(function(e){ return '<td' + (e[0] === 'total' ? ' class="enc-total"' : '') + '>' + rs(v(e[0])) + '</td>'; }).join(''); };
+  quadro('gor-valores', 'gorValores', 'Valores distribuídos', '<th>Colaborador</th>', !pessoas.length ? '' : blocos(datas.length + 1 + ENC.length, function(r){
+    return '<tr class="fat-sub">' + nome(r) + datas.map(function(dt){ return '<td>' + (r.porDia[dt] ? rs(r.porDia[dt]) : '—') + '</td>'; }).join('') + fim(function(k){ return enc[r.id][k]; }) + '</tr>'; }) +
     '<tr class="fat-sub gp-total"><th scope="row">Total</th>' +
       datas.map(function(dt){ var v = pessoas.reduce(function(a, r){ return a + (r.porDia[dt] || 0); }, 0); return '<td>' + (v ? rs(v) : '—') + '</td>'; }).join('') +
-      '<td class="total-dir"><span class="num">' + rs(soma(pessoas, function(r){ return r.gorjeta; })) + '</span></td></tr>', 'Ninguém neste filtro', '<th class="total-dir">Total</th>');
+      fim(function(k){ return soma(pessoas, function(r){ return enc[r.id][k]; }); }) + '</tr>', 'Ninguém neste filtro', '<th class="total-dir">Gorjeta<small>do mês</small></th>' + ENC.map(function(e){ return '<th' + (e[0] === 'total' ? ' class="enc-total"' : '') + '>' + e[1] + '<small>' + e[2] + '</small></th>'; }).join(''));
 }
 /* Dica sobre o nome: aparece ao passar o mouse, ao focar pelo teclado ou ao tocar (celular) */
 function dica(e){
@@ -2846,7 +2856,7 @@ var INFO = {
   fatComp: ['Faturamento por competência', 'Todos os indicadores de cada unidade, em até 12 competências, terminando no mês escolhido. O percentual compara cada mês com o anterior. Acum. 12m = as 12 variações mensais acumuladas, ou seja, o mês escolhido contra o mesmo mês do ano anterior. Traço = sem esse histórico.'],
   gorDias: ['Gorjeta dia a dia', 'O serviço de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente. Para corrigir um dia, use Lançar Gorjeta, no menu, e escolha a data. Traço = dia sem lançamento.'],
   gorApur: ['Apuração da gorjeta', 'Cada dia mostra os pontos com que a pessoa entra na divisão. Folga, falta, suspensão, atestado, licença e afastamento tiram a pessoa da divisão do dia, assim como os dias antes da admissão e depois da demissão. FO = folga, F = falta, S = suspensão, A = atestado, L = licença, AF = afastamento; verde = antes da admissão, vermelho sem letra = depois da demissão. Para mudar, toque no dia. Passe o mouse ou toque no nome para ver as datas de admissão e demissão.'],
-  gorValores: ['Valores distribuídos', 'Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. A soma dos dias pode diferir do total em centavos, por arredondamento.'],
+  gorValores: ['Valores distribuídos', 'Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. A soma dos dias pode diferir da gorjeta do mês em centavos, por arredondamento. 13º = gorjeta ÷ 12. 1/3 férias = gorjeta ÷ 36. FGTS (8%) e INSS (26,8%) incidem sobre gorjeta + 13º + 1/3 férias. Total = soma de tudo.'],
   pgPessoa: ['Prêmio + Gorjeta por colaborador', 'Gorjeta + prêmio + banco de horas: o variável que a pessoa recebe no mês. O fixo e os descontos entram na aba Fechamento.'],
   pgUni: ['Prêmio + Gorjeta por unidade', 'Soma do variável das pessoas de cada unidade.'],
   pgMes: ['Prêmio + Gorjeta mês a mês', 'Total recebido de variável em cada competência e a média.'],
