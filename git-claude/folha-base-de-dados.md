@@ -87,7 +87,7 @@ Regras:
 - **`fechamento_folha.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
 - **`fechamento_folha.premio_metas`**: `id`, `regra_id`, `departamento`, `nome`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo), `descricao`, `ordem`.
 - **`fechamento_folha.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
-- **`fechamento_folha.orcamento_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
+- **`fechamento_folha.meta_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
 
 ### Etapa 5: lançamentos e encargos
 - **`fechamento_folha.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `entra_bch`, `tem_encargo`, `ativo`.
