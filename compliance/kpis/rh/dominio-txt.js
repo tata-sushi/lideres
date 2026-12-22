@@ -27,8 +27,6 @@
     'TATA HOUSE': { filial: '1', cc: 'TATA HOUSE' }, 'TATA HOUSE ITAIM': { filial: '1', cc: 'TATA HOUSE' },
     'TATA HOUSE PINHEIROS': { filial: '8', cc: 'TATA HOUSE' }   // usa o CNPJ da Poke (RH, 12/2026)
   };
-  // cargo com nome repetido na lista da Cadis: código que vale (RH, 12/2026)
-  var CARGO_CERTO = { 'SUSHIMAN PL': 108 };
   var VINCULOS = [{ v: '1', l: '1 · Celetista' }, { v: '5', l: '5 · Celetista, prazo determinado' }, { v: '50', l: '50 · Estagiário' },
     { v: '51', l: '51 · Contrato de experiência' }, { v: '53', l: '53 · Menor aprendiz' }, { v: '99', l: '99 · Celetista, tempo parcial' }];
   var NACIONALIDADES = [[10, 'Brasileiro'], [11, 'Naturalizado'], [12, 'Argentino'], [13, 'Boliviano'], [14, 'Chileno'], [15, 'Paraguaio'],
@@ -148,12 +146,12 @@
     var f = { vinculo: '1', indicativo: '2', seguro: '0', dias1: '14', dias2: '46', codEmpregado: '' };
     colab = colab || {};
 
-    var alvo = norm(a.cargo).replace(/\b(DE|DA|DO)\b/g, '').replace(/ +/g, ' ').trim();
-    var iguais = cod.cargos.filter(function (c) { return norm(c[1]).replace(/\b(DE|DA|DO)\b/g, '').replace(/ +/g, ' ').trim() === alvo; });
+    // compara as palavras em qualquer ordem: "Cozinheiro - Refeitório PL" = "COZINHEIRO PL - REFEITORIO"
+    var chave = function (t) { return norm(t).replace(/\b(DE|DA|DO)\b|-/g, ' ').trim().split(/ +/).sort().join(' '); };
+    var alvo = chave(a.cargo);
+    var iguais = cod.cargos.filter(function (c) { return chave(c[1]) === alvo; });
     var exatos = iguais.filter(function (c) { return norm(c[1]) === norm(a.cargo); });
     if (exatos.length) iguais = exatos;
-    var certo = iguais.filter(function (c) { return c[0] === CARGO_CERTO[norm(c[1])]; });
-    if (certo.length) iguais = certo;
     f.cargo = iguais.length === 1 ? String(iguais[0][0]) : '';
     if (iguais.length > 1) dicas.cargo = 'A Cadis tem mais de um código para esse cargo: ' + iguais.map(function (c) { return c[0]; }).join(', ') + '.';
     else if (!iguais.length) dicas.cargo = 'Não há cargo com o nome "' + limpa(a.cargo) + '" na lista da Cadis.';
