@@ -14,7 +14,12 @@ const base = { 'trabalho.proposta': '*Garçom JR*\nEscala: 6x1\nHorário: 09:00 
 let fi = ficha({}, base), s = D.sugerir(fi, cod, { matricula: '24999', admissao: '2026-12-22' });
 assert.deepStrictEqual([s.form.cargo, s.form.filial, s.form.depto, s.form.jornada, s.form.salario, s.form.admissao, s.form.banco, s.form.hSemana], ['33', '7', '200|203', '549', '2.070,32', '2026-12-22', '3', '44,00']);
 let r = D.gerar(fi, cod, s.form), c = r.campos;
-assert.strictEqual(r.linha.split('\t').length, 107);
+// arquivo: ";", sem a posição 77, datas DD/MM/AA, horas sem ponto, maiúsculas sem acento
+const l = r.linha.split(';'), noArq = n => l[n > 77 ? n - 2 : n - 1];
+assert.strictEqual(l.length, 106);
+for (const [n, v] of [[1, '8652'], [3, 'TESTE SILVA'], [10, '2070.32'], [11, '22/12/26'], [21, 'SAO PAULO'], [24, '01/02/90'], [39, 'N'], [49, '733'], [53, '0'], [61, '0'], [66, '4400'], [68, '22000'], [76, c[76]], [78, '0'], [79, '549'], [84, 'MAE TESTE'], [99, '01/01/10'], [105, '46'], [107, '']]) assert.strictEqual(noArq(n), v, 'arquivo, posição ' + n);
+assert(/^[\x20-\x7e]*$/.test(r.linha));
+assert.strictEqual(D.gerar(ficha({}, Object.assign({}, base, { 'endereco.bairro': 'Centro; nº 2' })), cod, s.form).linha.split(';').length, 106);
 const esperado = { 1: '8652', 4: '12345678909', 5: '7', 6: '7', 7: '33', 8: '200', 9: '203', 10: '2070.32', 11: '22/12/2026', 12: '12345678901', 15: '22/12/2026', 17: 'Rua Exemplo', 18: '10', 19: 'a casa 2',
   21: 'São Paulo', 22: 'SP', 23: '01000000', 26: '12345', 27: '6', 31: '4266', 32: '549', 49: '7.33', 57: '6', 70: 'F', 73: '10', 74: '9', 75: 'U', 79: '549', 80: '', 83: '', 85: '1234567', 86: '8909', 87: '11999990000',
   91: '33', 92: '5345', 93: '89', 94: '30', 95: '30', 97: 'IIRGD', 99: '01/01/2010', 102: '24999', 103: '1', 104: '14', 105: '46' };

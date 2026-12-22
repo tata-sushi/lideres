@@ -1,7 +1,6 @@
 /* dominio-txt.js — TXT de importação de admissões na folha (Domínio, usado pela Cadis).
  *
- * Leiaute de 107 posições (planilha "layout_txt" da Cadis), separado por TAB, UTF-8, CRLF,
- * datas DD/MM/AAAA e decimal com ponto, como no arquivo de exemplo deles.
+ * Posições da planilha "layout_txt" da Cadis (107), escritas no formato do arquivo do Lugarh: ver linhaTxt().
  * Os códigos internos (cargo, jornada, depto, agência, município) ficam em dominio-codigos.json.
  *
  * Puro: não lê banco nem tela. Nada de dado de pessoa aqui.
@@ -225,6 +224,16 @@
     return /^\d{2}\/\d{2}\/\d{4}$/.test(s) ? s : '';
   }
 
+  // Escreve a linha como o arquivo do Lugarh, que a Cadis importa (12/2026): separador ";", sem a posição 77,
+  // datas DD/MM/AA, horas sem o ponto (44.00 → 4400) e texto em maiúsculas sem acento.
+  function linhaTxt(F) {
+    return F.map(function (v, n) {
+      if (n === 49 || n === 66 || n === 68) return v.replace('.', '');
+      v = v.replace(/^(\d\d\/\d\d\/)\d\d(\d\d)$/, '$1$2');
+      return limpa(v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]|;/g, ' ')).toUpperCase();
+    }).filter(function (v, n) { return n > 0 && n !== 77; }).join(';');
+  }
+
   function gerar(ficha, cod, x) {
     var g = leitor(ficha), a = (ficha && ficha.admissao) || {}, F = [], avisos = [];
     function pos(n, v, max, nome) {
@@ -274,16 +283,16 @@
     pos(32, x.jornada);
     pos(33, 'N'); pos(34, 'N'); pos(35, 1); pos(36, 'S');
     pos(37, x.nacionalidade === '11' ? 'S' : 'N');
-    pos(38, 'N'); pos(39, 0); pos(40, 0); pos(41, 0); pos(42, 0); pos(43, 'N'); pos(44, 1); pos(45, 2); pos(46, 1); pos(47, 1);
+    pos(38, 'N'); pos(39, 'N'); pos(40, 0); pos(41, 0); pos(42, 0); pos(43, 'N'); pos(44, 1); pos(45, 2); pos(46, 1); pos(47, 1);
     pos(48, '');
     pos(49, decimal(x.hDia));
-    pos(50, 0); pos(51, 0); pos(52, 0); pos(53, 'N'); pos(54, 0);
+    pos(50, 0); pos(51, 0); pos(52, 0); pos(53, 0); pos(54, 0);
     pos(55, 1);                                                   // mensalista
     pos(56, x.indicativo);
     pos(57, falta(grau(g('pessoais.escolaridade')), 'Escolaridade'));
     pos(58, 0); pos(59, 0);
     pos(60, sim(g('pessoais.deficiencia')) ? 1 : 0);
-    pos(61, 'N'); pos(62, 0); pos(63, 0); pos(64, 0);
+    pos(61, 0); pos(62, 0); pos(63, 0); pos(64, 0);
     pos(65, 1);
     pos(66, decimal(x.hSemana)); pos(67, 'C'); pos(68, decimal(x.hMes));
     pos(69, 1);
@@ -293,7 +302,7 @@
     pos(74, falta(cor(g('pessoais.raca_cor')), 'Raça/cor'));
     pos(75, falta(civil(g('pessoais.estado_civil')), 'Estado civil'));
     pos(76, x.seguro);
-    pos(77, 1);                                                   // o leiaute repete a posição 69
+    pos(77, 1);                                                   // repete a posição 69 e não vai no arquivo (ver linhaTxt)
     pos(78, 0);
     pos(79, x.jornada);
     pos(80, '');                                                  // local de trabalho: em branco (Cadis)
@@ -319,7 +328,7 @@
 
     if (!x.banco && ct.conta) avisos.push('Código do banco em branco');
     if (tipoConta && !/CORR|SALARIO/.test(tipoConta)) avisos.push('Tipo de conta "' + g('bancario.tipo_conta') + '" não tem campo no leiaute');
-    return { linha: F.slice(1).join('\t'), campos: F, avisos: avisos };
+    return { linha: linhaTxt(F), campos: F, avisos: avisos };
   }
 
   var api = { TOTAL: TOTAL, FILIAIS: FILIAIS, VINCULOS: VINCULOS, NACIONALIDADES: NACIONALIDADES, INDICATIVOS: INDICATIVOS,
