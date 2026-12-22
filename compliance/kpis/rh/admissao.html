@@ -5545,8 +5545,9 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     </div>
     <div class="modal-footer">
       <div class="modal-error" id="adm-txt-erro"></div>
-      <div class="form-hint">O TXT baixa neste computador e o Outlook abre com o e-mail pronto. Anexe o TXT ao e-mail antes de enviar.</div>
-      <button class="btn btn--primary btn--block" id="adm-txt-btn" onclick="_admGerarTxtFolha()"><span class="btn-spin"></span><span class="btn-label">Baixar TXT e abrir e-mail</span></button>
+      <div class="form-hint">Baixa o e-mail pronto, com o TXT anexado. Clique no arquivo baixado para abrir no Outlook e enviar.</div>
+      <button class="btn btn--primary btn--block" id="adm-txt-btn" onclick="_admGerarTxtFolha()"><span class="btn-spin"></span><span class="btn-label">Gerar e-mail com o TXT</span></button>
+      <button class="btn-link" onclick="_admGerarTxtFolha(true)">Baixar só o TXT e usar o Outlook na web</button>
       <button class="btn-link" onclick="_admEnviarSemTxt()">Enviar sem o TXT</button>
     </div>
   </div>
@@ -5609,7 +5610,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   </div>
 </div>
 
-<script src="dominio-txt.js?v=4"></script>
+<script src="dominio-txt.js?v=5"></script>
 <script>
 (function(){
   var EMAIL_DP = 'equipe5.dp@cadis.com.br';
@@ -6182,8 +6183,8 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   // ── TXT de importação para a folha (Domínio / Cadis) ──
   //    Leiaute de 107 posições: ver dominio-txt.js. O modal mostra o que não vem
   //    da ficha (admissão, jornada, códigos da Cadis) já sugerido, para o RH conferir.
-  //    Abre pelo "Enviar para o DP": baixa o TXT e abre o e-mail no Outlook, que não
-  //    aceita anexo vindo da página (o RH anexa o arquivo baixado).
+  //    Abre pelo "Enviar para o DP": gera o e-mail (.eml) com o TXT anexado, que abre no
+  //    Outlook clássico. Outlook na web: baixa o TXT e o RH anexa (o link não aceita anexo).
   var _txtCod = null;
   var TXT_CAMPOS = ['admissao','salario','cargo','depto','filial','vinculo','matricula','codEmpregado','jornada','hDia','hSemana','hMes','dias1','dias2','nacionalidade','indicativo','seguro','banco'];
   var TXT_OPCIONAIS = ['matricula','codEmpregado','banco'];
@@ -6238,7 +6239,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     }).catch(function(e){ _fichaErro('Não foi possível abrir a conferência do TXT: '+(e&&e.message||e)); }));
   }
   window._admEnviarSemTxt = function(){ closeModal('adm-txt-ov'); _admEnviarEmailGo(); };
-  window._admGerarTxtFolha = function(){
+  window._admGerarTxtFolha = function(web){   /* web: Outlook na web, com o TXT baixado à parte */
     var x=_txtForm(), primeiro=null;
     TXT_CAMPOS.forEach(function(k){
       var msg='';
@@ -6251,12 +6252,10 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     showModalError('adm-txt-erro','');
     try {
       var r=DominioTxt.gerar(_ficha,_txtCod,x);
-      var a=document.createElement('a');
-      a.href=URL.createObjectURL(new Blob([r.linha+'\r\n'],{type:'text/plain;charset=utf-8'}));
-      a.download=String(_ficha.admissao.nome||'colaborador').replace(/[\/\\:*?"<>|]/g,'-')+' - Folha (Dominio).txt';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(a.href); },30000);
-      closeModal('adm-txt-ov'); _enviarViaOutlook(a.download);
+      var nome=_admNomeArquivo()+' - Folha (Dominio).txt', txt=r.linha+'\r\n';
+      closeModal('adm-txt-ov');
+      if(web){ _baixarArquivo(nome,txt,'text/plain;charset=utf-8'); _enviarViaOutlook(nome); }
+      else _enviarViaApp({ nome:nome, texto:txt });
     } catch(e){ showModalError('adm-txt-erro','Não foi possível gerar o TXT: '+(e&&e.message||e)); }
   };
 
@@ -6391,6 +6390,26 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   function _outlookCompose(assunto, corpo){
     return 'https://outlook.office.com/mail/deeplink/compose?to='+encodeURIComponent(EMAIL_DP)+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo);
   }
+  function _admNomeArquivo(){ return String(_ficha.admissao.nome||'colaborador').replace(/[\/\\:*?"<>|]/g,'-'); }
+  function _baixarArquivo(nome, texto, tipo){
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([texto],{type:tipo})); a.download=nome;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(a.href); },30000);
+  }
+  // Outlook clássico: baixa o e-mail pronto (.eml), com o TXT da folha anexado quando houver
+  function _enviarViaApp(anexo){
+    var arq='E-mail DP - '+_admNomeArquivo()+'.eml';
+    _corpoComDocs(function(assunto, corpo){
+      var html=E((anexo?'Segue em anexo o TXT para importação da admissão no Domínio.\n\n':'')+corpo)
+        .replace(/^(.+)\n(https?:\/\/\S+)$/gm,'<a href="$2">$1</a>').replace(/\n/g,'<br>\r\n');
+      _baixarArquivo(arq, DominioTxt.eml({ para:EMAIL_DP, assunto:assunto, anexo:anexo,
+        html:'<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">'+html+'</body></html>' }), 'message/rfc822');
+      avisar('E-mail baixado: "'+arq+'". Clique no arquivo para abrir no Outlook, confira e envie.');
+    });
+  }
+  // celular não abre .eml: lá segue pelo Outlook na web
+  function _enviarSemServidor(){ if(window.matchMedia&&matchMedia('(pointer:coarse)').matches) _enviarViaOutlook(); else _enviarViaApp(); }
   function _enviarViaOutlook(txtNome){   /* txtNome: arquivo do TXT da folha que o RH vai anexar */
     var intro = txtNome ? 'Segue em anexo o TXT para importação da admissão no Domínio ('+txtNome+').\n\n' : '';
     _corpoComDocs(function(assunto, corpo){
@@ -6449,13 +6468,13 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     var ger=modalGer('adm-ficha-ov');
     setBtnLoading('adm-mf-send', true, 'Enviando…');
     function done(){ if(modalVivo('adm-ficha-ov', ger)) setBtnLoading('adm-mf-send', false, 'Enviar para o DP'); } /* ficha reaberta: não mexe no botão novo */
-    // 1) tenta envio automático com ANEXOS (Resend via Edge); 2) se não configurado/erro, abre o Outlook web
+    // 1) tenta envio automático com ANEXOS (Resend via Edge); 2) se não configurado/erro, gera o e-mail para o Outlook
     supaP().then(function(s){ return s.functions.invoke('admissao-email', { body:{ token: tok } }); }).then(function(r){
       done();
       var d = r && r.data;
       if (d && d.ok){ alert('E-mail enviado ao DP ('+(d.para||'DP')+') com '+(d.docs||0)+' documento(s) por link. ✅'); return; }
-      _enviarViaOutlook();   // sem_config / falha → fallback Outlook web
-    }).catch(function(){ done(); _enviarViaOutlook(); });
+      _enviarSemServidor();   // sem_config / falha → e-mail pronto para o Outlook
+    }).catch(function(){ done(); _enviarSemServidor(); });
   }
   window._admCopiarCorpo = function(){
     if(!_ficha) return;

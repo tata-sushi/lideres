@@ -39,4 +39,9 @@ assert.strictEqual(e('Rua sao jose do goiabal n10'), 'Rua sao jose do goiabal|10
 assert.strictEqual(e('N 10 marioto ferreira casa'), 'N 10 marioto ferreira casa||');
 assert.strictEqual(e('Bueno de Andrade'), 'Bueno de Andrade||');
 for (const [i, o] of [['2.070,32', '2070.32'], ['2070.32', '2070.32'], ['2.070', '2070.00'], ['7,33', '7.33'], ['abc', ''], ['', '']]) assert.strictEqual(D.decimal(i), o, i);
+// e-mail .eml: rascunho com o TXT anexado, byte a byte
+const m = D.eml({ para: 'dp@exemplo.com', assunto: 'Admissão — Conceição Teste 🍣 com um assunto bem comprido', html: '<p>Olá, ção</p>', anexo: { nome: 'Conceição - Folha.txt', texto: 'a\tção\r\n' } });
+assert(/^To: dp@exemplo\.com\r\n/.test(m) && /\r\nX-Unsent: 1\r\n/.test(m) && m.split('\r\n').every(l => l.length <= 100));
+assert(m.includes('filename="Conceicao - Folha.txt"') && m.includes(Buffer.from('a\tção\r\n').toString('base64')));
+assert(!/attachment/.test(D.eml({ para: 'x@y.z', assunto: 'a', html: 'b' })));
 console.log('dominio-txt ok');
