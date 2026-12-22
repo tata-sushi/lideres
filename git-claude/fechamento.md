@@ -130,8 +130,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - Cada unidade é um quadro separado, com faixa entre pessoas, Total/Média e encargos. As colunas têm a mesma largura e os quadros rolam juntos.
   - Última coluna: total do mês × média mensal dos 12 meses anteriores (ou dos que existirem; meses em que a pessoa não estava ficam fora).
   - Sem matrícula. Linha vertical escura separa as seções (nome, pontos, competências, comparação); clara, as colunas de dentro.
-  - Definido: INSS só sobre gorjeta e banco de horas (prêmio não tem); demissão no período zera o prêmio; quadro de faturamento do delivery × bônus não entra.
-  - A confirmar: alíquota do INSS (27,5% aqui × 26,8% na Gorjeta) e se o prêmio tem FGTS.
+  - Definido: FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas (prêmio e bonificação não têm); demissão no período zera o prêmio; quadro de faturamento do delivery × bônus não entra.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
