@@ -117,6 +117,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **22/12** — Apuração: cargo em coluna; linhas mais baixas; dentro do departamento, da maior pontuação para a menor e depois alfabética; vermelho = falta, suspensão e demissão, verde = admissão, azul = atestado, licença e afastamento; datas de admissão e demissão em dica sobre o nome.
 - [x] **22/12** — **Premiação: base com a lógica da planilha.** A regra é por unidade e departamento. Prêmio = pontos × valor do ponto − metas não cumpridas (% do prêmio, somam 100% no departamento) + bônus (R$ por ponto). Cada meta é tudo ou nada.
   - Metas individuais são marcadas na célula da pessoa; as de departamento e de unidade, uma vez só, no quadro de cima. Faltas, suspensões e atestados vêm da Apuração da Gorjeta; pedidos vêm do Faturamento.
+  - Na página, a regra é só leitura. A edição abre pelo drawer (**Editar Regra do Prêmio**, `editar-regra-premio`), com todas as unidades.
   - Limites editáveis na regra: mínimo e meta de pedidos (por unidade), faltas que zeram, atestados que descontam e que zeram.
   - Saíram o mínimo de dias e o proporcional aos dias (eram exemplo e não existem na planilha). Números do código são exemplo; os reais entram pela tela ou pelo banco.
   - A definir com o usuário: departamentos sem tabela própria (hoje pagam o prêmio cheio) e os pontos em que a planilha e o texto da regra divergem.
