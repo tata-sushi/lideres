@@ -105,8 +105,8 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   Botões separados: `editar-regra-premio` (regra) e `editar-premio` (apurar) — `20270116_regra_premio_botao.sql`.
 - [x] **22/12** — O usuário enviou a planilha real (21/10 a 15/11/2026). **Nenhum dado dela entra no repositório (público).** Todas as regras, inclusive a do prêmio, serão **reescritas**: as do protótipo são só exemplo.
 - [x] **22/12** — **Estrutura geral no front**, espelhando as abas da planilha: Faturamento → Gorjeta → Premiação → Prêmio + Gorjeta → Lançamentos → Fechamento.
-  - **Faturamento** (estrutura pedida pelo usuário): em cima, painel por unidade em carrossel, mês atual × anterior, com os indicadores do Excel; embaixo, unidades nas linhas e competências nas colunas (12 meses), com os indicadores em sublinhas (sem seleção) e a variação de cada mês. O serviço vem da soma dos dias da Gorjeta.
-  - **Gorjeta** (Itaim e Pinheiros): por unidade, dia a dia, presença e por colaborador. Cada dia é dividido entre quem estava presente.
+  - **Faturamento** (estrutura **aprovada** pelo usuário em 22/12): em cima, painel por unidade em carrossel, mês atual × anterior, com os indicadores do Excel; embaixo, unidades nas linhas e competências nas colunas (12 meses), com os indicadores em sublinhas (sem seleção) e a variação de cada mês. O serviço vem da soma dos dias da Gorjeta.
+  - **Gorjeta** (Itaim e Pinheiros), página única, sem sub-abas: painel por unidade em carrossel (mês × anterior); dia a dia (unidades em blocos, dias nas colunas); por colaborador (pessoas nas linhas, dias nas colunas, valor do dia ou F de falta). Cada dia é dividido entre quem estava presente. Corrigir ou excluir um dia é pelo Lançar: escolher a data já lançada traz o valor.
   - **Prêmio + Gorjeta:** gorjeta + prêmio + banco de horas por pessoa, por unidade e mês a mês.
   - **Período:** do dia 16 ao dia 15 (novembro/2026 foi a transição, de 21/10 a 15/11).
   - Catálogo: `20270117_folha_faturamento_premio_gorjeta.sql`.

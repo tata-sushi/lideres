@@ -610,7 +610,19 @@ table.fat-comp { border-collapse: separate; border-spacing: 0; width: 100%; font
 .fat-comp .fat-gr th { font-size: 13px; font-weight: 700; color: var(--text); border-right-color: transparent; }
 .fat-comp .fat-sub th { font-weight: 400; color: var(--mid); padding-left: 18px; }
 .fat-comp .fat-gr.tot th, .fat-comp .fat-gr.tot td { border-top: 2px solid var(--carbon); }
+.fat-comp thead th small { display: block; font-size: 9px; color: var(--muted); text-transform: none; }
+.fat-comp .c { text-align: center; min-width: 0; }
+.fat-comp .forte th, .fat-comp .forte td { font-weight: 700; color: var(--text); }
+.fat-comp th small.sub { display: block; font-size: 11px; color: var(--muted); }
+.fat-comp .gp-nome { color: var(--text); font-weight: 500; }
+.fat-comp .gp-fora { background: var(--bg); }
+.fat-comp td.fixo-total { border-right: 1px solid var(--border); }
+#gor-dias .fat-comp td, #gor-pessoas .fat-comp td:not(.c) { min-width: 88px; }
+@media (max-width: 767px) { .so-desk { display: none !important; } #gor-pessoas .fat-comp th:first-child { max-width: 138px; white-space: normal; padding-left: 8px; } #gor-pessoas .fat-comp th, #gor-pessoas .fat-comp td { padding-left: 6px; padding-right: 6px; } #gor-pessoas .so-cel { padding: 0 8px; } }
+#gor-dias { margin-bottom: 12px; }
+@media (min-width: 768px) { .so-cel { display: none !important; } }
 .fat-comp tbody tr:last-child th, .fat-comp tbody tr:last-child td { border-bottom: none; }
+#g-excluir[hidden] { display: none; }
 .pres-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px 8px; }
 /* REGRA num quadro só, com seções recolhíveis — mesmo modelo da regra do Controle de Escala (escalas.html, .el-regra-card) */
 .rg-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 16px; margin-bottom: 12px; }
@@ -1336,11 +1348,9 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   <div id="sub-fat-comp"></div>
 </div></div>
 <div class="dash-view" id="view-gorjeta"><div class="dashboard">
-  <div class="dash-subtabs" data-grupo="gorjeta"></div>
-  <div class="sub-view" id="sub-gor-loja"></div>
-  <div class="sub-view" id="sub-gor-dia"></div>
-  <div class="sub-view" id="sub-gor-pres"></div>
-  <div class="sub-view" id="sub-gor-rateio"></div>
+  <div id="gor-painel"></div>
+  <div id="gor-dias"></div>
+  <div id="gor-pessoas"></div>
 </div></div>
 <div class="dash-view" id="view-premiacao"><div class="dashboard">
   <div id="regra-premio"></div>
@@ -1419,13 +1429,13 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 <div class="overlay" id="ov-gorjeta" role="dialog" aria-modal="true" aria-labelledby="ov-gorjeta-t"><div class="modal modal--sm">
   <div class="modal-header"><div><div class="modal-eyebrow">Gorjeta</div><div class="modal-title" id="ov-gorjeta-t">Lançar gorjeta</div></div><button class="modal-close" onclick="closeModal('ov-gorjeta')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
   <div class="modal-body">
-    <div class="form-group"><label class="form-label" for="g-loja">Loja<span class="form-req">*</span></label><select class="form-select" id="g-loja" onchange="$('g-data').value = proximoDia(this.value)"></select></div>
+    <div class="form-group"><label class="form-label" for="g-loja">Loja<span class="form-req">*</span></label><select class="form-select" id="g-loja" onchange="$('g-data').value = proximoDia(this.value); diaGorjeta()"></select></div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label" for="g-data">Data<span class="form-req">*</span></label><input class="form-input" type="date" id="g-data"><div class="form-error"></div></div>
+      <div class="form-group"><label class="form-label" for="g-data">Data<span class="form-req">*</span></label><input class="form-input" type="date" id="g-data" onchange="diaGorjeta()"><div class="form-error"></div></div>
       <div class="form-group"><label class="form-label" for="g-valor">Serviço do dia (R$)<span class="form-req">*</span></label><input class="form-input" type="text" inputmode="decimal" id="g-valor" placeholder="0,00" oninput="mascara(this)"><div class="form-error"></div></div>
     </div>
   </div>
-  <div class="modal-footer"><button class="btn btn--primary btn--block" onclick="salvarGorjeta()"><span class="btn-spin"></span><span class="btn-label">Salvar</span></button></div>
+  <div class="modal-footer"><button class="btn btn--danger btn--block" id="g-excluir" data-aba-id="governanca-kpis-rh-folha::excluir-gorjeta" onclick="excluirGorjeta()"><span class="btn-label">Excluir o dia</span></button><button class="btn btn--primary btn--block" onclick="salvarGorjeta()"><span class="btn-spin"></span><span class="btn-label">Salvar</span></button></div>
 </div></div>
 
 <!-- FATURAMENTO -->
@@ -2386,12 +2396,12 @@ function calcular(c){
     dias.forEach(function(x){ lojas[l].porDia[x.data] = x; });
   });
   linhas = PESSOAS.map(function(p){
-    var r = Object.assign({}, p, { nPer: datas.length, extras: 0, descontos: 0, adiantamentos: 0, bh: 0, gorjeta: 0 });
+    var r = Object.assign({}, p, { nPer: datas.length, porDia: {}, extras: 0, descontos: 0, adiantamentos: 0, bh: 0, gorjeta: 0 });
     var lj = p.ptG > 0 ? lojas[p.unidade] : null;
     r.dias = datas.filter(function(dt){ return ativo(p, dt); }).length;
     r.faltas = datas.filter(function(dt){ return ativo(p, dt) && d.falta[p.id][dt]; }).length;
     r.presentes = r.dias - r.faltas; r.prop = r.dias / datas.length;
-    if (lj) datas.forEach(function(dt){ var x = lj.porDia[dt]; if (x && presente(p, dt)) r.gorjeta += p.ptG * (x.valorPonto + lj.repPonto); });
+    if (lj) datas.forEach(function(dt){ var x = lj.porDia[dt]; if (!ativo(p, dt)) r.porDia[dt] = 'fora'; else if (d.falta[p.id][dt]) r.porDia[dt] = 'falta'; else if (x) r.gorjeta += r.porDia[dt] = p.ptG * (x.valorPonto + lj.repPonto); });
     r.gorjeta = cent(r.gorjeta);
     var R = d.regra, a = d.ating[p.id];
     r.vpP = R.valorPonto[p.unidade] || 0;
@@ -2555,22 +2565,6 @@ function tabelaPremio(){
 }
 function montarTabelas(){
   var pc = function(v){ return n0(v) + '%'; }, C_LOJA = { k: 'loja', t: 'Unidade', w: 130 };
-  criarTabela('gorLoja', 'sub-gor-loja', { titulo: 'Gorjeta por unidade', vazio: 'Só Itaim e Pinheiros repartem gorjeta', cols: [
-    C_LOJA, cR('servico', 'Serviço', 130), cR('retencao', 'Retenção', 100, pc), cR('total', 'A distribuir', 130), { k: 'pessoas', t: 'Pessoas', w: 90, cls: 'c' },
-    { k: 'lancados', t: 'Dias lançados', w: 120, cls: 'c' }, cR('mediaPonto', 'Ponto no mês', 130)],
-    acoes: function(r){ return travado('gorjeta') ? [] : [{ i: 'mais', t: 'Lançar', slug: 'nova-gorjeta', f: 'abrirGorjeta(\'' + r.loja + '\')' }]; } });
-  criarTabela('gorDia', 'sub-gor-dia', { titulo: 'Gorjeta dia a dia', vazio: 'Nenhum dia lançado', n: 14, wAcoes: 100, cols: [
-    { k: 'data', t: 'Dia', w: 150, h: function(r){ return dataBR(r.data).slice(0, 5) + ' · ' + SEMANA[dataDe(r.data).getDay()]; } }, C_LOJA, cR('bruto', 'Serviço', 120), cR('retido', 'Retido', 110), cR('liquido', 'A distribuir', 120),
-    cR('pontos', 'Pontos presentes', 120, n0), cR('valorPonto', 'Valor do ponto', 120)],
-    acoes: function(r){ return travado('gorjeta') ? [] : [{ i: 'editar', t: 'Editar', slug: 'nova-gorjeta', f: 'abrirGorjeta(\'' + r.loja + '\',\'' + r.data + '\')' }, { i: 'excluir', t: 'Excluir', perigo: 1, slug: 'excluir-gorjeta', f: 'excluirGorjeta(' + r.id + ')' }]; } });
-  criarTabela('gorPres', 'sub-gor-pres', { titulo: 'Presença', vazio: 'Ninguém com ponto de gorjeta neste filtro', sub: function(r){ return escH(r.cargo + ' · ' + r.unidade); }, topo: function(r){ return r.faltas ? pill('red', r.faltas + ' falta(s)') : pill('pos', 'Sem falta'); }, cols: [
-    C_NOME, { k: 'cargo', t: 'Cargo', w: 160, soTabela: 1 }, Object.assign({}, C_UNI, { soTabela: 1 }), cR('ptG', 'Pontos', 90, n0), { k: 'dias', t: 'Dias no período', w: 130, cls: 'c' }, { k: 'presentes', t: 'Presentes', w: 100, cls: 'c' },
-    { k: 'faltas', t: 'Faltas', w: 100, cls: 'c', soTabela: 1, h: function(r){ return r.faltas ? pill('red', r.faltas) : '—'; } }],
-    acoes: function(r){ return travado('gorjeta') ? [] : [{ i: 'editar', t: 'Presença', slug: 'editar-presenca', f: 'abrirPresenca(' + r.id + ')' }]; } });
-  criarTabela('gorRateio', 'sub-gor-rateio', { titulo: 'Gorjeta por colaborador', vazio: 'Ninguém com ponto de gorjeta neste filtro', sub: function(r){ return escH(r.cargo + ' · ' + r.unidade); },
-    topo: function(r){ return '<span class="num">' + rs(r.gorjeta) + '</span>'; }, cols: [
-    C_NOME, { k: 'cargo', t: 'Cargo', w: 160, soTabela: 1 }, Object.assign({}, C_UNI, { soTabela: 1 }), cR('ptG', 'Pontos', 90, n0), { k: 'presentes', t: 'Presentes', w: 100, cls: 'c' }, { k: 'faltas', t: 'Faltas', w: 90, cls: 'c' },
-    Object.assign(cR('gorjeta', 'Gorjeta', 130), { soTabela: 1 })] });
   tabelaPremio();
   var topoV = function(k){ return function(r){ return '<span class="num">' + rs(r[k]) + '</span>'; }; }, cDif = { k: 'dif', t: 'Diferença', w: 110, cls: 'r', h: function(r){ return dif(r.dif); } };
   criarTabela('pgPessoa', 'sub-pg-pessoa', { titulo: 'Prêmio + Gorjeta por colaborador', vazio: 'Ninguém neste filtro', wAcoes: 70, sub: function(r){ return escH(r.cargo + ' · ' + r.unidade); }, topo: topoV('variavel'), cols: [
@@ -2605,9 +2599,8 @@ function montarTabelas(){
 }
 
 /* ══ TELA ══ */
-var ABA = 'sobre', SUB = { gorjeta: 'gor-loja', 'premio-gorjeta': 'pg-pessoa', fechamento: 'fec-pessoa' };
-var SUBS = { gorjeta: [['gor-loja', 'Por unidade'], ['gor-dia', 'Dia a dia'], ['gor-pres', 'Presença'], ['gor-rateio', 'Por colaborador']],
-             'premio-gorjeta': [['pg-pessoa', 'Por colaborador'], ['pg-uni', 'Por unidade'], ['pg-mes', 'Mês a mês']],
+var ABA = 'sobre', SUB = { 'premio-gorjeta': 'pg-pessoa', fechamento: 'fec-pessoa' };
+var SUBS = { 'premio-gorjeta': [['pg-pessoa', 'Por colaborador'], ['pg-uni', 'Por unidade'], ['pg-mes', 'Mês a mês']],
              fechamento: [['fec-pessoa', 'Por colaborador'], ['fec-etapas', 'Etapas']] };
 function setTab(t){
   ABA = t; document.body.dataset.view = t;
@@ -2642,10 +2635,8 @@ function render(){
   var cAnt = compAnterior(c), calcAnt = cAnt ? calcular(cAnt) : null, antes = {};
   if (calcAnt) calcAnt.linhas.forEach(function(r){ antes[r.id] = r.variavel; });
   L.forEach(function(r){ r.ant = antes[r.id] || 0; r.dif = variacao(r.variavel, r.ant); });
-  lojas.forEach(function(l){ l.mediaPonto = l.ptsMes ? l.total / l.ptsMes * periodo(c).length : 0; });
   pintarFaturamento(calc);
-  TAB.gorLoja.dados(lojas); TAB.gorPres.dados(comG); TAB.gorRateio.dados(comG);
-  TAB.gorDia.dados([].concat.apply([], lojas.map(function(l){ return l.dias; })).sort(function(a, b){ return a.data === b.data ? (a.loja < b.loja ? -1 : 1) : a.data < b.data ? -1 : 1; }));
+  pintarGorjeta(calc, comG);
   TAB.pgPessoa.dados(L);
   TAB.pgUni.dados(UNIDADES.map(function(un){ var g = L.filter(function(r){ return r.unidade === un; }), s = function(k){ return soma(g, function(r){ return r[k]; }); };
     return { unidade: un, pessoas: g.length, gorjeta: s('gorjeta'), premio: s('premio'), bh: s('bh'), variavel: s('variavel'), ant: s('ant'), dif: variacao(s('variavel'), s('ant')) }; }).filter(function(x){ return x.pessoas; }));
@@ -2662,7 +2653,7 @@ function render(){
   } else if (ABA === 'gorjeta') {
     var arr = soma(lojas, function(l){ return l.total; }), semT = lojas.reduce(function(a, l){ return a + l.semTime; }, 0);
     kpis([['Serviço', rsK(soma(lojas, function(l){ return l.servico; })), periodoTxt(c)], ['A distribuir', rsK(arr), semT ? st(semT) + ' dia(s) sem ninguém presente' : 'depois da retenção'],
-          ['Ponto no mês', lojas.length === 1 ? rs(lojas[0].mediaPonto) : '—', lojas.length === 1 ? escH(lojas[0].loja) : lojas.length ? 'escolha a unidade' : 'sem gorjeta'], ['Faltas', comG.reduce(function(a, r){ return a + r.faltas; }, 0), 'de ' + st(comG.length) + ' pessoa(s)']]);
+          ['Média por pessoa', comG.length ? rsK(S('gorjeta') / comG.length) : '—', 'gorjeta no mês'], ['Faltas', comG.reduce(function(a, r){ return a + r.faltas; }, 0), 'de ' + st(comG.length) + ' pessoa(s)']]);
   } else if (ABA === 'premio-gorjeta') {
     var vv = variacao(S('variavel'), S('ant'));
     kpis([['Total recebido', rsK(S('variavel')), vv == null ? 'sem mês anterior' : st((vv > 0 ? '+' : '') + n0(vv) + '%') + ' no mês'], ['Gorjeta', rsK(S('gorjeta')), periodoTxt(c)], ['Prêmio', rsK(S('premio')), 'apurado até agora'], ['Banco de horas', rsK(S('bh')), 'vem de Lançamentos']]);
@@ -2693,19 +2684,11 @@ function corVar(v){ if (v == null) return '<span class="var-nada">—</span>'; v
 function pintarFaturamento(calc){
   var c = comp(), ant = mesAntes(c), u = $('f-unidade').value, lojas = LOJAS_GORJETA.filter(function(l){ return u === 'Todas' || l === u; });
   calc = calc || calcular(c);
-  // painel
-  var cab = function(m){ return mesCurto(m) + '<small>' + periodoTxt(m) + '</small>'; }, car = $('fat-car'), pos = car ? car.scrollLeft : 0;
-  $('fat-painel').innerHTML = !lojas.length ? '' : '<div class="car-topo"><span class="car-tit">Mês atual × mês anterior</span><span class="car-pos" id="fat-pos"></span>' +
-    '<button class="btn-icon" id="fat-volta" onclick="fatAndar(-1)" title="Unidade anterior" aria-label="Unidade anterior"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>' +
-    '<button class="btn-icon" id="fat-vai" onclick="fatAndar(1)" title="Próxima unidade" aria-label="Próxima unidade"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>' +
-    '<span style="position:relative;width:24px;height:24px">' + btnInfo('fatPainel').replace('class="chart-info-btn"', 'class="chart-info-btn" style="position:static"') + '</span></div>' +
-    '<div class="car" id="fat-car" onscroll="fatPos()">' + lojas.map(function(l){
-      var a = fatDe(c, l, calc), b = fatDe(ant, l);
-      return '<div class="fat-card"><div class="fat-topo"><span class="fat-nome">' + escH(l) + '</span>' + (travado('gorjeta') ? '' : '<button class="btn btn--primary btn--sm" data-aba-id="governanca-kpis-rh-folha::lancar-faturamento" onclick="abrirFat(\'' + l + '\')">Lançar</button>') + '</div>' +
-        '<table class="fat-tb"><thead><tr><th>Indicador</th><th>' + cab(c) + '</th><th>' + cab(ant) + '</th><th>Dif.</th></tr></thead><tbody>' + FAT_LINHAS.map(function(i){
-          var k = i[0], sb = function(o){ return i[3] && o ? '<small class="sub">' + n0(o[i[3]]) + '% do salão</small>' : ''; };
-          return '<tr' + (k === 'total' ? ' class="dest"' : '') + '><td>' + i[1] + '</td><td><span class="num">' + i[2](a[k]) + '</span>' + sb(a) + '</td><td>' + (b ? i[2](b[k]) + sb(b) : '—') + '</td><td>' + (k === 'retencao' ? '' : corVar(b ? variacao(a[k], b[k]) : null)) + '</td></tr>'; }).join('') + '</tbody></table></div>'; }).join('') + '</div>';
-  if (lojas.length) { $('fat-car').scrollLeft = pos; fatPos(); }
+  carrossel('fat', 'fatPainel', lojas.map(function(l){
+    var a = fatDe(c, l, calc), b = fatDe(ant, l);
+    return cartaoUni(l, 'lancar-faturamento', "abrirFat('" + l + "')", c, ant, FAT_LINHAS.map(function(i){
+      var k = i[0], sb = function(o){ return i[3] && o ? '<small class="sub">' + n0(o[i[3]]) + '% do salão</small>' : ''; };
+      return { t: i[1], a: i[2](a[k]) + sb(a), b: b ? i[2](b[k]) + sb(b) : '—', d: k === 'retencao' ? '' : corVar(b ? variacao(a[k], b[k]) : null), dest: k === 'total' }; })); }));
   // unidade × competência
   var meses = [], m = c; while (meses.length < 12 && (DB[m] || FAT_ANTES[m])) { meses.unshift(m); m = mesAntes(m); }
   var cache = {}; cache[c] = calc;
@@ -2720,14 +2703,69 @@ function pintarFaturamento(calc){
     lojas.map(function(l){ return grupo(l, function(x, k){ return val(x, l, k); }, ''); }).join('') + (lojas.length > 1 ? grupo('Total', total, ' tot') : '') + '</tbody></table></div>') + '</div>';
   var sc = document.querySelector('#sub-fat-comp .tbl-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;   // abre no mês mais recente
 }
-function fatPos(){                                     // mostra setas e posição só quando há unidade fora da tela
-  var e = $('fat-car'); if (!e || !e.children.length) return;
-  var w = e.children[0].offsetWidth + 12, n = e.children.length, cabe = Math.max(1, Math.round(e.clientWidth / w)), i = Math.round(e.scrollLeft / w), tudo = n <= cabe;
-  $('fat-pos').textContent = tudo ? '' : (i + 1) + (cabe > 1 ? '–' + Math.min(n, i + cabe) : '') + ' de ' + n;
-  $('fat-volta').style.display = $('fat-vai').style.display = tudo ? 'none' : ''; $('fat-volta').disabled = i <= 0; $('fat-vai').disabled = i >= n - cabe;
+/* Carrossel de cartões por unidade (Faturamento e Gorjeta) */
+function cartaoUni(loja, slug, acao, c, ant, linhas){
+  var cab = function(m){ return mesCurto(m) + '<small>' + periodoTxt(m) + '</small>'; };
+  return '<div class="fat-card"><div class="fat-topo"><span class="fat-nome">' + escH(loja) + '</span>' + (travado('gorjeta') ? '' : '<button class="btn btn--primary btn--sm" data-aba-id="governanca-kpis-rh-folha::' + slug + '" onclick="' + acao + '">Lançar</button>') + '</div>' +
+    '<table class="fat-tb"><thead><tr><th>Indicador</th><th>' + cab(c) + '</th><th>' + cab(ant) + '</th><th>Dif.</th></tr></thead><tbody>' + linhas.map(function(i){
+      return '<tr' + (i.dest ? ' class="dest"' : '') + '><td>' + i.t + '</td><td><span class="num">' + i.a + '</span></td><td>' + i.b + '</td><td>' + i.d + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
-function fatAndar(d){ var e = $('fat-car'); e.scrollBy({ left: d * (e.children[0].offsetWidth + 12), behavior: 'smooth' }); }
-window.addEventListener('resize', fatPos);
+function carrossel(id, info, cartoes){
+  var car = $(id + '-car'), pos = car ? car.scrollLeft : 0, seta = function(suf, d, t, pts){ return '<button class="btn-icon" id="' + id + suf + '" onclick="carAndar(\'' + id + '\',' + d + ')" title="' + t + '" aria-label="' + t + '"><svg viewBox="0 0 24 24"><polyline points="' + pts + '"/></svg></button>'; };
+  $(id + '-painel').innerHTML = !cartoes.length ? '' : '<div class="car-topo"><span class="car-tit">Mês atual × mês anterior</span><span class="car-pos" id="' + id + '-pos"></span>' +
+    seta('-volta', -1, 'Unidade anterior', '15 18 9 12 15 6') + seta('-vai', 1, 'Próxima unidade', '9 18 15 12 9 6') +
+    '<span style="position:relative;width:24px;height:24px">' + btnInfo(info).replace('class="chart-info-btn"', 'class="chart-info-btn" style="position:static"') + '</span></div>' +
+    '<div class="car" id="' + id + '-car" onscroll="carPos(\'' + id + '\')">' + cartoes.join('') + '</div>';
+  if (cartoes.length) { $(id + '-car').scrollLeft = pos; carPos(id); }
+}
+function carPos(id){                                   // mostra setas e posição só quando há unidade fora da tela
+  var e = $(id + '-car'); if (!e || !e.children.length) return;
+  var w = e.children[0].offsetWidth + 12, n = e.children.length, cabe = Math.max(1, Math.round(e.clientWidth / w)), i = Math.round(e.scrollLeft / w), tudo = n <= cabe;
+  $(id + '-pos').textContent = tudo ? '' : (i + 1) + (cabe > 1 ? '–' + Math.min(n, i + cabe) : '') + ' de ' + n;
+  $(id + '-volta').style.display = $(id + '-vai').style.display = tudo ? 'none' : ''; $(id + '-volta').disabled = i <= 0; $(id + '-vai').disabled = i >= n - cabe;
+}
+function carAndar(id, d){ var e = $(id + '-car'); e.scrollBy({ left: d * (e.children[0].offsetWidth + 12), behavior: 'smooth' }); }
+window.addEventListener('resize', function(){ carPos('fat'); carPos('gor'); });
+
+/* ── Gorjeta: painel por unidade, dia a dia (unidade × dia) e por colaborador (pessoa × dia) ── */
+function pintarGorjeta(calc, pessoas){
+  var c = comp(), ant = mesAntes(c), cAnt = DB[ant] ? calcular(ant) : null, u = $('f-unidade').value, datas = periodo(c);
+  var lojas = LOJAS_GORJETA.filter(function(l){ return u === 'Todas' || l === u; });
+  var nums = function(k, l){                           // meses antigos só têm serviço, repique, retenção e total
+    if (!k) return (FAT_ANTES[ant] || {})[l] || null;
+    var x = k.lojas[l], time = k.linhas.filter(function(r){ return r.unidade === l && r.ptG > 0; });
+    return Object.assign({}, x, { faltas: time.reduce(function(a, r){ return a + r.faltas; }, 0), ponto: soma(x.dias, function(q){ return q.pontos ? q.valorPonto + x.repPonto : 0; }) }); };
+  carrossel('gor', 'gorPainel', lojas.map(function(l){
+    var a = nums(calc, l), b = nums(cAnt, l);
+    return cartaoUni(l, 'nova-gorjeta', "abrirGorjeta('" + l + "')", c, ant, [['servico', 'Valor do serviço', rsK, 1], ['repique', 'Repique', rsK, 1], ['retencao', 'Retenção', pctTxt], ['total', 'A distribuir', rsK, 1], ['ponto', 'Valor do ponto no mês', rs, 1], ['lancados', 'Dias lançados', n0], ['pessoas', 'Pessoas na divisão', n0], ['faltas', 'Faltas', n0]].map(function(i){
+      var k = i[0], tem = b && b[k] != null; return { t: i[1], a: i[2](a[k]), b: tem ? i[2](b[k]) : '—', d: i[3] ? corVar(tem ? variacao(a[k], b[k]) : null) : '', dest: k === 'total' }; })); }));
+  var guarda = function(id){ var e = document.querySelector('#' + id + ' .tbl-scroll'); return e ? e.scrollLeft : 0; }, volta = function(id, x){ var e = document.querySelector('#' + id + ' .tbl-scroll'); if (e) e.scrollLeft = x; };
+  var cabDias = datas.map(function(dt){ return '<th>' + dataBR(dt).slice(0, 5) + '<small>' + SEMANA[dataDe(dt).getDay()] + '</small></th>'; }).join('');
+  var quadro = function(id, info, titulo, cab, corpo, vazio){ var x = guarda(id);
+    $(id).innerHTML = '<div class="chart-card">' + btnInfo(info) + '<div class="chart-title">' + titulo + '</div>' + (!corpo ? '<div class="status-empty">' + vazio + '</div>' :
+      '<div class="tbl-scroll"><table class="fat-comp"><thead><tr>' + cab + cabDias + '</tr></thead><tbody>' + corpo + '</tbody></table></div>') + '</div>'; volta(id, x); };
+  var titulo = function(nome, n, cls){ return '<tr class="fat-gr' + cls + '"><th scope="rowgroup">' + escH(nome) + '</th><td colspan="' + n + '"></td></tr>'; };
+  // dia a dia
+  var bloco = function(nome, ls, cls){
+    var dia = function(dt, k){ var v = ls.map(function(l){ var x = calc.lojas[l], q = x.porDia[dt]; if (!q) return null; var rep = x.repPonto * q.pontos;
+        return { servico: q.bruto, retido: q.retido, repique: rep, distribuir: q.liquido + rep, pontos: q.pontos, ponto: q.pontos ? q.valorPonto + x.repPonto : 0 }[k]; }).filter(function(v){ return v != null; });
+      return v.length ? v.reduce(function(a, b){ return a + b; }, 0) : null; };
+    var temRep = ls.some(function(l){ return calc.lojas[l].repLiq; });
+    return titulo(nome, datas.length + 1, cls) + [['servico', 'Serviço', rs], ['retido', 'Retenção', rs]].concat(temRep ? [['repique', 'Repique líquido', rs]] : []).concat([['distribuir', 'A distribuir', rs]]).concat(ls.length > 1 ? [] : [['pontos', 'Pontos presentes', n0], ['ponto', 'Valor do ponto', rs]]).map(function(i){
+      var v = datas.map(function(dt){ return dia(dt, i[0]); }), mes = v.reduce(function(a, b){ return a + (b || 0); }, 0);
+      return '<tr class="fat-sub' + cls + (i[0] === 'distribuir' ? ' forte' : '') + '"><th scope="row">' + i[1] + '</th><td class="fixo-total">' + (i[0] === 'pontos' ? '' : '<span class="num">' + i[2](mes) + '</span>') + '</td>' + v.map(function(x){ return '<td>' + (x == null ? '—' : i[2](x)) + '</td>'; }).join('') + '</tr>'; }).join(''); };
+  quadro('gor-dias', 'gorDias', 'Gorjeta dia a dia', '<th>Unidade</th><th>Mês</th>', lojas.map(function(l){ return bloco(l, [l], ''); }).join('') + (lojas.length > 1 ? bloco('Total', lojas, ' tot') : ''), 'Só Itaim e Pinheiros repartem gorjeta');
+  // por colaborador
+  var trava = travado('gorjeta'), corpo = lojas.map(function(l){
+    var g = pessoas.filter(function(r){ return r.unidade === l; }); if (!g.length) return '';
+    return titulo(l, datas.length + 3, '') + g.map(function(r){
+      return '<tr class="fat-sub"><th scope="row"><span class="gp-nome">' + escH(r.nome) + '</span><small class="sub">' + escH(r.cargo) + ' · ' + n0(r.ptG) + ' pts</small></th><td class="fixo-total"><span class="num">' + rs(r.gorjeta) + '</span></td><td class="c">' + (r.faltas || '—') + '</td><td class="c">' +
+        (trava ? '' : ['<button class="btn btn--primary btn--sm so-cel"', '<button class="btn-icon so-desk" title="Presença" aria-label="Presença de ' + escH(r.nome) + '"'].map(function(b, i){ return b + ' data-aba-id="governanca-kpis-rh-folha::editar-presenca" onclick="abrirPresenca(' + r.id + ')">' + (i ? '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>' : 'Presença') + '</button>'; }).join('')) + '</td>' +
+        datas.map(function(dt){ var v = r.porDia[dt]; return v === 'fora' ? '<td class="gp-fora"></td>' : '<td>' + (v === 'falta' ? pill('red', 'F') : v == null ? '—' : rs(v)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '<tr class="fat-sub forte"><th scope="row">Total</th><td class="fixo-total"><span class="num">' + rs(soma(g, function(r){ return r.gorjeta; })) + '</span></td><td class="c">' + g.reduce(function(a, r){ return a + r.faltas; }, 0) + '</td><td></td>' +
+        datas.map(function(dt){ var q = g.filter(function(r){ return typeof r.porDia[dt] === 'number'; }); return '<td>' + (q.length ? rs(soma(q, function(r){ return r.porDia[dt]; })) : '—') + '</td>'; }).join('') + '</tr>'; }).join('');
+  quadro('gor-pessoas', 'gorPessoas', 'Gorjeta por colaborador', '<th>Colaborador</th><th>Total</th><th class="c">Faltas</th><th class="c">Ações</th>', corpo, 'Ninguém com ponto de gorjeta neste filtro');
+}
 function etapasDoMes(calc){
   var d = DB[comp()], total = calc.linhas.length, conf = calc.linhas.filter(function(r){ return r.status === 'conferido'; }).length;
   var e = function(m, nome, resumo){ return { modulo: m, nome: nome, resumo: resumo, ok: d.etapas[m], cor: d.etapas[m] ? 'pos' : 'blue', status: d.etapas[m] ? 'Concluída' : 'Em aberto' }; };
@@ -2750,10 +2788,9 @@ function graficos(L){
 var INFO = {
   fatPainel: ['Mês atual × mês anterior', 'O serviço é a soma dos dias lançados na aba Gorjeta. Gorjeta = serviço + repique, depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna.'],
   fatComp: ['Faturamento por competência', 'Todos os indicadores de cada unidade, em até 12 competências, terminando no mês escolhido. O percentual compara cada mês com o anterior.'],
-  gorLoja: ['Gorjeta por unidade', 'A distribuir = serviço + repique, depois da retenção. Ponto no mês = quanto recebe cada ponto de quem esteve presente todos os dias (média).'],
-  gorDia: ['Gorjeta dia a dia', 'O valor de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente naquele dia.'],
-  gorPres: ['Presença', 'Quem falta não entra na divisão daquele dia. Folga não é falta.'],
-  gorRateio: ['Gorjeta por colaborador', 'Soma, dia a dia, de pontos do cargo × valor do ponto do dia em que a pessoa estava presente.'],
+  gorPainel: ['Gorjeta: mês atual × mês anterior', 'A distribuir = serviço + repique, depois da retenção. Valor do ponto no mês = soma do valor do ponto de todos os dias lançados: é o que recebe cada ponto de quem não faltou. Com o mês em andamento, a diferença compara dias já lançados com o mês anterior inteiro.'],
+  gorDias: ['Gorjeta dia a dia', 'O serviço de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente. Para corrigir um dia, toque em Lançar e escolha a data. Traço = dia sem lançamento.'],
+  gorPessoas: ['Gorjeta por colaborador', 'Valor do dia = pontos do cargo × valor do ponto do dia. F = falta: a pessoa não entra na divisão. Cinza = fora do contrato. A soma dos dias pode diferir do total em centavos, por arredondamento.'],
   pgPessoa: ['Prêmio + Gorjeta por colaborador', 'Gorjeta + prêmio + banco de horas: o variável que a pessoa recebe no mês. O fixo e os descontos entram na aba Fechamento.'],
   pgUni: ['Prêmio + Gorjeta por unidade', 'Soma do variável das pessoas de cada unidade.'],
   pgMes: ['Prêmio + Gorjeta mês a mês', 'Total recebido de variável em cada competência e a média.'],
@@ -2784,18 +2821,23 @@ function proximoDia(loja){                             // dia seguinte ao últim
   var l = periodo(comp()), u = DB[comp()].gorjeta.filter(function(x){ return x.loja === loja; }).map(function(x){ return x.data; }).sort().pop();
   return l[Math.min(l.indexOf(u) + 1, l.length - 1)];
 }
-function abrirGorjeta(loja, data){
+function lancado(loja, data){ return DB[comp()].gorjeta.filter(function(x){ return x.loja === loja && x.data === data; })[0]; }
+function diaGorjeta(){                                 // dia já lançado: traz o valor para corrigir ou excluir
+  var g = lancado($('g-loja').value, $('g-data').value);
+  $('g-valor').value = g ? n2(g.valor) : ''; $('ov-gorjeta-t').textContent = g ? 'Corrigir dia lançado' : 'Lançar gorjeta';
+  $('g-excluir').hidden = !g; marcarCampo('g-data', ''); marcarCampo('g-valor', '');
+}
+function abrirGorjeta(loja){
   if (!podeEditar('gorjeta')) return;
-  var l = periodo(comp()), g = data && DB[comp()].gorjeta.filter(function(x){ return x.loja === loja && x.data === data; })[0];
+  var l = periodo(comp());
   opcoes('g-loja', LOJAS_GORJETA); if (loja) $('g-loja').value = loja;
-  $('g-data').min = l[0]; $('g-data').max = l[l.length - 1]; $('g-data').value = data || proximoDia($('g-loja').value);
-  $('g-loja').disabled = $('g-data').disabled = !!g; $('g-valor').value = g ? n2(g.valor) : ''; openModal('ov-gorjeta');
+  $('g-data').min = l[0]; $('g-data').max = l[l.length - 1]; $('g-data').value = proximoDia($('g-loja').value);
+  diaGorjeta(); openModal('ov-gorjeta');
 }
 function salvarGorjeta(){
-  var data = $('g-data').value, loja = $('g-loja').value, v = num($('g-valor').value), okD = periodo(comp()).indexOf(data) >= 0, d = DB[comp()];
-  var ja = d.gorjeta.filter(function(x){ return x.loja === loja && x.data === data; })[0], dup = ja && !$('g-data').disabled;   // um valor por dia e unidade
-  marcarCampo('g-data', !okD ? 'Use uma data de ' + periodoTxt(comp()) + '.' : dup ? 'Este dia já tem valor. Edite em Dia a dia.' : ''); marcarCampo('g-valor', v > 0 ? '' : 'Informe o valor.');
-  if (!okD || dup || !(v > 0)) return;
+  var data = $('g-data').value, loja = $('g-loja').value, v = num($('g-valor').value), okD = periodo(comp()).indexOf(data) >= 0, d = DB[comp()], ja = lancado(loja, data);
+  marcarCampo('g-data', okD ? '' : 'Use uma data de ' + periodoTxt(comp()) + '.'); marcarCampo('g-valor', v > 0 ? '' : 'Informe o valor.');
+  if (!okD || !(v > 0)) return;
   if (ja) ja.valor = v; else d.gorjeta.push({ id: d.seq++, loja: loja, data: data, valor: v });
   closeModal('ov-gorjeta'); render();
 }
@@ -2824,8 +2866,9 @@ function salvarPresenca(){
   var f = {}; document.querySelectorAll('#ov-pres-body input:not(:disabled)').forEach(function(i){ if (!i.checked) f[i.value] = 1; });
   DB[comp()].falta[_presId] = f; closeModal('ov-pres'); render();
 }
-function excluirGorjeta(id){
-  var d = DB[comp()], g = d.gorjeta.filter(function(x){ return x.id === id; })[0];
+function excluirGorjeta(){
+  var d = DB[comp()], g = lancado($('g-loja').value, $('g-data').value); if (!g) return;
+  var id = g.id; closeModal('ov-gorjeta');
   confirmar({ titulo: 'Excluir gorjeta?', texto: '<strong>' + rs(g.valor) + '</strong> de ' + escH(g.loja) + ' em ' + dataBR(g.data) + '. Esta ação não pode ser desfeita.', botao: 'Excluir', gerundio: 'Excluindo…', perigo: true,
     acao: function(){ d.gorjeta = d.gorjeta.filter(function(x){ return x.id !== id; }); render(); } });
 }
