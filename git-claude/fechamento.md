@@ -114,6 +114,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **22/12** — Gorjeta com o mesmo estilo do Faturamento (em validação pelo usuário): sem cartões de KPI, sem título e sem Lançar no painel (fica no drawer), diferenças em preto, tabelas sem negrito e mais baixas, dia a dia sem o bloco Total. Mantidos os filtros de unidade, departamento e busca.
 - [x] **22/12** — Gorjeta: saiu o painel por unidade (mês × anterior). Ficam o dia a dia e o por colaborador. Mostra só a unidade do filtro, que nesta aba não tem "Todas".
 - [x] **22/12** — Gorjeta em duas seções, como na planilha: **Apuração** (pontos por dia, base de pontos do mês, faltas, atestados, admissão e demissão, com formulário por pessoa) e **Valores distribuídos** (o rateio). Pessoas em blocos por departamento. Falta e atestado tiram a pessoa da divisão do dia. O botão usa o cadastro `editar-presenca`. No back-end, admissão, demissão e atestado podem vir dos cadastros do DP.
+- [x] **22/12** — Apuração: cargo em coluna; linhas mais baixas; dentro do departamento, da maior pontuação para a menor e depois alfabética; vermelho = falta, suspensão e demissão, verde = admissão, azul = atestado, licença e afastamento; datas de admissão e demissão em dica sobre o nome.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
