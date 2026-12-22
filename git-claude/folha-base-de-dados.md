@@ -1,7 +1,7 @@
 # Folha de Pagamento: instruções para criar a base de dados
 
 > **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
-> **Nada aqui foi criado ainda.** Cada etapa só roda depois do "cria" do usuário.
+> **Etapa 1 criada em 22/12/2026.** As outras ainda não: cada uma só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -48,16 +48,18 @@ Regras:
 - A página só acessa funções `security definer` em `tata_plus`, com `set search_path` fixo, `revoke` de `public` e `anon` e `grant execute` só a `authenticated`.
 - Toda função confere a página (`gov_tenho_acesso('governanca-kpis-rh-folha')`). Toda ação confere também o botão (`pode_botao('governanca-kpis-rh-folha::<botão>')`).
 - Valores em R$ só saem com `pode_ver_valores('folha')` (área nova, a cadastrar). Sem permissão, a função devolve `null`.
-- Quem fez vem do login, por gatilho (`atualizado_em`, `atualizado_por`), nunca da página. Molde em `controle-de-login-e-logs/references/registro.md`; conferir antes se o schema `registro` já existe.
+- Quem fez vem do login, por gatilho (`atualizado_em`, `atualizado_por`), nunca da página. Molde em `controle-de-login-e-logs/references/registro.md`, §4: o schema `registro` e as funções dos gatilhos já existem (Etapa 1).
 - Dinheiro em `numeric(14,2)`, percentual e pontos em `numeric`, data em `date`, competência em `text` no formato `AAAA-MM`.
 
 ## 3. Etapas
 
-### Etapa 1: competências
+### Etapa 1: competências ✔ criada (`20270119_folha_competencias.sql`)
 - **`fechamento_folha.competencias`**: `competencia` (PK), `inicio`, `fim`, `fechada`, `fechada_em`, `fechada_por`.
   - Período do dia 16 ao dia 15. Até outubro/2026 era de 21 a 20; novembro/2026 foi a transição (21/10 a 15/11). Períodos não podem se sobrepor.
 - **`fechamento_folha.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
 - Função interna `competencia_aberta(competencia)`, usada por toda gravação.
+- **Trava pronta para as próximas etapas:** toda tabela com a coluna `competencia` recebe o gatilho `fechamento_folha.travar_mes_fechado()`, por linha e no `truncate`, como em `etapas`. As tabelas por `data` (Etapa 3) precisam achar o mês pela data antes de conferir.
+- Meses cadastrados, todos abertos: novembro/2026, dezembro/2026 e janeiro/2027. Os anteriores entram na Etapa 6.
 
 ### Etapa 2: histórico de lotação e pontos
 - **`fechamento_folha.unidade_de_para`**: `nome_cadastro` (PK), `unidade`.

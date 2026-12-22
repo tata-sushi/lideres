@@ -19,6 +19,9 @@ Estado em 08/11/2026:
 - Onde `atualizado_por` existe, o conteúdo mistura matrícula e nome.
 - Não há log geral. Só registros soltos por assunto: atividade do Kanban, pontos da escala, quem abriu holerite.
 
+Em 22/12/2026 o schema `registro` foi criado com §1 a §3 (`20270119_folha_competencias.sql`). Só as tabelas de
+`fechamento_folha` têm os gatilhos; faltam a leitura (§5), a limpeza de 6 meses (§6) e as outras tabelas.
+
 O molde abaixo foi **testado no banco numa transação desfeita** (08/11/2026). O resultado está em "Teste".
 
 ---

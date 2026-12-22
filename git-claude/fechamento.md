@@ -94,7 +94,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **20/08** — Decisões 1–4 travadas com o usuário. Documento vivo criado.
 - [x] **22/12** — Nome do schema definido pelo usuário: **`fechamento_folha`** (antes, `fechamento`). Roteiro das tabelas: `folha-base-de-dados.md`.
 - [x] **22/12** — A tabela dos pedidos (Etapa 4) passa a se chamar **`meta_pedidos`** (antes, `orcamento_pedidos`), a pedido do usuário.
-- [ ] Criar schema `fechamento_folha` (vazio).
+- [x] **22/12** — **Etapa 1 criada no banco** com o "cria" do usuário (`20270119_folha_competencias.sql`): `competencias`, `etapas` e a trava de mês fechado no `fechamento_folha`; histórico de quem fez em `registro.movimentacoes`. Novembro/2026, dezembro/2026 e janeiro/2027 abertos. Testada em transação desfeita (41 de 41).
 - [ ] Tabelas, uma a uma, conforme definido.
 - [x] **22/12** — O Prêmio 2027 entra no mesmo processo do fechamento. Ordem definida pelo usuário: **front → back-end → base de dados**.
 - [x] **22/12** — Protótipo do front: `compliance/kpis/rh/fechamento.html` (`GOV_PAGE_ID = governanca-kpis-rh-fechamento`), duplicado de `bancodehoras.html`.
