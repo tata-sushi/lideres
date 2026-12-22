@@ -115,6 +115,11 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **22/12** — Gorjeta: saiu o painel por unidade (mês × anterior). Ficam o dia a dia e o por colaborador. Mostra só a unidade do filtro, que nesta aba não tem "Todas".
 - [x] **22/12** — Gorjeta em duas seções, como na planilha: **Apuração** (pontos por dia, base de pontos do mês, faltas, atestados, admissão e demissão, com formulário por pessoa) e **Valores distribuídos** (o rateio). Pessoas em blocos por departamento. Falta e atestado tiram a pessoa da divisão do dia. O botão usa o cadastro `editar-presenca`. No back-end, admissão, demissão e atestado podem vir dos cadastros do DP.
 - [x] **22/12** — Apuração: cargo em coluna; linhas mais baixas; dentro do departamento, da maior pontuação para a menor e depois alfabética; vermelho = falta, suspensão e demissão, verde = admissão, azul = atestado, licença e afastamento; datas de admissão e demissão em dica sobre o nome.
+- [x] **22/12** — **Premiação: base com a lógica da planilha.** A regra é por unidade e departamento. Prêmio = pontos × valor do ponto − metas não cumpridas (% do prêmio, somam 100% no departamento) + bônus (R$ por ponto). Cada meta é tudo ou nada.
+  - Metas individuais são marcadas na célula da pessoa; as de departamento e de unidade, uma vez só, no quadro de cima. Faltas, suspensões e atestados vêm da Apuração da Gorjeta; pedidos vêm do Faturamento.
+  - Limites editáveis na regra: mínimo e meta de pedidos (por unidade), faltas que zeram, atestados que descontam e que zeram.
+  - Saíram o mínimo de dias e o proporcional aos dias (eram exemplo e não existem na planilha). Números do código são exemplo; os reais entram pela tela ou pelo banco.
+  - A definir com o usuário: departamentos sem tabela própria (hoje pagam o prêmio cheio) e os pontos em que a planilha e o texto da regra divergem.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
