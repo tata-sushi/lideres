@@ -104,6 +104,6 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - Total antes de INSS/IRRF. Total que muda depois de conferido volta para "Mudou, rever". Mês só fecha com as etapas concluídas e todos conferidos.
 
 ### Antes de publicar
-- [ ] Cadastrar a página, as abas e os botões no catálogo de acessos (`governanca_paginas` / `governanca_abas`).
-- [ ] Criar o card no menu do RH.
+- [x] Página, abas e botões cadastrados no catálogo de acessos, sem liberar ninguém (`20270114_fechamento_folha_pagina.sql`).
+- [x] Card no menu do RH.
 - [ ] Valores em R$ mascarados no servidor (nível Valor); cálculo no servidor, não na página.
