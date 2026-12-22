@@ -136,6 +136,9 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - Última coluna: total do mês × média mensal dos 12 meses anteriores (ou dos que existirem; meses em que a pessoa não estava ficam fora).
   - Sem matrícula. Linha vertical escura separa as seções (nome, pontos, competências, comparação); clara, as colunas de dentro.
   - Definido: FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas (prêmio e bonificação não têm); demissão no período zera o prêmio; quadro de faturamento do delivery × bônus não entra.
+- [x] **22/12** — **Lançamentos** refeita: é a lista de recados que o RH envia à contabilidade, em uma lista única, com os itens a enviar primeiro. Assuntos: Admissões (automática, com contribuição assistencial, vale-refeição 1% e vale-transporte 6% já marcados), Correções de cadastro (só recado, não altera o cadastro), Banco de horas (saldo, valor da hora = salário ÷ 220 × 1,5 e horas a pagar), Valores do mês e Premiação alterada (automática, quando o prêmio muda depois do primeiro envio).
+  - **Arquivo da Contabilidade**, no menu: Excel com matrícula, colaborador e recado. Gerar numera o envio e trava os itens; o seguinte leva só o que é novo. No banco de horas vão só as horas. Envios anteriores podem ser baixados de novo.
+  - Usa a permissão `exportar-csv`; avaliar permissão própria no back-end.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
