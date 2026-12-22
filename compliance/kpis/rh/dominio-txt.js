@@ -44,6 +44,23 @@
 
   function limpa(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
   function dig(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+  // E-mail em rascunho (.eml) para o Outlook clássico: X-Unsent abre a mensagem pronta para enviar.
+  // m = { para, assunto, html, anexo: { nome, texto } (opcional) }
+  function eml(m) {
+    var b64 = function (t) { var by = new TextEncoder().encode(t), o = ''; for (var i = 0; i < by.length; i++) o += String.fromCharCode(by[i]); return btoa(o); };
+    var linhas = function (t) { return b64(t).replace(/.{76}/g, '$&\r\n').replace(/\r\n$/, ''); };
+    var assunto = (limpa(m.assunto).match(/[\s\S]{1,14}/gu) || ['']).map(function (t) { return '=?UTF-8?B?' + b64(t) + '?='; }).join('\r\n ');
+    var sep = '=_tata_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var L = ['To: ' + m.para, 'Subject: ' + assunto, 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + sep + '"', '',
+      '--' + sep, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', linhas(m.html)];
+    if (m.anexo) {
+      // nome sem acento e conteúdo binário: o Outlook não mexe no arquivo
+      var nome = m.anexo.nome.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '');
+      L.push('--' + sep, 'Content-Type: application/octet-stream; name="' + nome + '"', 'Content-Transfer-Encoding: base64',
+        'Content-Disposition: attachment; filename="' + nome + '"', '', linhas(m.anexo.texto));
+    }
+    return L.concat('--' + sep + '--', '').join('\r\n');
+  }
   function norm(s) { return limpa(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
   function ufOk(s) { s = limpa(s).toUpperCase(); return s.length === 2 && UFS.indexOf(' ' + s + ' ') >= 0 ? s : ''; }
   function sim(s) { return /^s(im)?\b/i.test(limpa(s)); }
@@ -302,7 +319,7 @@
   }
 
   var api = { TOTAL: TOTAL, FILIAIS: FILIAIS, VINCULOS: VINCULOS, NACIONALIDADES: NACIONALIDADES, INDICATIVOS: INDICATIVOS,
-    sugerir: sugerir, gerar: gerar, decimal: decimal, partesEndereco: partesEndereco, cidadeUf: cidadeUf, jornadaDe: jornadaDe, proposta: proposta, ctps: ctps };
+    sugerir: sugerir, gerar: gerar, eml: eml, decimal: decimal, partesEndereco: partesEndereco, cidadeUf: cidadeUf, jornadaDe: jornadaDe, proposta: proposta, ctps: ctps };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DominioTxt = api;
 })(typeof window !== 'undefined' ? window : this);
