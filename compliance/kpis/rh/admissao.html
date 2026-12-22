@@ -5545,7 +5545,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     </div>
     <div class="modal-footer">
       <div class="modal-error" id="adm-txt-erro"></div>
-      <div class="form-hint">Baixa o e-mail pronto, com o TXT anexado. Clique no arquivo baixado para abrir no Outlook e enviar.</div>
+      <div class="form-hint">Baixa o e-mail pronto, com o TXT e os documentos anexados. Clique no arquivo baixado para abrir no Outlook e enviar.</div>
       <button class="btn btn--primary btn--block" id="adm-txt-btn" onclick="_admGerarTxtFolha()"><span class="btn-spin"></span><span class="btn-label">Gerar e-mail com o TXT</span></button>
       <button class="btn-link" onclick="_admGerarTxtFolha(true)">Baixar só o TXT e usar o Outlook na web</button>
       <button class="btn-link" onclick="_admEnviarSemTxt()">Enviar sem o TXT</button>
@@ -5610,10 +5610,10 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   </div>
 </div>
 
-<script src="dominio-txt.js?v=5"></script>
+<script src="dominio-txt.js?v=6"></script>
 <script>
 (function(){
-  var EMAIL_DP = 'equipe5.dp@cadis.com.br';
+  var EMAIL_DP = 'equipe5.dp@cadis.com.br', EMAIL_DP_CC = 'rh@tatasushi.com.br';
   function supaP(){ return new Promise(function(res){ if(window.__lideresSupa) res(window.__lideresSupa); else window.addEventListener('lideres:supa',function(){res(window.__lideresSupa);},{once:true}); }); }
   function TP(cb){ return supaP().then(function(s){ return cb(s.schema('tata_plus')); }); }
   function E(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
@@ -6255,7 +6255,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
       var nome=_admNomeArquivo()+' - Folha (Dominio).txt', txt=r.linha+'\r\n';
       closeModal('adm-txt-ov');
       if(web){ _baixarArquivo(nome,txt,'text/plain;charset=utf-8'); _enviarViaOutlook(nome); }
-      else _enviarViaApp({ nome:nome, texto:txt });
+      else _enviarViaApp({ nome:nome, dados:txt });
     } catch(e){ showModalError('adm-txt-erro','Não foi possível gerar o TXT: '+(e&&e.message||e)); }
   };
 
@@ -6388,7 +6388,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   }
 
   function _outlookCompose(assunto, corpo){
-    return 'https://outlook.office.com/mail/deeplink/compose?to='+encodeURIComponent(EMAIL_DP)+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo);
+    return 'https://outlook.office.com/mail/deeplink/compose?to='+encodeURIComponent(EMAIL_DP)+'&cc='+encodeURIComponent(EMAIL_DP_CC)+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo);
   }
   function _admNomeArquivo(){ return String(_ficha.admissao.nome||'colaborador').replace(/[\/\\:*?"<>|]/g,'-'); }
   function _baixarArquivo(nome, texto, tipo){
@@ -6397,16 +6397,65 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function(){ URL.revokeObjectURL(a.href); },30000);
   }
-  // Outlook clássico: baixa o e-mail pronto (.eml), com o TXT da folha anexado quando houver
-  function _enviarViaApp(anexo){
-    var arq='E-mail DP - '+_admNomeArquivo()+'.eml';
-    _corpoComDocs(function(assunto, corpo){
-      var html=E((anexo?'Segue em anexo o TXT para importação da admissão no Domínio.\n\n':'')+corpo)
-        .replace(/^(.+)\n(https?:\/\/\S+)$/gm,'<a href="$2">$1</a>').replace(/\n/g,'<br>\r\n');
-      _baixarArquivo(arq, DominioTxt.eml({ para:EMAIL_DP, assunto:assunto, anexo:anexo,
-        html:'<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">'+html+'</body></html>' }), 'message/rfc822');
-      avisar('E-mail baixado: "'+arq+'". Clique no arquivo para abrir no Outlook, confira e envie.');
+  // Outlook clássico: baixa o e-mail pronto (.eml) com o TXT da folha (quando houver) e os documentos anexados.
+  // Acima de EML_MAX o servidor de e-mail costuma recusar: aí as fotos são reduzidas e o que não couber vai por link.
+  var EML_MAX = 14*1024*1024;
+  function _docBlob(s, d){
+    return s.storage.from(d.bucket||'admissao-docs').createSignedUrl(d.path, 3600).then(function(r){
+      if(r.error||!r.data||!r.data.signedUrl) throw (r.error||new Error('sem link'));
+      return fetch(r.data.signedUrl);
+    }).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.blob(); });
+  }
+  function _reduzirFoto(x){   /* x: { nome, blob } → foto com até 2400 px no lado maior; na dúvida, fica o original */
+    if(!/^image\/(jpeg|png|webp)$/.test(x.blob.type) || x.blob.size<700*1024) return Promise.resolve();
+    return createImageBitmap(x.blob).then(function(img){
+      var k=Math.min(1, 2400/Math.max(img.width,img.height)), c=document.createElement('canvas');
+      c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+      var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height); img.close();
+      return new Promise(function(ok){ c.toBlob(ok,'image/jpeg',.85); });
+    }).then(function(b){ if(b && b.size<x.blob.size){ x.blob=b; x.nome=x.nome.replace(/\.[^.]+$/,'')+'.jpg'; } }).catch(function(){});
+  }
+  function _enviarViaApp(txt){
+    if(window._admEmlGerando) return;
+    window._admEmlGerando=true;
+    var arq='E-mail DP - '+_admNomeArquivo()+'.eml', m=_montarCorpo(), ger=modalGer('adm-ficha-ov'), cli, usados={};
+    function bt(on,l){ if(modalVivo('adm-ficha-ov',ger)) setBtnLoading('adm-mf-send',on,l); } /* ficha reaberta: não mexe no botão novo */
+    var itens=m.docs.map(function(d,i){
+      var nome=String(d.nome||d.slug||('documento-'+(i+1))).replace(/[\/\\:*?"<>|]/g,'-');
+      usados[nome]=(usados[nome]||0)+1;
+      if(usados[nome]>1) nome=nome.replace(/(\.[^.]+)?$/,' ('+usados[nome]+')$1');
+      return { doc:d, nome:nome, blob:null };
     });
+    function total(){ return itens.reduce(function(t,x){ return t+(x.blob?x.blob.size:0); },0); }
+    bt(true,'Anexando…');
+    supaP().then(function(s){
+      cli=s;
+      return Promise.all(itens.map(function(x){ return x.doc.path ? _docBlob(s,x.doc).then(function(b){ x.blob=b; }).catch(function(){}) : null; }));
+    }).then(function(){
+      if(total()<=EML_MAX) return;
+      return itens.reduce(function(p,x){ return p.then(function(){ return x.blob && _reduzirFoto(x); }); }, Promise.resolve());
+    }).then(function(){
+      var soma=0;
+      itens.slice().sort(function(a,b){ return (a.blob?a.blob.size:0)-(b.blob?b.blob.size:0); })
+        .forEach(function(x){ if(x.blob && soma+x.blob.size<=EML_MAX){ soma+=x.blob.size; x.vai=true; } });
+      return Promise.all(itens.map(function(x){
+        if(x.vai) return x.blob.arrayBuffer().then(function(b){ x.dados=new Uint8Array(b); });
+        if(!x.doc.path) return;
+        return cli.storage.from(x.doc.bucket||'admissao-docs').createSignedUrl(x.doc.path,604800)
+          .then(function(r){ x.url=(r&&r.data&&r.data.signedUrl)||''; }).catch(function(){});
+      }));
+    }).then(function(){
+      var vao=itens.filter(function(x){ return x.vai; }), fora=itens.filter(function(x){ return !x.vai; });
+      var h=E((txt?'Segue em anexo o TXT para importação da admissão no Domínio.\n\n':'')+m.base);
+      if(!itens.length) h+='— DOCUMENTOS —\n(nenhum documento)\n';
+      if(vao.length) h+='— DOCUMENTOS EM ANEXO —\n'+vao.map(function(x){ return E(x.nome)+'\n'; }).join('');
+      if(fora.length) h+=(vao.length?'\n':'')+'— DOCUMENTOS POR LINK (válidos por 7 dias) —\n'+fora.map(function(x){ return (x.url?'<a href="'+E(x.url)+'">'+E(x.nome)+'</a>':E(x.nome)+' (indisponível)')+'\n'; }).join('');
+      _baixarArquivo(arq, DominioTxt.eml({ para:EMAIL_DP, cc:EMAIL_DP_CC, assunto:m.assunto,
+        anexos:(txt?[txt]:[]).concat(vao.map(function(x){ return { nome:x.nome, dados:x.dados }; })),
+        html:'<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">'+h.replace(/\n/g,'<br>\r\n')+'</body></html>' }), 'message/rfc822');
+      avisar('E-mail baixado: "'+arq+'"'+(itens.length?', com '+vao.length+' de '+itens.length+' documento(s) em anexo.':'. Esta ficha não tem documentos.')+(fora.length?' Os outros não puderam ser anexados: confira os links no e-mail.':'')+' Clique no arquivo para abrir no Outlook, confira e envie.');
+    }).catch(function(e){ avisar('Não foi possível gerar o e-mail: '+(e&&e.message||e)); })
+      .then(function(){ window._admEmlGerando=false; bt(false,'Enviar para o DP'); });
   }
   // celular não abre .eml: lá segue pelo Outlook na web
   function _enviarSemServidor(){ if(window.matchMedia&&matchMedia('(pointer:coarse)').matches) _enviarViaOutlook(); else _enviarViaApp(); }
@@ -6478,7 +6527,7 @@ table.mini td.td-acoes { text-align: center; padding: 4px 10px; overflow: visibl
   }
   window._admCopiarCorpo = function(){
     if(!_ficha) return;
-    _corpoComDocs(function(assunto, corpo){ _copiar('Para: '+EMAIL_DP+'\nAssunto: '+assunto+'\n\n'+corpo); });
+    _corpoComDocs(function(assunto, corpo){ _copiar('Para: '+EMAIL_DP+'\nCc: '+EMAIL_DP_CC+'\nAssunto: '+assunto+'\n\n'+corpo); });
   };
 
 

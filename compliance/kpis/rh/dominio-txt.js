@@ -45,20 +45,24 @@
   function limpa(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
   function dig(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
   // E-mail em rascunho (.eml) para o Outlook clássico: X-Unsent abre a mensagem pronta para enviar.
-  // m = { para, assunto, html, anexo: { nome, texto } (opcional) }
+  // m = { para, cc, assunto, html, anexos: [{ nome, dados: texto ou Uint8Array }] }
   function eml(m) {
-    var b64 = function (t) { var by = new TextEncoder().encode(t), o = ''; for (var i = 0; i < by.length; i++) o += String.fromCharCode(by[i]); return btoa(o); };
+    var b64 = function (t) {
+      var by = typeof t === 'string' ? new TextEncoder().encode(t) : t, o = [];
+      for (var i = 0; i < by.length; i += 8190) o.push(btoa(String.fromCharCode.apply(null, by.subarray(i, i + 8190))));   // múltiplo de 3: os pedaços se juntam sem "="
+      return o.join('');
+    };
     var linhas = function (t) { return b64(t).replace(/.{76}/g, '$&\r\n').replace(/\r\n$/, ''); };
     var assunto = (limpa(m.assunto).match(/[\s\S]{1,14}/gu) || ['']).map(function (t) { return '=?UTF-8?B?' + b64(t) + '?='; }).join('\r\n ');
     var sep = '=_tata_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    var L = ['To: ' + m.para, 'Subject: ' + assunto, 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + sep + '"', '',
-      '--' + sep, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', linhas(m.html)];
-    if (m.anexo) {
+    var L = ['To: ' + m.para].concat(m.cc ? 'Cc: ' + m.cc : [], ['Subject: ' + assunto, 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + sep + '"', '',
+      '--' + sep, 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: base64', '', linhas(m.html)]);
+    (m.anexos || []).forEach(function (a) {
       // nome sem acento e conteúdo binário: o Outlook não mexe no arquivo
-      var nome = m.anexo.nome.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '');
+      var nome = a.nome.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '');
       L.push('--' + sep, 'Content-Type: application/octet-stream; name="' + nome + '"', 'Content-Transfer-Encoding: base64',
-        'Content-Disposition: attachment; filename="' + nome + '"', '', linhas(m.anexo.texto));
-    }
+        'Content-Disposition: attachment; filename="' + nome + '"', '', linhas(a.dados));
+    });
     return L.concat('--' + sep + '--', '').join('\r\n');
   }
   function norm(s) { return limpa(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
