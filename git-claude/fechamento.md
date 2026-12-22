@@ -103,10 +103,18 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **22/12** — **Premiação: regra separada da apuração** (pedido do usuário, modelo do Controle de Escala). Em cima, "Regra do prêmio" num quadro recolhível com seções
   (quem participa, valor do ponto, critérios e pesos, o que zera); embaixo, a tabela de apuração com uma coluna por critério. **Cada mês guarda a sua regra**: salvar vale para o mês e os próximos em aberto.
   Botões separados: `editar-regra-premio` (regra) e `editar-premio` (apurar) — `20270116_regra_premio_botao.sql`.
+- [x] **22/12** — O usuário enviou a planilha real (21/10 a 15/11/2026). **Nenhum dado dela entra no repositório (público).** Todas as regras, inclusive a do prêmio, serão **reescritas**: as do protótipo são só exemplo.
+- [x] **22/12** — **Estrutura geral no front**, espelhando as abas da planilha: Faturamento → Gorjeta → Premiação → Prêmio + Gorjeta → Lançamentos → Fechamento.
+  - **Faturamento:** bruto, líquido, salão, repique, retenção e pedidos por unidade; comparação com o mês anterior. O serviço vem da soma dos dias da Gorjeta.
+  - **Gorjeta** (Itaim e Pinheiros): por unidade, dia a dia, presença e por colaborador. Cada dia é dividido entre quem estava presente.
+  - **Prêmio + Gorjeta:** gorjeta + prêmio + banco de horas por pessoa, por unidade e mês a mês.
+  - **Período:** do dia 16 ao dia 15 (novembro/2026 foi a transição, de 21/10 a 15/11).
+  - Catálogo: `20270117_folha_faturamento_premio_gorjeta.sql`.
+- [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
-- Gorjeta: pontos do cargo × dias/30 × valor do ponto (arrecadado ÷ pontos do mês), sem retenção.
-- Prêmio: pontos × valor do ponto da unidade × dias/30 × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja). Mínimo de 15 dias para participar; suspensão ou pedido de demissão zeram. Critério sem nota conta zero e impede concluir a etapa.
+- Gorjeta: serviço do dia menos a retenção, dividido pelos pontos de quem estava presente no dia; repique rateado pelos pontos do mês.
+- Prêmio: pontos × valor do ponto da unidade × dias ÷ dias do período × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja). Mínimo de 15 dias para participar; suspensão ou pedido de demissão zeram. Critério sem nota conta zero e impede concluir a etapa.
 - Total antes de INSS/IRRF. Total que muda depois de conferido volta para "Mudou, rever". Mês só fecha com as etapas concluídas e todos conferidos.
 
 ### Antes de publicar
