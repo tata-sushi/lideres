@@ -1,0 +1,168 @@
+# Folha de Pagamento: instruções para criar a base de dados
+
+> **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
+> **Nada aqui foi criado ainda.** Cada etapa só roda depois do "cria" do usuário.
+> O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
+
+## Comando
+
+```text
+Crie a base de dados da página Folha de Pagamento (compliance/kpis/rh/folha.html) no Supabase
+aoqsbusfrffapjglpqjk, seguindo git-claude/folha-base-de-dados.md.
+
+Antes de começar, leia: git-claude/folha-base-de-dados.md, git-claude/fechamento.md, git-claude/migracao.md
+e as skills controle-de-acessos-e-visibilidade e controle-de-login-e-logs.
+
+Regras:
+1. Uma etapa por vez, na ordem do documento. Em cada uma: mostre em palavras simples o que vai criar,
+   espere eu dizer "cria", aplique, confira e me diga o resultado.
+2. Se der erro, pare e me mostre. Não tente outro caminho sem falar comigo.
+3. Confira o banco antes de criar: nomes e colunas podem ter mudado desde que o documento foi escrito.
+4. Não altere nem apague tabela que já existe sem me perguntar. Reaproveite pessoas, cargos, ausências e
+   sanções; não duplique cadastro.
+5. Mês fechado não muda. Nenhuma função pode alterar uma competência fechada.
+6. Todo cálculo é no servidor. A página só mostra o resultado.
+7. Dados reais só no banco. Nada real em arquivo, migration, commit ou PR.
+8. Cada etapa vira uma migration em supabase/migrations, com o próximo número livre.
+9. Se faltar uma decisão da lista "Decisões pendentes", pergunte antes da etapa que depende dela.
+```
+
+## 1. O que já existe e será reaproveitado
+
+| Dado | Onde está | Atenção |
+|---|---|---|
+| Pessoas, admissão, demissão | `tata_plus.profiles` | Guarda só a situação de hoje |
+| Lotação | `tata_plus.colaborador_lotacao` | **Uma linha por pessoa**: a troca de unidade apaga a anterior. Não serve de histórico |
+| Pontos e salário do cargo | `dp_rh.cargos` | O `cargo_id` da pessoa **quase nunca bate** com esta tabela, e o nome do cargo também não. Precisa de uma tabela de ligação (etapa 2) |
+| Valor do ponto e piso | `dp_rh.cargos_loja_pontos` | Já tem vigência (`vigente_desde`) |
+| Faltas, atestados, licenças | `dp_rh.ausencias` | Ignorar `excluido = true` |
+| Suspensões e advertências | `dp_rh.sancoes` | Uma data de início e a quantidade de dias |
+| Banco de horas | `dp_rh.banco_horas` | O valor pago no mês ainda é lançamento manual |
+| Acessos | `tata_plus.governanca_abas` | Abas e botões da página já cadastrados |
+
+**Unidades:** a página usa Itaim, Pinheiros, Poke - Pinheiros, Tatá House Itaim e Administrativo. O cadastro de pessoas também tem outras grafias (ex.: "Tatá House"). Padronizar por tabela de equivalência, sem alterar o cadastro.
+
+## 2. Padrão obrigatório
+
+- Schema privado `fechamento`: `revoke all` de `public`, `anon` e `authenticated`; RLS ligado em todas as tabelas, sem policy.
+- A página só acessa funções `security definer` em `tata_plus`, com `set search_path` fixo, `revoke` de `public` e `anon` e `grant execute` só a `authenticated`.
+- Toda função confere a página (`gov_tenho_acesso('governanca-kpis-rh-folha')`). Toda ação confere também o botão (`pode_botao('governanca-kpis-rh-folha::<botão>')`).
+- Valores em R$ só saem com `pode_ver_valores('folha')` (área nova, a cadastrar). Sem permissão, a função devolve `null`.
+- Quem fez vem do login, por gatilho (`atualizado_em`, `atualizado_por`), nunca da página. Molde em `controle-de-login-e-logs/references/registro.md`; conferir antes se o schema `registro` já existe.
+- Dinheiro em `numeric(14,2)`, percentual e pontos em `numeric`, data em `date`, competência em `text` no formato `AAAA-MM`.
+
+## 3. Etapas
+
+### Etapa 1: competências
+- **`fechamento.competencias`**: `competencia` (PK), `inicio`, `fim`, `fechada`, `fechada_em`, `fechada_por`.
+  - Período do dia 16 ao dia 15. Até outubro/2026 era de 21 a 20; novembro/2026 foi a transição (21/10 a 15/11). Períodos não podem se sobrepor.
+- **`fechamento.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
+- Função interna `competencia_aberta(competencia)`, usada por toda gravação.
+
+### Etapa 2: histórico de lotação e pontos
+- **`fechamento.unidade_de_para`**: `nome_cadastro` (PK), `unidade`.
+- **`fechamento.cargo_de_para`**: `cargo_cadastro`, `unidade`, `departamento`, `cargo_id` de `dp_rh.cargos`. O RH confere a lista antes de valer.
+- **`fechamento.lotacoes`**: `id`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `desde`, `ate` (nulo = atual), `origem`.
+  - Duas lotações da mesma pessoa não podem se sobrepor (`exclude` com `daterange`).
+  - Carga inicial: a situação de hoje. Trocas passadas entram pelo RH ou pela planilha.
+- **`fechamento.pessoa_mes`** (base do mês): `competencia`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`, `inicio`, `fim`. Única por `competencia + matricula + unidade + inicio`.
+  - É criada ao abrir a competência. Mudança no cadastro depois disso só entra se alguém atualizar a base, e nunca em mês fechado.
+
+### Etapa 3: faturamento e gorjeta
+- **`fechamento.faturamento_mes`**: `competencia`, `unidade`, `bruto`, `liquido`, `salao`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
+- **`fechamento.gorjeta_dia`**: `data`, `unidade`, `valor`. PK nas duas primeiras. Só Itaim e Pinheiros.
+- **`fechamento.presenca_dia`** (só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático.
+
+| Cadastro | Código na apuração |
+|---|---|
+| Falta | `F` |
+| Suspensão | `S` |
+| Atestado Médico | `A` |
+| Licença (maternidade, paternidade, nojo) | `L` |
+| Afastamento INSS, Suspensão de Contrato | `AF` |
+| Folga, Folga Feriado, Folga Aniversário, Banco de Horas | `FO` |
+| Trabalhou, mas esqueceu de registrar o ponto | presente |
+
+### Etapa 4: premiação
+- **`fechamento.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
+- **`fechamento.premio_metas`**: `id`, `regra_id`, `departamento`, `nome`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo), `descricao`, `ordem`.
+- **`fechamento.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
+- **`fechamento.orcamento_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
+
+### Etapa 5: lançamentos e encargos
+- **`fechamento.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `entra_bch`, `tem_encargo`, `ativo`.
+  - Iniciais: Hora extra, Feriado trabalhado, Bonificação, Banco de horas, Desconto, Falta, Adiantamento.
+- **`fechamento.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `valor` (maior que zero), `obs`.
+- **`fechamento.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
+
+### Etapa 6: resultado e histórico
+- **`fechamento.resultado_mes`** (a "foto"): `competencia`, `matricula`, `nome`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `dias`, `dias_periodo`, `admissao`, `demissao`, `gorjeta`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`, `origem` (`calculado` ou `importado`). Única por `competencia + matricula + unidade`.
+  - Mês aberto: calcula na hora. Ao fechar: grava a foto. Mês fechado: lê só a foto.
+  - Quem trocou de unidade tem uma linha em cada.
+- **`fechamento.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
+- **`fechamento.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
+- Importar os meses anteriores da planilha direto no banco, com `origem = 'importado'`. O arquivo não vai para o repositório.
+
+### Etapa 7: funções da página
+
+| Função em `tata_plus` | Uso | Botão exigido |
+|---|---|---|
+| `folha_competencias()` | Filtro e situação dos meses | — |
+| `folha_faturamento(competencia)` | Aba Faturamento | — |
+| `folha_gorjeta(competencia, unidade)` | Aba Gorjeta | — |
+| `folha_premiacao(competencia, unidade)` | Aba Premiação | — |
+| `folha_premio_gorjeta(competencia, meses)` | Aba Prêmio + Gorjeta, com histórico de 12 em 12 | — |
+| `folha_fechamento(competencia)` | Lançamentos, Fechamento e KPIs | — |
+| `folha_faturamento_salvar` | Lançar faturamento | `lancar-faturamento` |
+| `folha_gorjeta_salvar` / `_excluir` | Gorjeta do dia | `nova-gorjeta` / `excluir-gorjeta` |
+| `folha_presenca_salvar` | Presença | `editar-presenca` |
+| `folha_regra_salvar` | Regra e orçamento de pedidos | `editar-regra-premio` |
+| `folha_premio_marcar` | Resultado da meta | `editar-premio` |
+| `folha_lancamento_salvar` / `_excluir` | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
+| `folha_conferir` | Conferência | `conferir-fechamento` |
+| `folha_etapa` | Concluir ou reabrir etapa | `concluir-etapa` |
+| `folha_fechar` | Fechar o mês | `fechar-mes` |
+
+A permissão `orcamento-pedidos` ficou sem uso: apagar nesta etapa.
+
+### Etapa 8: ligar a página
+Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela acima. Manter o layout aprovado. Tirar a faixa "Rascunho" só quando a última aba estiver ligada.
+
+## 4. Regras de cálculo
+
+**As regras serão reescritas pelo usuário.** Estas são as da página hoje. As marcadas com ✔ já foram confirmadas.
+
+- **Gorjeta do dia** = valor × (1 − retenção) ÷ pontos de quem estava presente, na unidade daquele dia. O repique é dividido pelos pontos do mês. A sobra de centavos vai para a última pessoa da unidade.
+- **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período. Nunca negativo.
+- ✔ Demissão no período zera o prêmio.
+- ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
+- Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior e o atual.
+- **BCH** = banco de horas + bonificação. **Total recebido** = gorjeta + prêmio + BCH.
+- ✔ FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas. Prêmio e bonificação não têm.
+- **Média por ponto** = total da unidade ÷ soma dos pontos de prêmio do mês.
+- **12 meses** = total do mês ÷ média mensal dos 12 anteriores, sem os meses em que a pessoa não estava.
+- **Total a pagar** = fixo proporcional + gorjeta + prêmio + extras − descontos − adiantamentos, antes de INSS e IRRF da pessoa.
+
+## 5. Conferência de cada etapa
+
+1. Testar em transação desfeita (`begin … rollback`), com dados inventados.
+2. Sem login e sem acesso à página: a função recusa.
+3. Com a página e sem o botão: lê, mas não grava. Sem a área `folha`: os valores vêm `null`.
+4. Mês fechado: toda gravação é recusada.
+5. Soma das pessoas = total da unidade; gorjeta distribuída = gorjeta arrecadada líquida.
+6. Depois da importação: o total de cada mês e unidade bate com a planilha, ao centavo.
+7. Demissão, admissão e troca de unidade no meio do período: total dos meses fechados continua igual.
+
+## 6. Decisões pendentes
+
+| Decisão | Trava a etapa |
+|---|---|
+| De onde vem a data da troca de unidade: cadastro do RH ou lançamento na Folha? | 2 |
+| Quem confere a ligação entre cargos do cadastro e pontos? | 2 |
+| Os pontos podem mudar no meio do mês? | 2 |
+| Férias tiram a pessoa da divisão da gorjeta? | 3 |
+| Suspensão de Contrato conta como afastamento? | 3 |
+| Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
+| Divergências da regra: quebra de louça do Bar, limite de sacolas, valor do ponto da Tatá House, meta do TripAdvisor | 4 |
+| Desde que mês importar o histórico? | 6 |
+| Quem pode ver os valores da Folha? | 7 |
