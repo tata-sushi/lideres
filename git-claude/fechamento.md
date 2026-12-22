@@ -100,10 +100,13 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 
 - [x] **22/12** — **Unificado na Folha de Pagamento:** tudo passou para `compliance/kpis/rh/folha.html` (`governanca-kpis-rh-folha`), que mantém o Sobre e o Enviar Holerites.
   A `fechamento.html`, o card e a página no catálogo foram excluídos (`20270115_fechamento_na_folha.sql`).
+- [x] **22/12** — **Premiação: regra separada da apuração** (pedido do usuário, modelo do Controle de Escala). Em cima, "Regra do prêmio" num quadro recolhível com seções
+  (quem participa, valor do ponto, critérios e pesos, o que zera); embaixo, a tabela de apuração com uma coluna por critério. **Cada mês guarda a sua regra**: salvar vale para o mês e os próximos em aberto.
+  Botões separados: `editar-regra-premio` (regra) e `editar-premio` (apurar) — `20270116_regra_premio_botao.sql`.
 
 ### Regras provisórias no protótipo (a confirmar)
 - Gorjeta: pontos do cargo × dias/30 × valor do ponto (arrecadado ÷ pontos do mês), sem retenção.
-- Prêmio: pontos × valor do ponto × dias/30 × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja).
+- Prêmio: pontos × valor do ponto da unidade × dias/30 × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja). Mínimo de 15 dias para participar; suspensão ou pedido de demissão zeram. Critério sem nota conta zero e impede concluir a etapa.
 - Total antes de INSS/IRRF. Total que muda depois de conferido volta para "Mudou, rever". Mês só fecha com as etapas concluídas e todos conferidos.
 
 ### Antes de publicar
