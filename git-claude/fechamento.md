@@ -120,6 +120,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - Na página, a regra é só leitura. A edição abre pelo drawer (**Editar Regra do Prêmio**, `editar-regra-premio`), com todas as unidades.
   - Limites editáveis na regra: mínimo e meta de pedidos (por unidade), faltas que zeram, atestados que descontam e que zeram.
   - Saíram o mínimo de dias e o proporcional aos dias (eram exemplo e não existem na planilha). Números do código são exemplo; os reais entram pela tela ou pelo banco.
+  - **Back-end (pedido do usuário, a fazer):** a regra inteira fica no banco, por mês e unidade (valor do ponto, limites, metas, percentuais e bônus), e é alterada pela tela; nada de regra fixa no HTML. `regraExemplo()` sai junto com os dados fictícios.
   - A definir com o usuário: departamentos sem tabela própria (hoje pagam o prêmio cheio) e os pontos em que a planilha e o texto da regra divergem.
 - [x] **22/12** — Apuração do prêmio: sem blocos de departamento, lista única (maior pontuação primeiro, depois alfabética). Uma coluna por meta, juntando as de mesmo nome; célula cinza = a meta não é do departamento da pessoa; peso por departamento na dica do cabeçalho. Cargo e pontos mais próximos.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
