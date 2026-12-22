@@ -16,10 +16,10 @@ assert.deepStrictEqual([s.form.cargo, s.form.filial, s.form.depto, s.form.jornad
 let r = D.gerar(fi, cod, s.form), c = r.campos;
 // arquivo: ";", sem a posição 77, datas DD/MM/AA, horas sem ponto, maiúsculas sem acento
 const l = r.linha.split(';'), noArq = n => l[n > 77 ? n - 2 : n - 1];
-assert.strictEqual(l.length, 106);
-for (const [n, v] of [[1, '8652'], [3, 'TESTE SILVA'], [10, '2070.32'], [11, '22/12/26'], [21, 'SAO PAULO'], [24, '01/02/90'], [39, 'N'], [49, '733'], [53, '0'], [61, '0'], [66, '4400'], [68, '22000'], [76, c[76]], [78, '0'], [79, '549'], [84, 'MAE TESTE'], [99, '01/01/10'], [105, '46'], [107, '']]) assert.strictEqual(noArq(n), v, 'arquivo, posição ' + n);
+assert.strictEqual(l.length, 112);
+for (const [n, v] of [[1, '8652'], [3, 'TESTE SILVA'], [10, '2070.32'], [11, '22/12/26'], [21, 'SAO PAULO'], [24, '01/02/90'], [39, 'N'], [49, '733'], [53, '0'], [61, '0'], [66, '4400'], [68, '22000'], [76, c[76]], [78, '0'], [79, '549'], [84, 'MAE TESTE'], [99, '01/01/10'], [105, '46'], [107, ''], [108, '22/12/26'], [109, '22/12/2026'], [110, '04/01/2027'], [111, '05/01/2027'], [112, '30'], [113, '4266']]) assert.strictEqual(noArq(n), v, 'arquivo, posição ' + n);
 assert(/^[\x20-\x7e]*$/.test(r.linha));
-assert.strictEqual(D.gerar(ficha({}, Object.assign({}, base, { 'endereco.bairro': 'Centro; nº 2' })), cod, s.form).linha.split(';').length, 106);
+assert.strictEqual(D.gerar(ficha({}, Object.assign({}, base, { 'endereco.bairro': 'Centro; nº 2' })), cod, s.form).linha.split(';').length, 112);
 const esperado = { 1: '8652', 4: '12345678909', 5: '7', 6: '7', 7: '33', 8: '200', 9: '203', 10: '2070.32', 11: '22/12/2026', 12: '12345678901', 15: '22/12/2026', 17: 'Rua Exemplo', 18: '10', 19: 'a casa 2',
   21: 'São Paulo', 22: 'SP', 23: '01000000', 26: '12345', 27: '6', 31: '4266', 32: '549', 49: '7.33', 57: '6', 70: 'F', 73: '10', 74: '9', 75: 'U', 79: '549', 80: '', 83: '', 85: '1234567', 86: '8909', 87: '11999990000',
   91: '33', 92: '5345', 93: '89', 94: '30', 95: '30', 97: 'IIRGD', 99: '01/01/2010', 102: '24999', 103: '1', 104: '14', 105: '46' };
@@ -33,6 +33,10 @@ assert.deepStrictEqual([s.form.cargo, s.form.filial, s.form.vinculo, s.form.dias
 assert.strictEqual(s.dicas.cargo, undefined);
 c = D.gerar(fi, cod, Object.assign(s.form, { nacionalidade: '32' })).campos;
 assert.deepStrictEqual([c[14], c[15], c[93], c[95], c[103], c[104]], ['N', '', '', '30', '0', '']);
+assert.deepStrictEqual([c[109], c[110], c[111], c[112]], ['', '', '', '']);
+// mesmas contas do arquivo do Lugarh: 30 dias a partir de 23/12/2026
+c = D.gerar(ficha({}, base), cod, Object.assign({}, D.sugerir(ficha({}, base), cod).form, { admissao: '2026-12-23', dias1: '30', dias2: '60', codEmpregado: '227' }));
+assert.strictEqual(c.linha.split(';').slice(-10).join(';'), '1;30;60;;227;23/12/26;23/12/2026;21/01/2027;22/01/2027;30;4266'.split(';').slice(-10).join(';'));
 
 const cargo = n => D.sugerir(ficha({ cargo: n }, base), cod).form.cargo;
 for (const [n, k] of [['Cozinheiro - Refeitório PL', '238'], ['Cozinheiro JR', '132'], ['Auxiliar de Serviços Gerais PL', '216'], ['Estagiário de Nutrição', '289'], ['Analista de A&B', '']]) assert.strictEqual(cargo(n), k, n);
