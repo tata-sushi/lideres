@@ -111,6 +111,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - **Período:** do dia 16 ao dia 15 (novembro/2026 foi a transição, de 21/10 a 15/11).
   - Catálogo: `20270117_folha_faturamento_premio_gorjeta.sql`.
 - [x] **22/12** — Ajustes do Faturamento: **três unidades** (Itaim, Pinheiros e Poke - Pinheiros; a Poke não reparte gorjeta, então serviço, repique, retenção e gorjeta ficam com traço); sem cartões de KPI; só o filtro de competência; sem título no painel e sem o botão Lançar no painel (passou para o drawer, com campo de unidade no formulário); "Pedidos Delivery"; tabela por competência sem negrito, sem Total e com linhas mais baixas. Última coluna: percentual acumulado em 12 meses (mês escolhido ÷ mesmo mês do ano anterior).
+- [x] **22/12** — Gorjeta com o mesmo estilo do Faturamento (em validação pelo usuário): sem cartões de KPI, sem título e sem Lançar no painel (fica no drawer), diferenças em preto, tabelas sem negrito e mais baixas, dia a dia sem o bloco Total. Mantidos os filtros de unidade, departamento e busca.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
