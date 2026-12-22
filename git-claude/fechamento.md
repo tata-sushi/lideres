@@ -98,6 +98,9 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **22/12** — Protótipo do front: `compliance/kpis/rh/fechamento.html` (`GOV_PAGE_ID = governanca-kpis-rh-fechamento`), duplicado de `bancodehoras.html`.
   Abas: Sobre · Gorjeta · Premiação · Lançamentos · Fechamento · KPIs. Dados **fictícios**, só na memória; o bloco "DADOS DE EXEMPLO" sai na ligação com o banco.
 
+- [x] **22/12** — **Unificado na Folha de Pagamento:** tudo passou para `compliance/kpis/rh/folha.html` (`governanca-kpis-rh-folha`), que mantém o Sobre e o Enviar Holerites.
+  A `fechamento.html`, o card e a página no catálogo foram excluídos (`20270115_fechamento_na_folha.sql`).
+
 ### Regras provisórias no protótipo (a confirmar)
 - Gorjeta: pontos do cargo × dias/30 × valor do ponto (arrecadado ÷ pontos do mês), sem retenção.
 - Prêmio: pontos × valor do ponto × dias/30 × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja).
