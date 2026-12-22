@@ -1,6 +1,6 @@
 /* dominio-txt.js — TXT de importação de admissões na folha (Domínio, usado pela Cadis).
  *
- * Posições da planilha "layout_txt" da Cadis (107), escritas no formato do arquivo do Lugarh: ver linhaTxt().
+ * Posições da planilha "layout_txt" da Cadis (107) mais 6 do fim, escritas no formato do arquivo do Lugarh: ver linhaTxt().
  * Os códigos internos (cargo, jornada, depto, agência, município) ficam em dominio-codigos.json.
  *
  * Puro: não lê banco nem tela. Nada de dado de pessoa aqui.
@@ -217,6 +217,10 @@
     if (/^\d{1,3}(\.\d{3})*(,\d{1,2})?$/.test(s) || /^\d+,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
     return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s).toFixed(2) : '';
   }
+  function somaDias(br, n) {
+    var m = String(br).split('/'); if (m.length !== 3) return '';
+    return dataBr(new Date(Date.UTC(+m[2], m[1] - 1, +m[0] + n)).toISOString());
+  }
   function dataBr(s) {
     s = limpa(s);
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -225,11 +229,11 @@
   }
 
   // Escreve a linha como o arquivo do Lugarh, que a Cadis importa (12/2026): separador ";", sem a posição 77,
-  // datas DD/MM/AA, horas sem o ponto (44.00 → 4400) e texto em maiúsculas sem acento.
+  // datas DD/MM/AA (menos as do contrato de experiência, 109 a 111, com ano inteiro), horas sem o ponto (44.00 → 4400) e texto em maiúsculas sem acento.
   function linhaTxt(F) {
     return F.map(function (v, n) {
       if (n === 49 || n === 66 || n === 68) return v.replace('.', '');
-      v = v.replace(/^(\d\d\/\d\d\/)\d\d(\d\d)$/, '$1$2');
+      if (n < 109 || n > 111) v = v.replace(/^(\d\d\/\d\d\/)\d\d(\d\d)$/, '$1$2');
       return limpa(v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]|;/g, ' ')).toUpperCase();
     }).filter(function (v, n) { return n > 0 && n !== 77; }).join(';');
   }
@@ -324,7 +328,13 @@
     pos(100, ''); pos(101, '');
     pos(102, dig(x.matricula));
     pos(103, d1 ? 1 : 0); pos(104, d1 || ''); pos(105, d1 && d2 ? d2 : '');
-    pos(106, ''); pos(107, '');
+    pos(106, ''); pos(107, dig(x.codEmpregado));                    // código no eSocial = código do empregado, como no Lugarh
+    // 6 campos que o arquivo do Lugarh traz no fim e a planilha não lista. Significado deduzido dos valores e do
+    // leiaute antigo do Domínio: data_base, ini_praz_det, fim_praz_det, pro_praz_det, PAIS_NACIONALIDADE, I_SINDICATOS_CADASTRO
+    pos(108, adm);
+    pos(109, d1 ? adm : ''); pos(110, d1 ? somaDias(adm, d1 - 1) : ''); pos(111, d1 && d2 ? somaDias(adm, d1) : '');
+    pos(112, brasileiro ? BRASIL : falta('', 'País da nacionalidade (estrangeiro)'));
+    pos(113, SINDICATO);
 
     if (!x.banco && ct.conta) avisos.push('Código do banco em branco');
     if (tipoConta && !/CORR|SALARIO/.test(tipoConta)) avisos.push('Tipo de conta "' + g('bancario.tipo_conta') + '" não tem campo no leiaute');
