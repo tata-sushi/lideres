@@ -662,7 +662,7 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; }
 #view-premiacao .fat-comp .gp-cargo { text-align: left; color: var(--mid); } #pre-apur .fat-comp td.dia { text-align: center; min-width: 74px; padding-left: 4px; padding-right: 4px; }
 #pre-apur .fat-comp td.pm-na { background: var(--bg); min-width: 0; } #pre-apur .fat-comp thead th.pm-meta { white-space: normal; text-align: center; min-width: 74px; padding-left: 4px; padding-right: 4px; vertical-align: bottom; }
 #pre-apur .fat-comp th:first-child, #pre-apur .fat-comp .gp-cargo, #pre-apur .fat-comp .c { width: 1px; min-width: 0; } #pre-apur .fat-comp .gp-cargo { padding-left: 8px; padding-right: 2px; } #pre-apur .fat-comp .c { padding-left: 4px; padding-right: 4px; }
-#view-premiacao td.dia { position: relative; } #view-premiacao td.dia select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+#view-premiacao .tx-dem { color: var(--red-tx); } #view-premiacao td.dia { position: relative; } #view-premiacao td.dia select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 #view-premiacao td.dia:has(select:hover) { background: var(--bg); } #view-premiacao td.dia:has(select:focus-visible) { outline: 2px solid var(--carbon); outline-offset: -2px; }
 .pm-meta span { cursor: default; }
 #view-premiacao .fat-comp td.pm-bonus { background: #CFE6D5; color: var(--green-tx); } #view-premiacao .fat-comp td.pm-falta { background: #FFF1CC; color: #6B4A00; } #view-premiacao .fat-comp td.pm-zera { background: #F3B9B9; color: var(--red-tx); }
@@ -2523,7 +2523,7 @@ function calcular(c){
   });
   return { linhas: linhas, lojas: lojas };
 }
-/* Prêmio = (pontos × valor do ponto − metas não cumpridas + bônus) × % de dias no período. Cada meta é tudo ou nada; o que vem de faltas, atestados e pedidos sai sozinho */
+/* Prêmio = (pontos × valor do ponto − metas não cumpridas + bônus) × % de dias no período (admissão). Demissão no período zera. Cada meta é tudo ou nada; o que vem de faltas, atestados e pedidos sai sozinho */
 function metasDe(d, un, dep){ var U = d.regra.unidades[un]; return U && U.deptos[dep] || []; }
 function faixasPed(c, un, U, o){                        // até min = faixa mínima; de max em diante = máxima; entre as duas = média. Sem orçamento: null
   o = o || (ORCAMENTO[c] || {})[un]; if (!o || !o.orc) return null;
@@ -2549,7 +2549,8 @@ function apurarPremio(r, d, c){
     return { k: k, res: res, manual: m, auto: a, valor: v };
   });
   r.desc = cent(r.desc); r.bonus = cent(r.bonus);
-  r.falta = r.metas.some(function(x){ return !x.res; });
+  if (r.participa && r.saida && periodo(c).indexOf(r.saida) >= 0) r.zeraPor = 'Demissão em ' + dataBR(r.saida);   // quem sai no período perde o prêmio todo
+  r.falta = !r.zeraPor && r.metas.some(function(x){ return !x.res; });
   r.premio = r.zeraPor ? 0 : cent(Math.max(0, r.cheio - r.desc + r.bonus) * r.prop);
   r.apur = !r.participa ? 'fora' : r.zeraPor ? 'zerado' : r.falta ? 'falta' : 'ok';
 }
@@ -2865,7 +2866,7 @@ function pintarGorjeta(calc, pessoas){
       fim(function(k){ return soma(pessoas, function(r){ return enc[r.id][k]; }); }) + '</tr>', 'Ninguém neste filtro', '<th class="total-dir enc">Total</th>' + ENC.map(function(e){ return '<th class="enc">' + e[1] + '<small>' + e[2] + '</small></th>'; }).join(''));
 }
 /* ── Prêmio + Gorjeta: um bloco por unidade, uma faixa de colunas por competência e a comparação dos dois últimos meses ── */
-var ENC_VAR = { fgts: 0.08, inss: 0.275 };                // encargos sobre o total pago, como na planilha
+var ENC_VAR = { fgts: 0.08, inss: 0.275 };                // FGTS sobre o total pago; INSS só sobre gorjeta e banco de horas (prêmio e bonificação não têm)
 var PG_COLS = [['gorjeta', 'Gorjeta'], ['premio', 'Prêmio'], ['bhx', 'BH + extra'], ['variavel', 'Total recebido']], PG_CMP = ['gorjeta', 'premio', 'variavel'], _pgVista = '';
 function pintarVariavel(c){
   var ms = Object.keys(DB).filter(function(m){ return m <= c; }), por = {}, gente = {}, datas = periodo(c), ult = ms[ms.length - 1], pen = ms[ms.length - 2];
@@ -2886,12 +2887,13 @@ function pintarVariavel(c){
     var S = function(m, k){ return soma(g.filter(function(r){ return por[m][r.id]; }), function(r){ return por[m][r.id][k]; }); };
     var pts = function(m){ return g.reduce(function(a, r){ var x = por[m][r.id]; return a + (x ? x.ptP : 0); }, 0); };
     var linha = function(t, val, cls, meio){ return '<tr class="fat-sub ' + (cls || '') + '"><td class="pg-mt"></td><th scope="row">' + t + '</th><td class="c">' + (meio || '') + '</td><td></td>' + cels(val) + '</tr>'; };
-    var enc = function(q){ return function(m, k){ return cent(S(m, k) * q); }; };
+    var fgts = function(m, k){ return cent(S(m, k) * ENC_VAR.fgts); };
+    var inss = function(m, k){ return k === 'premio' ? 0 : k === 'variavel' ? cent(inss(m, 'gorjeta') + inss(m, 'bhx')) : cent(S(m, k === 'bhx' ? 'bh' : k) * ENC_VAR.inss); };
     return '<tr class="fat-gr"><td class="pg-mt"></td><th scope="rowgroup">' + escH(un) + '</th><td colspan="' + (n - 2) + '"></td></tr>' + g.map(pessoa).join('') +
       linha('Total', S, 'gp-total pg-forte', n0(pts(c))) +
       linha('Média por ponto', function(m, k){ var p = pts(m); return k === 'bhx' ? null : p ? cent(S(m, k) / p) : 0; }) +
-      linha('FGTS', enc(ENC_VAR.fgts), 'pg-enc') + linha('INSS', enc(ENC_VAR.inss)) +
-      linha('Total com encargos', function(m, k){ return cent(S(m, k) + cent(S(m, k) * ENC_VAR.fgts) + cent(S(m, k) * ENC_VAR.inss)); }, 'pg-forte'); }).join('');
+      linha('FGTS', fgts, 'pg-enc') + linha('INSS', inss) +
+      linha('Total com encargos', function(m, k){ return cent(S(m, k) + fgts(m, k) + inss(m, k)); }, 'pg-forte'); }).join('');
   var e = document.querySelector('#pg-tab .tbl-scroll'), x0 = e ? e.scrollLeft : 0, vista = c + '|' + window.innerWidth;
   $('pg-tab').innerHTML = '<div class="chart-card">' + btnInfo('pgTab') + '<div class="chart-title">Prêmio + Gorjeta</div>' + (!corpo ? '<div class="status-empty">Ninguém neste filtro</div>' :
     '<div class="tbl-scroll"><table class="fat-comp"><thead><tr><th class="pg-mt" rowspan="2">MT</th><th class="pg-nome" rowspan="2">Colaborador</th><th class="c" rowspan="2">Pontos</th><th class="c" rowspan="2">%</th>' +
@@ -2926,7 +2928,7 @@ function pintarPremio(pessoas){
         listaMeta('pi-' + r.id + '-' + k.id, k, x, r.depto + ' (todo o departamento), ' + k.nome, 'marcarMetaDep(' + r.id + ",'" + k.id + "',this.value)", ' · todo o departamento')) + '</td>'; };
   var S = function(k){ return soma(pessoas, function(r){ return r[k]; }); };
   var linhas = pessoas.slice().sort(function(a, b){ return b.ptP - a.ptP || a.nome.localeCompare(b.nome, 'pt-BR'); }).map(function(r){
-    return '<tr class="fat-sub"><th scope="row"><span tabindex="0" data-dica="' + escH(r.nome + '\nDepartamento: ' + r.depto) + '">' + escH(r.nome) + '</span></th><td class="gp-cargo">' + escH(r.cargo) + '</td><td class="c">' + n0(r.ptP) + '</td><td>' + n2(r.cheio) + '</td>' +
+    return '<tr class="fat-sub"><th scope="row"><span tabindex="0" data-dica="' + escH(r.nome + '\nDepartamento: ' + r.depto + (r.zeraPor ? '\nPerde tudo: ' + r.zeraPor : '')) + '"' + (r.zeraPor.indexOf('Demissão') ? '' : ' class="tx-dem"') + '>' + escH(r.nome) + '</span></th><td class="gp-cargo">' + escH(r.cargo) + '</td><td class="c">' + n0(r.ptP) + '</td><td>' + n2(r.cheio) + '</td>' +
       cols.map(function(c){ return r.met[c.c] ? cel(r, r.met[c.c]) : '<td class="pm-na"></td>'; }).join('') +
       '<td>' + z(r.desc) + '</td><td>' + z(r.bonus) + '</td><td>' + n0(Math.round(r.prop * 100)) + '%</td><td class="total-dir' + (r.zeraPor ? ' pm-zera' : r.falta ? ' pm-falta' : '') + '">' + n2(r.premio) + '</td></tr>'; }).join('');
   $('pre-apur').innerHTML = '<div class="chart-card">' + btnInfo('preApur') + '<div class="chart-title">Apuração do prêmio</div>' + (!pessoas.length ? '<div class="status-empty">Ninguém neste filtro</div>' :
@@ -2972,8 +2974,8 @@ var INFO = {
   gorDias: ['Gorjeta dia a dia', 'Valores em reais. O serviço de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente. Para corrigir um dia, use Lançar Gorjeta, no menu, e escolha a data. Traço = dia sem lançamento.'],
   gorApur: ['Apuração da gorjeta', 'Cada dia mostra os pontos com que a pessoa entra na divisão. Folga, falta, suspensão, atestado, licença e afastamento tiram a pessoa da divisão do dia, assim como os dias antes da admissão e depois da demissão. FO = folga, F = falta, S = suspensão, A = atestado, L = licença, AF = afastamento; verde = antes da admissão, vermelho sem letra = depois da demissão. Para mudar, toque no dia. Passe o mouse ou toque no nome para ver as datas de admissão e demissão.'],
   gorValores: ['Valores distribuídos', 'Valores em reais. Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. Total = gorjeta do mês; a soma dos dias pode diferir em centavos, por arredondamento. 13º = total ÷ 12. 1/3 férias = total ÷ 36. FGTS (8%) e INSS (26,8%) incidem sobre total + 13º + 1/3 férias. Total com encargos = soma de tudo.'],
-  pgTab: ['Prêmio + Gorjeta', 'Valores em reais, por competência, até a escolhida no filtro. Pontos e % são do mês escolhido: pontos do prêmio e quanto do prêmio a pessoa recebe pelos dias no período (admissão e demissão). BH + extra = banco de horas e bonificação, lançados em Lançamentos. Os dois últimos meses são comparados no fim; traço = sem valor no mês anterior. Média por ponto = total ÷ soma dos pontos do mês. FGTS e INSS são calculados sobre o total pago. Passe o mouse ou toque no nome para ver cargo, admissão e demissão.'],
-  preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total = (prêmio cheio − descontos + bônus) × % dias. % dias = dias na empresa ÷ dias do período; só muda com admissão ou demissão. Cada meta é tudo ou nada. Célula cinza = a meta não faz parte do departamento da pessoa; quem não tem meta na regra recebe o prêmio cheio. OK = cumpriu; ? = falta apurar (não desconta até ser marcada). Faltas, suspensões e atestados vêm da Apuração da Gorjeta e podem ser corrigidos na própria célula. Meta de departamento (louça, notas, sacolas) marcada em uma pessoa vale para o departamento todo. Os pedidos vêm do Faturamento e são comparados com as faixas do orçamento de pedidos, que fica na edição da regra. "Perde tudo" zera o prêmio do mês, inclusive o bônus.'],
+  pgTab: ['Prêmio + Gorjeta', 'Valores em reais, por competência, até a escolhida no filtro. Pontos e % são do mês escolhido: pontos do prêmio e quanto do prêmio a pessoa recebe pelos dias no período (admissão e demissão). BH + extra = banco de horas e bonificação, lançados em Lançamentos. Os dois últimos meses são comparados no fim; traço = sem valor no mês anterior. Média por ponto = total ÷ soma dos pontos do mês. FGTS sobre o total pago; INSS só sobre gorjeta e banco de horas (prêmio e bonificação não têm). Quem é demitido no período perde o prêmio. Passe o mouse ou toque no nome para ver cargo, admissão e demissão.'],
+  preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total = (prêmio cheio − descontos + bônus) × % dias. % dias = dias na empresa ÷ dias do período. Quem é demitido no período perde o prêmio todo. Cada meta é tudo ou nada. Célula cinza = a meta não faz parte do departamento da pessoa; quem não tem meta na regra recebe o prêmio cheio. OK = cumpriu; ? = falta apurar (não desconta até ser marcada). Faltas, suspensões e atestados vêm da Apuração da Gorjeta e podem ser corrigidos na própria célula. Meta de departamento (louça, notas, sacolas) marcada em uma pessoa vale para o departamento todo. Os pedidos vêm do Faturamento e são comparados com as faixas do orçamento de pedidos, que fica na edição da regra. "Perde tudo" zera o prêmio do mês, inclusive o bônus.'],
   lanc: ['Lançamentos', 'Tudo que soma ou desconta além do fixo, da gorjeta e do prêmio.'],
   fecEtapas: ['Etapas do mês', 'Etapa concluída trava a edição do módulo. O mês só fecha com as três etapas concluídas e todos os colaboradores conferidos.'],
   'g-comp': ['Composição do mês', 'Quanto cada parte representa. Descontos e adiantamentos saem do total.'],
