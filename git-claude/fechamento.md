@@ -125,6 +125,9 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - A definir com o usuário: departamentos sem tabela própria (hoje pagam o prêmio cheio) e os pontos em que a planilha e o texto da regra divergem.
 - [x] **22/12** — Apuração do prêmio: sem blocos de departamento, lista única (maior pontuação primeiro, depois alfabética). Uma coluna por meta, juntando as de mesmo nome; célula cinza = a meta não é do departamento da pessoa; peso por departamento na dica do cabeçalho. Cargo e pontos mais próximos.
 - [x] **22/12** — **Orçamento de pedidos** passou para dentro de **Editar Regra do Prêmio**, como seção da unidade escolhida (percentuais, ano e grade mensal), com um só Salvar. Saiu o botão próprio do drawer. A permissão `orcamento-pedidos` ficou no banco sem uso: apagar na etapa do back-end.
+- [x] **22/12** — **Prêmio + Gorjeta** refeita como na planilha: um bloco por unidade, nomes em ordem alfabética, e por competência Gorjeta, Prêmio, BH + extra (banco de horas e bonificação) e Total recebido; no fim, a comparação dos dois últimos meses. Cada bloco fecha com Total, Média por ponto (total ÷ soma dos pontos do prêmio), FGTS, INSS e Total com encargos. Saíram os cartões e as três tabelas antigas.
+  - O prêmio passou a ser proporcional aos dias na empresa no período (conferido na planilha), com a coluna % dias na Apuração do prêmio.
+  - A confirmar: INSS 27,5% aqui × 26,8% na Gorjeta; quem é demitido no período perde o prêmio?; quadro de faturamento do delivery × bônus.
 - [ ] A planilha também tem, para etapas futuras: provisão e parcelas da mudança de período, redistribuição de rescisões, 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
