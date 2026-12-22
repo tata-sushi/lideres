@@ -44,7 +44,7 @@ Regras:
 
 ## 2. Padrão obrigatório
 
-- Schema privado `fechamento`: `revoke all` de `public`, `anon` e `authenticated`; RLS ligado em todas as tabelas, sem policy.
+- Schema privado `fechamento_folha`: `revoke all` de `public`, `anon` e `authenticated`; RLS ligado em todas as tabelas, sem policy.
 - A página só acessa funções `security definer` em `tata_plus`, com `set search_path` fixo, `revoke` de `public` e `anon` e `grant execute` só a `authenticated`.
 - Toda função confere a página (`gov_tenho_acesso('governanca-kpis-rh-folha')`). Toda ação confere também o botão (`pode_botao('governanca-kpis-rh-folha::<botão>')`).
 - Valores em R$ só saem com `pode_ver_valores('folha')` (área nova, a cadastrar). Sem permissão, a função devolve `null`.
@@ -54,24 +54,24 @@ Regras:
 ## 3. Etapas
 
 ### Etapa 1: competências
-- **`fechamento.competencias`**: `competencia` (PK), `inicio`, `fim`, `fechada`, `fechada_em`, `fechada_por`.
+- **`fechamento_folha.competencias`**: `competencia` (PK), `inicio`, `fim`, `fechada`, `fechada_em`, `fechada_por`.
   - Período do dia 16 ao dia 15. Até outubro/2026 era de 21 a 20; novembro/2026 foi a transição (21/10 a 15/11). Períodos não podem se sobrepor.
-- **`fechamento.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
+- **`fechamento_folha.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
 - Função interna `competencia_aberta(competencia)`, usada por toda gravação.
 
 ### Etapa 2: histórico de lotação e pontos
-- **`fechamento.unidade_de_para`**: `nome_cadastro` (PK), `unidade`.
-- **`fechamento.cargo_de_para`**: `cargo_cadastro`, `unidade`, `departamento`, `cargo_id` de `dp_rh.cargos`. O RH confere a lista antes de valer.
-- **`fechamento.lotacoes`**: `id`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `desde`, `ate` (nulo = atual), `origem`.
+- **`fechamento_folha.unidade_de_para`**: `nome_cadastro` (PK), `unidade`.
+- **`fechamento_folha.cargo_de_para`**: `cargo_cadastro`, `unidade`, `departamento`, `cargo_id` de `dp_rh.cargos`. O RH confere a lista antes de valer.
+- **`fechamento_folha.lotacoes`**: `id`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `desde`, `ate` (nulo = atual), `origem`.
   - Duas lotações da mesma pessoa não podem se sobrepor (`exclude` com `daterange`).
   - Carga inicial: a situação de hoje. Trocas passadas entram pelo RH ou pela planilha.
-- **`fechamento.pessoa_mes`** (base do mês): `competencia`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`, `inicio`, `fim`. Única por `competencia + matricula + unidade + inicio`.
+- **`fechamento_folha.pessoa_mes`** (base do mês): `competencia`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`, `inicio`, `fim`. Única por `competencia + matricula + unidade + inicio`.
   - É criada ao abrir a competência. Mudança no cadastro depois disso só entra se alguém atualizar a base, e nunca em mês fechado.
 
 ### Etapa 3: faturamento e gorjeta
-- **`fechamento.faturamento_mes`**: `competencia`, `unidade`, `bruto`, `liquido`, `salao`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
-- **`fechamento.gorjeta_dia`**: `data`, `unidade`, `valor`. PK nas duas primeiras. Só Itaim e Pinheiros.
-- **`fechamento.presenca_dia`** (só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático.
+- **`fechamento_folha.faturamento_mes`**: `competencia`, `unidade`, `bruto`, `liquido`, `salao`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
+- **`fechamento_folha.gorjeta_dia`**: `data`, `unidade`, `valor`. PK nas duas primeiras. Só Itaim e Pinheiros.
+- **`fechamento_folha.presenca_dia`** (só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático.
 
 | Cadastro | Código na apuração |
 |---|---|
@@ -84,23 +84,23 @@ Regras:
 | Trabalhou, mas esqueceu de registrar o ponto | presente |
 
 ### Etapa 4: premiação
-- **`fechamento.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
-- **`fechamento.premio_metas`**: `id`, `regra_id`, `departamento`, `nome`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo), `descricao`, `ordem`.
-- **`fechamento.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
-- **`fechamento.orcamento_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
+- **`fechamento_folha.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
+- **`fechamento_folha.premio_metas`**: `id`, `regra_id`, `departamento`, `nome`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo), `descricao`, `ordem`.
+- **`fechamento_folha.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
+- **`fechamento_folha.orcamento_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
 
 ### Etapa 5: lançamentos e encargos
-- **`fechamento.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `entra_bch`, `tem_encargo`, `ativo`.
+- **`fechamento_folha.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `entra_bch`, `tem_encargo`, `ativo`.
   - Iniciais: Hora extra, Feriado trabalhado, Bonificação, Banco de horas, Desconto, Falta, Adiantamento.
-- **`fechamento.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `valor` (maior que zero), `obs`.
-- **`fechamento.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
+- **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `valor` (maior que zero), `obs`.
+- **`fechamento_folha.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
 
 ### Etapa 6: resultado e histórico
-- **`fechamento.resultado_mes`** (a "foto"): `competencia`, `matricula`, `nome`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `dias`, `dias_periodo`, `admissao`, `demissao`, `gorjeta`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`, `origem` (`calculado` ou `importado`). Única por `competencia + matricula + unidade`.
+- **`fechamento_folha.resultado_mes`** (a "foto"): `competencia`, `matricula`, `nome`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `dias`, `dias_periodo`, `admissao`, `demissao`, `gorjeta`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`, `origem` (`calculado` ou `importado`). Única por `competencia + matricula + unidade`.
   - Mês aberto: calcula na hora. Ao fechar: grava a foto. Mês fechado: lê só a foto.
   - Quem trocou de unidade tem uma linha em cada.
-- **`fechamento.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
-- **`fechamento.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
+- **`fechamento_folha.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
+- **`fechamento_folha.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
 - Importar os meses anteriores da planilha direto no banco, com `origem = 'importado'`. O arquivo não vai para o repositório.
 
 ### Etapa 7: funções da página
