@@ -1,4 +1,4 @@
-# Esquema de Fechamento — schema `fechamento` (Supabase)
+# Esquema de Fechamento — schema `fechamento_folha` (Supabase)
 
 > **Documento vivo.** Atualizado a cada etapa. **Nada é criado/alterado no banco sem "cria"/"ok" explícito do usuário.**
 > Projeto longo, tocado **parte por parte**, no ritmo do usuário. Ele entrega cada pedaço; a gente estrutura junto.
@@ -10,7 +10,7 @@ Branch de trabalho: `claude/sopa-esquema-fechamento-cmpqj1`.
 
 ## 0. Objetivo
 
-Criar um schema **`fechamento`** que consolide o que já existe no banco (RH: cargos, pontos, colaboradores)
+Criar um schema **`fechamento_folha`** que consolide o que já existe no banco (RH: cargos, pontos, colaboradores)
 **+** o financeiro, para montar o **fechamento mensal** de cada colaborador:
 
 ```
@@ -28,7 +28,7 @@ salário fixo + gorjeta + prêmio + extras − descontos − adiantamentos = lí
 
 ## 2. Padrão de arquitetura (herdado do projeto — ver `migracao.md`)
 
-- **Tabela** de dados fica em **schema privado** (`fechamento`) — o front **não** acessa direto.
+- **Tabela** de dados fica em **schema privado** (`fechamento_folha`) — o front **não** acessa direto.
 - **Leitura/escrita do front** passa por **RPC `SECURITY DEFINER` em `tata_plus`** (`grant execute` só a `authenticated`, `revoke` de `public`/`anon`). **Nada de tabela em `tata_plus`.** RPC anônima (form público) vai no `public`.
 - **Dashboard agrega no servidor** (a RPC devolve o resumo/net, poucas linhas). Nunca baixa a tabela inteira pra somar no front (teto de linhas do PostgREST).
 - **Auditoria:** RPC de escrita carimba `criado_por` via `tata_plus.minha_matricula()` (não confia no front). `created_at timestamptz default now()`.
@@ -39,7 +39,7 @@ salário fixo + gorjeta + prêmio + extras − descontos − adiantamentos = lí
 
 | # | Decisão | Detalhe |
 |---|---------|---------|
-| 1 | **Schema novo: `fechamento`** | schema dedicado (privado), no padrão de `operacao`/`manutencao` |
+| 1 | **Schema novo: `fechamento_folha`** | schema dedicado (privado), no padrão de `operacao`/`manutencao` |
 | 2 | **Gorjeta lançada dia a dia por loja** | usuário digita o valor por dia/loja; o sistema soma no mês e calcula o valor do ponto |
 | 3 | **Folha com catálogo de tipos flexível** | `folha_tipos` (várias categorias, o usuário cria as que quiser) + `folha_lancamentos`. Categorias iniciais: Adiantamento/Vale, Descontos, Hora extra/Extra, Prêmio/Bonificação — e outras a criar |
 | 4 | **Faturamento entra, mas é coadjuvante** | base secundária no mesmo schema; não é o foco |
@@ -69,11 +69,11 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 
 > Ainda **não criado**. Só o desenho inicial pra guiar a conversa.
 
-- **`fechamento.gorjeta_diaria`** — `data` · `loja` · `valor` · `pedidos_ifood` → alimenta o cálculo mensal do valor do ponto.
-- **`fechamento.folha_tipos`** — catálogo: `nome`, `sentido` (entrada/saída), ativo.
-- **`fechamento.folha_lancamentos`** — `matricula` · `competencia` · `tipo_id` · `valor` · obs.
-- **`fechamento.faturamento_diario`** — `data` · `loja` · `valor` (base secundária).
-- **`fechamento.fechamento_mensal`** — consolidado por colaborador/competência (fixo + gorjeta + prêmio + extras − descontos − vales = líquido).
+- **`fechamento_folha.gorjeta_diaria`** — `data` · `loja` · `valor` · `pedidos_ifood` → alimenta o cálculo mensal do valor do ponto.
+- **`fechamento_folha.folha_tipos`** — catálogo: `nome`, `sentido` (entrada/saída), ativo.
+- **`fechamento_folha.folha_lancamentos`** — `matricula` · `competencia` · `tipo_id` · `valor` · obs.
+- **`fechamento_folha.faturamento_diario`** — `data` · `loja` · `valor` (base secundária).
+- **`fechamento_folha.fechamento_mensal`** — consolidado por colaborador/competência (fixo + gorjeta + prêmio + extras − descontos − vales = líquido).
 
 ---
 
@@ -92,7 +92,9 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 
 - [x] **20/08** — Levantamento do banco: schemas, referências de RH (cargos/pontos/colaboradores), lojas. Nenhuma tabela de gorjeta/folha/fechamento existe ainda.
 - [x] **20/08** — Decisões 1–4 travadas com o usuário. Documento vivo criado.
-- [ ] Criar schema `fechamento` (vazio).
+- [x] **22/12** — Nome do schema definido pelo usuário: **`fechamento_folha`** (antes, `fechamento`). Roteiro das tabelas: `folha-base-de-dados.md`.
+- [x] **22/12** — A tabela dos pedidos (Etapa 4) passa a se chamar **`meta_pedidos`** (antes, `orcamento_pedidos`), a pedido do usuário.
+- [x] **22/12** — **Etapa 1 criada no banco** com o "cria" do usuário (`20270119_folha_competencias.sql`): `competencias`, `etapas` e a trava de mês fechado no `fechamento_folha`; histórico de quem fez em `registro.movimentacoes`. Novembro/2026, dezembro/2026 e janeiro/2027 abertos. Testada em transação desfeita (41 de 41).
 - [ ] Tabelas, uma a uma, conforme definido.
 - [x] **22/12** — O Prêmio 2027 entra no mesmo processo do fechamento. Ordem definida pelo usuário: **front → back-end → base de dados**.
 - [x] **22/12** — Protótipo do front: `compliance/kpis/rh/fechamento.html` (`GOV_PAGE_ID = governanca-kpis-rh-fechamento`), duplicado de `bancodehoras.html`.
