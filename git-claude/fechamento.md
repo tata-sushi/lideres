@@ -130,7 +130,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - Cada unidade tem dois quadros: pessoas (com Total em carbon e Média por ponto) e encargos. As colunas têm a mesma largura e os quadros rolam juntos.
   - **Histórico:** mostra as 3 últimas competências; "Ver mais", no cabeçalho do primeiro mês à esquerda, abre mais 12 a cada toque ("Esconder" volta às 3). Cada mês fica na unidade em que a pessoa estava (lista `TROCAS`; quem trocou no meio do período tem o valor dividido pelos dias). Quem saiu em meses anteriores fica somado em "Desligados" ou "Transferidos", acima do Total, com botão para abrir os nomes. Fechamento e KPIs seguem com uma linha por pessoa, na unidade em que terminou o mês.
   - Para o back-end: gravar por competência a unidade, o cargo, os pontos e os valores de cada pessoa; a transferência precisa de data. Falta definir de onde ela vem (cadastro de movimentações?).
-  - No fim, quadro "Total geral das unidades": total e total com encargos de todas as unidades do filtro (some quando só há uma).
+  - No fim, quadro "Geral das unidades": total e total com encargos de todas as unidades do filtro (some quando só há uma).
   - Última coluna: total do mês × média mensal dos 12 meses anteriores (ou dos que existirem; meses em que a pessoa não estava ficam fora).
   - Sem matrícula. Linha vertical escura separa as seções (nome, pontos, competências, comparação); clara, as colunas de dentro.
   - Definido: FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas (prêmio e bonificação não têm); demissão no período zera o prêmio; quadro de faturamento do delivery × bônus não entra.
