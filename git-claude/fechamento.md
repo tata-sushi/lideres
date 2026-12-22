@@ -94,3 +94,16 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **20/08** — Decisões 1–4 travadas com o usuário. Documento vivo criado.
 - [ ] Criar schema `fechamento` (vazio).
 - [ ] Tabelas, uma a uma, conforme definido.
+- [x] **22/12** — O Prêmio 2027 entra no mesmo processo do fechamento. Ordem definida pelo usuário: **front → back-end → base de dados**.
+- [x] **22/12** — Protótipo do front: `compliance/kpis/rh/fechamento.html` (`GOV_PAGE_ID = governanca-kpis-rh-fechamento`), duplicado de `bancodehoras.html`.
+  Abas: Sobre · Gorjeta · Premiação · Lançamentos · Fechamento · KPIs. Dados **fictícios**, só na memória; o bloco "DADOS DE EXEMPLO" sai na ligação com o banco.
+
+### Regras provisórias no protótipo (a confirmar)
+- Gorjeta: pontos do cargo × dias/30 × valor do ponto (arrecadado ÷ pontos do mês), sem retenção.
+- Prêmio: pontos × valor do ponto × dias/30 × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja).
+- Total antes de INSS/IRRF. Total que muda depois de conferido volta para "Mudou, rever". Mês só fecha com as etapas concluídas e todos conferidos.
+
+### Antes de publicar
+- [ ] Cadastrar a página, as abas e os botões no catálogo de acessos (`governanca_paginas` / `governanca_abas`).
+- [ ] Criar o card no menu do RH.
+- [ ] Valores em R$ mascarados no servidor (nível Valor); cálculo no servidor, não na página.
