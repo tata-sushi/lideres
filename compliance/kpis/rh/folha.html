@@ -580,6 +580,30 @@ body.has-flow-fullscreen .page > * { transform:none !important; animation:none !
 .dashboard { font-size: 14px; }
 /* Faturamento é por unidade: filtro de departamento, busca e contagem de pessoas não se aplicam */
 body[data-view="faturamento"] div:has(> #f-depto), body[data-view="faturamento"] div:has(> #f-busca), body[data-view="faturamento"] .results-count { display: none; }
+/* Painel do faturamento: um cartão por unidade, em carrossel (2 por vez no computador, 1 no celular) */
+.car-topo { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
+.car-topo .car-tit { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.car-topo .car-pos { font-size: 12px; color: var(--mid); white-space: nowrap; }
+.car { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-bottom: 12px; }
+.car::-webkit-scrollbar { display: none; }
+.car > .fat-card { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 10px; }
+@media (min-width: 900px) { .car > .fat-card { flex-basis: calc(50% - 6px); } .car > .fat-card:only-child { flex-basis: 100%; } }
+.fat-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; margin-bottom: 6px; }
+.fat-nome { font-size: 15px; font-weight: 700; color: var(--text); }
+.fat-tb { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fat-tb th { font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 400; letter-spacing: .3px; text-transform: uppercase; color: var(--mid); text-align: right; padding: 6px 0 6px 8px; border-bottom: 2px solid var(--carbon); vertical-align: bottom; }
+.fat-tb th small { display: block; font-size: 9px; color: var(--muted); text-transform: none; white-space: nowrap; }
+.fat-tb td { text-align: right; padding: 9px 0 9px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; color: var(--mid); }
+.fat-tb th:first-child, .fat-tb td:first-child { text-align: left; padding-left: 0; white-space: normal; color: var(--text); }
+.fat-tb tr:last-child td { border-bottom: none; }
+.fat-tb tr.dest td { font-weight: 700; color: var(--text); }
+.fat-tb .num { color: var(--text); }
+.fat-tb small.sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+.var-pos { color: var(--green); font-weight: 600; } .var-neg { color: var(--red); font-weight: 600; } .var-nada { color: var(--muted); }
+.cel-var { display: block; font-size: 11px; line-height: 1.3; }
+table.mini tr.linha-total td { font-weight: 700; border-top: 2px solid var(--carbon); }
+@media (max-width: 767px) { #fatComp th[data-col="loja"] { width: 92px !important; } }
+#fatComp thead th[data-col="loja"], #fatComp tbody td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
 .pres-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px 8px; }
 /* REGRA num quadro só, com seções recolhíveis — mesmo modelo da regra do Controle de Escala (escalas.html, .el-regra-card) */
 .rg-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 16px; margin-bottom: 12px; }
@@ -1301,9 +1325,9 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 </div><!-- /view-sobre -->
 
 <div class="dash-view" id="view-faturamento"><div class="dashboard">
-  <div class="dash-subtabs" data-grupo="faturamento"></div>
-  <div class="sub-view" id="sub-fat-uni"></div>
-  <div class="sub-view" id="sub-fat-comp"></div>
+  <div id="fat-painel"></div>
+  <div class="dash-subtabs" id="fat-ind"></div>
+  <div id="sub-fat-comp"></div>
 </div></div>
 <div class="dash-view" id="view-gorjeta"><div class="dashboard">
   <div class="dash-subtabs" data-grupo="gorjeta"></div>
@@ -2267,15 +2291,15 @@ var PESSOAS = [
   ['Atendente', 'Poke - Pinheiros', 'Atendimento', 1900, 0, 5], ['Líder de loja', 'Poke - Pinheiros', 'Liderança', 2800, 0, 9],
   ['Cozinheiro', 'Tatá House Itaim', 'Cozinha', 2400, 0, 5], ['Assistente', 'Administrativo', 'Administrativo', 2600, 0, 4]
 ].map(function(p, i){ return { id: i + 1, nome: 'Colaborador ' + ('0' + (i + 1)).slice(-2), cargo: p[0], unidade: p[1], depto: p[2], fixo: p[3], ptG: p[4], ptP: p[5] }; });
-// Período do fechamento: do dia 16 do mês anterior ao dia 15. Novembro/2026 foi a transição (começou em 21/10).
+// Período do fechamento: do dia 16 do mês anterior ao dia 15 (até outubro/2026 era de 21 a 20). Novembro/2026 foi a transição (começou em 21/10).
 var INICIO_ESPECIAL = { '2026-11': '2026-10-21' };
 function iso(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function dataDe(s){ var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
 var _periodo = {};
 function periodo(c){                                   // lista das datas do período da competência
   if (_periodo[c]) return _periodo[c];
-  var p = c.split('-'), d = INICIO_ESPECIAL[c] ? dataDe(INICIO_ESPECIAL[c]) : new Date(+p[0], +p[1] - 2, 16), l = [];
-  for (; iso(d) <= c + '-15'; d.setDate(d.getDate() + 1)) l.push(iso(d));
+  var p = c.split('-'), antigo = c < '2026-11', d = INICIO_ESPECIAL[c] ? dataDe(INICIO_ESPECIAL[c]) : new Date(+p[0], +p[1] - 2, antigo ? 21 : 16), l = [];
+  for (; iso(d) <= c + (antigo ? '-20' : '-15'); d.setDate(d.getDate() + 1)) l.push(iso(d));
   return (_periodo[c] = l);
 }
 var DB = {};
@@ -2301,6 +2325,15 @@ var DB = {};
   DB[comp] = { gorjeta: gor, lancamentos: lan, ating: ating, regra: regraExemplo(), fat: fat, falta: falta, admissao: admissao, saida: saida, conferidos: {}, seq: seq, fechada: fechada,
                etapas: { gorjeta: fechada, premiacao: fechada, lancamentos: fechada } };
 });
+// Faturamento dos meses anteriores ao primeiro fechamento feito aqui (nov/2025 a out/2026)
+var FAT_ANTES = {};
+for (var _i = 0; _i < 12; _i++) (function(i){
+  var a = new Date(2025, 10 + i, 1), c = iso(a).slice(0, 7), onda = [0, 14, 6, -8, -3, 2, 5, 3, -4, 1, 4, 7][i] / 100; FAT_ANTES[c] = {};
+  LOJAS_GORJETA.forEach(function(l, j){
+    var b = Math.round((j ? 172000 : 286000) * (1 + onda + (j ? i * 0.004 : 0))), s = Math.round(b * 0.8), v = Math.round(s * 0.072);
+    FAT_ANTES[c][l] = { bruto: b, liquido: Math.round(b * 0.95), salao: s, servico: v, repique: 0, retencao: 30, total: Math.round(v * 0.7), pedidos: Math.round((j ? 520 : 880) * (1 + onda)) };
+  });
+})(_i);
 /* ══ FIM DOS DADOS DE EXEMPLO ══ */
 
 var MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -2412,9 +2445,10 @@ TabelaOrg.prototype.verMais = function(){ this.todos = true; this.pinta(); };
 TabelaOrg.prototype.pinta = function(){
   var o = this.o, tb = document.getElementById(o.corpo); if (!tb) return;
   var lista = this.todos ? this.rows : this.rows.slice(0, o.n);
-  tb.innerHTML = lista.length ? lista.map(o.linha).join('') : '<tr><td colspan="' + o.colspan + '"><div class="status-empty">' + o.vazio + '</div></td></tr>';
+  var fim = lista.length && this.fim ? [this.fim] : [];     // linha de total: sempre no fim, fora da ordenação
+  tb.innerHTML = lista.length ? lista.map(o.linha).join('') + fim.map(function(r){ return o.linha(r).replace('<tr>', '<tr class="linha-total">'); }).join('') : '<tr><td colspan="' + o.colspan + '"><div class="status-empty">' + o.vazio + '</div></td></tr>';
   var cc = o.cartoes && document.getElementById(o.cartoes);   // celular: mesma lista, em cartões
-  if (cc) cc.innerHTML = lista.length ? lista.map(o.cartao).join('') : '<div class="status-empty">' + o.vazio + '</div>';
+  if (cc) cc.innerHTML = lista.length ? lista.concat(fim).map(o.cartao).join('') : '<div class="status-empty">' + o.vazio + '</div>';
   var w = document.getElementById(o.mais), resto = this.rows.length - o.n;
   if (w) { w.style.display = (!this.todos && resto > 0) ? 'block' : 'none'; var b = w.querySelector('button'); if (b) b.textContent = 'Ver mais (' + resto + ')'; }
 };
@@ -2472,8 +2506,8 @@ function btnInfo(k){ return '<button class="chart-info-btn" onclick="abrirInfo(\
 var TAB = {};
 function criarTabela(id, alvo, o){
   var temAcao = !!o.acoes, largura = o.cols.reduce(function(a, c){ return a + c.w; }, temAcao ? o.wAcoes || 90 : 0);
-  $(alvo).innerHTML = '<div class="chart-card card-tabela">' + btnInfo(id) + '<div class="chart-title">' + o.titulo + '</div>' +
-    '<div class="tcards" id="' + id + '-cards"></div><div class="tbl-scroll tem-cartoes"><table class="mini tbl-org" id="' + id + '" style="min-width:' + largura + 'px"><thead><tr>' +
+  $(alvo).innerHTML = '<div class="chart-card' + (o.semCartoes ? '' : ' card-tabela') + '">' + btnInfo(id) + '<div class="chart-title">' + o.titulo + '</div>' +
+    '' + (o.semCartoes ? '' : '<div class="tcards" id="' + id + '-cards"></div>') + '<div class="tbl-scroll' + (o.semCartoes ? '' : ' tem-cartoes') + '"><table class="mini tbl-org" id="' + id + '" style="min-width:' + largura + 'px"><thead><tr>' +
     o.cols.map(function(c){ return '<th data-col="' + c.k + '" class="th-sort" style="width:' + c.w + 'px" onclick="TAB[\'' + id + '\'].ordenar(\'' + c.k + '\')">' + c.t + ' <span class="sort-arrow" data-sa="' + c.k + '">↕</span></th>'; }).join('') +
     (temAcao ? '<th class="th-acoes" style="width:' + (o.wAcoes || 90) + 'px">Ações</th>' : '') + '</tr></thead><tbody id="' + id + '-tb"></tbody></table></div>' +
     '<div class="ver-mais-wrap" id="' + id + '-mais" style="display:none"><button class="btn btn--primary" onclick="TAB[\'' + id + '\'].verMais()">Ver mais</button></div></div>';
@@ -2515,13 +2549,6 @@ function tabelaPremio(){
 }
 function montarTabelas(){
   var pc = function(v){ return n0(v) + '%'; }, C_LOJA = { k: 'loja', t: 'Unidade', w: 130 };
-  criarTabela('fatUni', 'sub-fat-uni', { titulo: 'Faturamento por unidade', vazio: 'Unidade sem faturamento de gorjeta', wAcoes: 70, cols: [
-    C_LOJA, cR('bruto', 'Bruto', 115, rsK), cR('liquido', 'Líquido', 115, rsK), cR('salao', 'Salão', 110, rsK), cR('servico', 'Serviço', 105, rsK), cR('pctServico', '% do salão', 95, pc),
-    cR('repique', 'Repique', 95, rsZ), cR('retencao', 'Retenção', 90, pc), cR('total', 'Gorjeta', 105, rsK), cR('pedidos', 'Pedidos', 90, n0)],
-    acoes: function(r){ return travado('gorjeta') ? [] : [{ i: 'editar', t: 'Lançar', slug: 'lancar-faturamento', f: 'abrirFat(\'' + r.loja + '\')' }]; } });
-  criarTabela('fatComp', 'sub-fat-comp', { titulo: 'Comparação com o mês anterior', vazio: 'Sem mês anterior para comparar', cols: [
-    { k: 'nome', t: 'Indicador', w: 240 }, { k: 'loja', t: 'Unidade', w: 150 }, { k: 'atual', t: 'Mês', w: 150, cls: 'r', h: function(r){ return '<span class="num">' + r.f(r.atual) + '</span>'; } },
-    { k: 'ant', t: 'Mês anterior', w: 150, cls: 'r', h: function(r){ return r.f(r.ant); } }, { k: 'dif', t: 'Diferença', w: 120, cls: 'r', h: function(r){ return dif(r.dif); } }] });
   criarTabela('gorLoja', 'sub-gor-loja', { titulo: 'Gorjeta por unidade', vazio: 'Só Itaim e Pinheiros repartem gorjeta', cols: [
     C_LOJA, cR('servico', 'Serviço', 130), cR('retencao', 'Retenção', 100, pc), cR('total', 'A distribuir', 130), { k: 'pessoas', t: 'Pessoas', w: 90, cls: 'c' },
     { k: 'lancados', t: 'Dias lançados', w: 120, cls: 'c' }, cR('mediaPonto', 'Ponto no mês', 130)],
@@ -2572,9 +2599,8 @@ function montarTabelas(){
 }
 
 /* ══ TELA ══ */
-var ABA = 'sobre', SUB = { faturamento: 'fat-uni', gorjeta: 'gor-loja', 'premio-gorjeta': 'pg-pessoa', fechamento: 'fec-pessoa' };
-var SUBS = { faturamento: [['fat-uni', 'Por unidade'], ['fat-comp', 'Comparação']],
-             gorjeta: [['gor-loja', 'Por unidade'], ['gor-dia', 'Dia a dia'], ['gor-pres', 'Presença'], ['gor-rateio', 'Por colaborador']],
+var ABA = 'sobre', SUB = { gorjeta: 'gor-loja', 'premio-gorjeta': 'pg-pessoa', fechamento: 'fec-pessoa' };
+var SUBS = { gorjeta: [['gor-loja', 'Por unidade'], ['gor-dia', 'Dia a dia'], ['gor-pres', 'Presença'], ['gor-rateio', 'Por colaborador']],
              'premio-gorjeta': [['pg-pessoa', 'Por colaborador'], ['pg-uni', 'Por unidade'], ['pg-mes', 'Mês a mês']],
              fechamento: [['fec-pessoa', 'Por colaborador'], ['fec-etapas', 'Etapas']] };
 function setTab(t){
@@ -2611,9 +2637,7 @@ function render(){
   if (calcAnt) calcAnt.linhas.forEach(function(r){ antes[r.id] = r.variavel; });
   L.forEach(function(r){ r.ant = antes[r.id] || 0; r.dif = variacao(r.variavel, r.ant); });
   lojas.forEach(function(l){ l.mediaPonto = l.ptsMes ? l.total / l.ptsMes * periodo(c).length : 0; });
-  TAB.fatUni.dados(lojas);
-  var IND = [['bruto', 'Faturamento bruto', rsK], ['liquido', 'Faturamento líquido', rsK], ['salao', 'Líquido do salão', rsK], ['servico', 'Valor do serviço', rsK], ['repique', 'Repique', rsK], ['total', 'Gorjeta a distribuir', rsK], ['pedidos', 'Pedidos', n0]];
-  TAB.fatComp.dados(!calcAnt ? [] : [].concat.apply([], lojas.map(function(l){ var a = calcAnt.lojas[l.loja]; return IND.map(function(i){ return { nome: i[1], loja: l.loja, f: i[2], atual: l[i[0]], ant: a[i[0]], dif: variacao(l[i[0]], a[i[0]]) }; }); })));
+  pintarFaturamento(calc);
   TAB.gorLoja.dados(lojas); TAB.gorPres.dados(comG); TAB.gorRateio.dados(comG);
   TAB.gorDia.dados([].concat.apply([], lojas.map(function(l){ return l.dias; })).sort(function(a, b){ return a.data === b.data ? (a.loja < b.loja ? -1 : 1) : a.data < b.data ? -1 : 1; }));
   TAB.pgPessoa.dados(L);
@@ -2626,7 +2650,7 @@ function render(){
   pintarSubs();
 
   if (ABA === 'faturamento') {
-    var sl = function(k){ return soma(lojas, function(l){ return l[k]; }); }, sa = function(k){ return calcAnt ? soma(lojas, function(l){ return calcAnt.lojas[l.loja][k]; }) : 0; };
+    var ls = lojas.map(function(l){ return l.loja; }), sl = function(k){ return soma(ls, function(l){ return fatDe(c, l, calc)[k]; }); }, sa = function(k){ return soma(ls, function(l){ return (fatDe(mesAntes(c), l) || {})[k] || 0; }); };
     var vs = function(k){ var v = variacao(sl(k), sa(k)); return v == null ? 'sem mês anterior' : st((v > 0 ? '+' : '') + n0(v) + '%') + ' no mês'; };
     kpis([['Bruto', rsK(sl('bruto')), vs('bruto')], ['Salão', rsK(sl('salao')), vs('salao')], ['Serviço', rsK(sl('servico')), vs('servico')], ['Pedidos', n0(sl('pedidos')), vs('pedidos')]]);
   } else if (ABA === 'gorjeta') {
@@ -2648,6 +2672,56 @@ function render(){
   }
   if (ABA === 'dashboard') graficos(L);
 }
+/* ── Faturamento: painel por unidade (mês × anterior) e tabela unidade × competência ── */
+function mesAntes(c){ var p = c.split('-'); return iso(new Date(+p[0], +p[1] - 2, 1)).slice(0, 7); }
+function fatDe(c, loja, calc){                         // números de uma unidade em um mês: do fechamento ou do histórico
+  var f = DB[c] ? (calc || calcular(c)).lojas[loja] : (FAT_ANTES[c] || {})[loja]; if (!f) return null;
+  var o = Object.assign({}, f); o.pct = f.salao ? f.servico / f.salao * 100 : 0; o.servRep = cent(f.servico + f.repique); return o;
+}
+var pctTxt = function(v){ return n0(v) + '%'; };
+var FAT_LINHAS = [                                     // mesma ordem do painel da planilha
+  ['bruto', 'Faturamento bruto', rsK], ['liquido', 'Faturamento líquido', rsK], ['salao', 'Líquido do salão', rsK], ['servico', 'Valor do serviço', rsK, 'pct'],
+  ['repique', 'Repique', rsK], ['servRep', 'Serviço + repique', rsK], ['retencao', 'Retenção', pctTxt], ['total', 'Gorjeta dos colaboradores', rsK], ['pedidos', 'Pedidos', n0]];
+var FAT_IND = [['bruto', 'Bruto', rsK], ['liquido', 'Líquido', rsK], ['salao', 'Salão', rsK], ['servico', 'Serviço', rsK], ['total', 'Gorjeta', rsK], ['pedidos', 'Pedidos', n0]], fatInd = 'bruto';
+function corVar(v){ if (v == null) return '<span class="var-nada">—</span>'; var t = Math.round(v * 10) / 10; return '<span class="' + (t > 0 ? 'var-pos' : t < 0 ? 'var-neg' : 'var-nada') + '">' + (t > 0 ? '+' : '') + n0(t) + '%</span>'; }
+function setFatInd(k){ fatInd = k; pintarFaturamento(); }
+function pintarFaturamento(calc){
+  var c = comp(), ant = mesAntes(c), u = $('f-unidade').value, lojas = LOJAS_GORJETA.filter(function(l){ return u === 'Todas' || l === u; });
+  calc = calc || calcular(c);
+  // painel
+  var cab = function(m){ return mesCurto(m) + '<small>' + periodoTxt(m) + '</small>'; }, car = $('fat-car'), pos = car ? car.scrollLeft : 0;
+  $('fat-painel').innerHTML = !lojas.length ? '' : '<div class="car-topo"><span class="car-tit">Mês atual × mês anterior</span><span class="car-pos" id="fat-pos"></span>' +
+    '<button class="btn-icon" id="fat-volta" onclick="fatAndar(-1)" title="Unidade anterior" aria-label="Unidade anterior"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>' +
+    '<button class="btn-icon" id="fat-vai" onclick="fatAndar(1)" title="Próxima unidade" aria-label="Próxima unidade"><svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg></button>' +
+    '<span style="position:relative;width:24px;height:24px">' + btnInfo('fatPainel').replace('class="chart-info-btn"', 'class="chart-info-btn" style="position:static"') + '</span></div>' +
+    '<div class="car" id="fat-car" onscroll="fatPos()">' + lojas.map(function(l){
+      var a = fatDe(c, l, calc), b = fatDe(ant, l);
+      return '<div class="fat-card"><div class="fat-topo"><span class="fat-nome">' + escH(l) + '</span>' + (travado('gorjeta') ? '' : '<button class="btn btn--primary btn--sm" data-aba-id="governanca-kpis-rh-folha::lancar-faturamento" onclick="abrirFat(\'' + l + '\')">Lançar</button>') + '</div>' +
+        '<table class="fat-tb"><thead><tr><th>Indicador</th><th>' + cab(c) + '</th><th>' + cab(ant) + '</th><th>Dif.</th></tr></thead><tbody>' + FAT_LINHAS.map(function(i){
+          var k = i[0], sb = function(o){ return i[3] && o ? '<small class="sub">' + n0(o[i[3]]) + '% do salão</small>' : ''; };
+          return '<tr' + (k === 'total' ? ' class="dest"' : '') + '><td>' + i[1] + '</td><td><span class="num">' + i[2](a[k]) + '</span>' + sb(a) + '</td><td>' + (b ? i[2](b[k]) + sb(b) : '—') + '</td><td>' + (k === 'retencao' ? '' : corVar(b ? variacao(a[k], b[k]) : null)) + '</td></tr>'; }).join('') + '</tbody></table></div>'; }).join('') + '</div>';
+  if (lojas.length) { $('fat-car').scrollLeft = pos; fatPos(); }
+  // unidade × competência
+  $('fat-ind').style.display = lojas.length ? '' : 'none';
+  $('fat-ind').innerHTML = FAT_IND.map(function(i){ return '<button class="dash-subtab' + (i[0] === fatInd ? ' active' : '') + '" onclick="setFatInd(\'' + i[0] + '\')">' + i[1] + '</button>'; }).join('');
+  var meses = [], m = c; while (meses.length < 12 && (DB[m] || FAT_ANTES[m])) { meses.unshift(m); m = mesAntes(m); }
+  var ind = FAT_IND.filter(function(i){ return i[0] === fatInd; })[0], linha = function(nome, val){
+    var r = { loja: nome }; meses.forEach(function(x){ r['m' + x] = val(x); r['v' + x] = r['m' + x] == null ? null : variacao(r['m' + x], val(mesAntes(x))); }); return r; };
+  var cache = {}; cache[c] = calc; var val = function(x, l){ if (DB[x] && !cache[x]) cache[x] = calcular(x); var f = fatDe(x, l, cache[x]); return f ? f[fatInd] : null; };
+  criarTabela('fatComp', 'sub-fat-comp', { titulo: ind[1] + ' por competência', semCartoes: true, vazio: 'Esta unidade ainda não tem faturamento aqui', cols: [{ k: 'loja', t: 'Unidade', w: 130 }].concat(meses.map(function(x){
+    return { k: 'm' + x, t: mesCurto(x), w: 104, cls: 'r', h: function(r){ return r['m' + x] == null ? '—' : '<span class="num">' + ind[2](r['m' + x]) + '</span><span class="cel-var">' + corVar(r['v' + x]) + '</span>'; } }; })) });
+  TAB.fatComp.fim = lojas.length > 1 ? linha('Total', function(x){ var t = lojas.map(function(l){ return val(x, l); }); return t.every(function(v){ return v == null; }) ? null : soma(t, function(v){ return v || 0; }); }) : null;
+  TAB.fatComp.dados(lojas.map(function(l){ return linha(l, function(x){ return val(x, l); }); }));
+  var sc = document.querySelector('#sub-fat-comp .tbl-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;   // abre no mês mais recente
+}
+function fatPos(){                                     // mostra setas e posição só quando há unidade fora da tela
+  var e = $('fat-car'); if (!e || !e.children.length) return;
+  var w = e.children[0].offsetWidth + 12, n = e.children.length, cabe = Math.max(1, Math.round(e.clientWidth / w)), i = Math.round(e.scrollLeft / w), tudo = n <= cabe;
+  $('fat-pos').textContent = tudo ? '' : (i + 1) + (cabe > 1 ? '–' + Math.min(n, i + cabe) : '') + ' de ' + n;
+  $('fat-volta').style.display = $('fat-vai').style.display = tudo ? 'none' : ''; $('fat-volta').disabled = i <= 0; $('fat-vai').disabled = i >= n - cabe;
+}
+function fatAndar(d){ var e = $('fat-car'); e.scrollBy({ left: d * (e.children[0].offsetWidth + 12), behavior: 'smooth' }); }
+window.addEventListener('resize', fatPos);
 function etapasDoMes(calc){
   var d = DB[comp()], total = calc.linhas.length, conf = calc.linhas.filter(function(r){ return r.status === 'conferido'; }).length;
   var e = function(m, nome, resumo){ return { modulo: m, nome: nome, resumo: resumo, ok: d.etapas[m], cor: d.etapas[m] ? 'pos' : 'blue', status: d.etapas[m] ? 'Concluída' : 'Em aberto' }; };
@@ -2668,8 +2742,8 @@ function graficos(L){
     barras('g-uni', 'Total por unidade', por('unidade')) + barras('g-dep', 'Total por departamento', por('depto'));
 }
 var INFO = {
-  fatUni: ['Faturamento por unidade', 'O serviço é a soma dos dias lançados na aba Gorjeta. Gorjeta = serviço + repique, depois da retenção.'],
-  fatComp: ['Comparação com o mês anterior', 'Mesmos indicadores do mês escolhido e do anterior. O período pode ter quantidade de dias diferente.'],
+  fatPainel: ['Mês atual × mês anterior', 'O serviço é a soma dos dias lançados na aba Gorjeta. Gorjeta = serviço + repique, depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna.'],
+  fatComp: ['Faturamento por competência', 'Até 12 competências, terminando no mês escolhido. O percentual compara cada mês com o anterior.'],
   gorLoja: ['Gorjeta por unidade', 'A distribuir = serviço + repique, depois da retenção. Ponto no mês = quanto recebe cada ponto de quem esteve presente todos os dias (média).'],
   gorDia: ['Gorjeta dia a dia', 'O valor de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente naquele dia.'],
   gorPres: ['Presença', 'Quem falta não entra na divisão daquele dia. Folga não é falta.'],

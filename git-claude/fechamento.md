@@ -105,7 +105,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   Botões separados: `editar-regra-premio` (regra) e `editar-premio` (apurar) — `20270116_regra_premio_botao.sql`.
 - [x] **22/12** — O usuário enviou a planilha real (21/10 a 15/11/2026). **Nenhum dado dela entra no repositório (público).** Todas as regras, inclusive a do prêmio, serão **reescritas**: as do protótipo são só exemplo.
 - [x] **22/12** — **Estrutura geral no front**, espelhando as abas da planilha: Faturamento → Gorjeta → Premiação → Prêmio + Gorjeta → Lançamentos → Fechamento.
-  - **Faturamento:** bruto, líquido, salão, repique, retenção e pedidos por unidade; comparação com o mês anterior. O serviço vem da soma dos dias da Gorjeta.
+  - **Faturamento** (estrutura pedida pelo usuário): em cima, painel por unidade em carrossel, mês atual × anterior, com os indicadores do Excel; embaixo, unidades nas linhas e competências nas colunas (12 meses), com variação e seletor de indicador. O serviço vem da soma dos dias da Gorjeta.
   - **Gorjeta** (Itaim e Pinheiros): por unidade, dia a dia, presença e por colaborador. Cada dia é dividido entre quem estava presente.
   - **Prêmio + Gorjeta:** gorjeta + prêmio + banco de horas por pessoa, por unidade e mês a mês.
   - **Período:** do dia 16 ao dia 15 (novembro/2026 foi a transição, de 21/10 a 15/11).
