@@ -860,7 +860,7 @@ table.mini td .btn-icon + .btn-icon { margin-left: 6px; }
 /* ── Visibilidade por aba ── */
 .dash-view { display: none; }
  .dash-view.active { display: block; }
-body[data-view="sobre"] .so-dados { display: none; }
+body[data-view="sobre"] .so-dados, body[data-view="faturamento"] .demo-aviso { display: none; }
 .sub-view { display: none; }
  .sub-view.active { display: block; }
 .confirm-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 400; align-items: center; justify-content: center; padding: 20px; }
@@ -985,7 +985,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 <div class="kpis-wrap so-dados" id="kpis"></div>
 <div class="filters-wrap so-dados">
   <div class="filters-row">
-    <div class="filter-group fg-comp"><label class="filter-label" for="f-comp">Competência</label><select class="filter-select" id="f-comp" onchange="render()"></select></div>
+    <div class="filter-group fg-comp"><label class="filter-label" for="f-comp">Competência</label><select class="filter-select" id="f-comp" onchange="mudaComp()"></select></div>
     <div class="filter-group"><label class="filter-label" for="f-unidade">Unidade</label><select class="filter-select" id="f-unidade" onchange="render()"></select></div>
     <div class="filter-group"><label class="filter-label" for="f-depto">Departamento</label><select class="filter-select" id="f-depto" onchange="render()"></select></div>
   </div>
@@ -2535,7 +2535,7 @@ function mascara(i){ var d = i.value.replace(/\D/g, '').slice(0, 9); i.value = d
 function pill(cor, t){ return '<span class="status-badge pill-' + cor + '">' + escH(t) + '</span>'; }
 function pessoa(id){ return PESSOAS.filter(function(p){ return p.id === id; })[0]; }
 function tipo(id){ return TIPOS.filter(function(t){ return t.id === id; })[0]; }
-function comp(){ return $('f-comp').value; }
+function comp(){ return ABA === 'faturamento' ? COMP_EX || Object.keys(DB).pop() : $('f-comp').value; }   // mês das abas de exemplo
 var SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 function periodoTxt(c){ var l = periodo(c); return dataBR(l[0]).slice(0, 5) + ' a ' + dataBR(l[l.length - 1]).slice(0, 5); }
 function compAnterior(c){ var k = Object.keys(DB), i = k.indexOf(c); return i > 0 ? k[i - 1] : null; }
@@ -2799,8 +2799,8 @@ function trocarFiltroUnidade(de, para){
   $('f-unidade').value = UNI[para];
 }
 function setTab(t){
-  trocarFiltroUnidade(ABA, t);
-  ABA = t; document.body.dataset.view = t;
+  var de = ABA; trocarFiltroUnidade(de, t);
+  ABA = t; if ((de === 'faturamento') !== (t === 'faturamento')) filtroComp(); document.body.dataset.view = t;
   document.querySelectorAll('.tabs .tab-btn').forEach(function(b){ b.classList.toggle('active', b.id === 'tab-' + t); });
   document.querySelectorAll('.dash-view').forEach(function(v){ v.classList.toggle('active', v.id === 'view-' + t); });
   var b = $('tab-' + t), bar = b.parentNode; bar.scrollLeft = b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2;
@@ -2817,6 +2817,7 @@ function pintarSubs(){
 function kpis(l){ $('kpis').innerHTML = l.map(function(k){ return '<div class="kpi-card"><span class="kpi-label">' + k[0] + '</span><span class="kpi-number">' + k[1] + '</span><span class="kpi-sub">' + k[2] + '</span></div>'; }).join(''); }
 function st(n){ return '<strong>' + n + '</strong>'; }
 function render(){
+  if (ABA === 'faturamento') { pintarFaturamento(); return; }
   if (ABA === 'premiacao') pintarRegra();
   var c = comp(), d = DB[c], calc = calcular(c), L = filtradas(calc.linhas), P = filtradas(calc.partes), u = $('f-unidade').value;   // P = por unidade
   var naLoja = function(x){ return u === 'Todas' || x.loja === u; };
@@ -2826,7 +2827,6 @@ function render(){
   var conf = L.filter(function(r){ return r.status === 'conferido'; }).length;
   $('n-result').textContent = ABA === 'gorjeta' || ABA === 'faturamento' ? comG.length : ABA === 'premiacao' ? P.length : L.length;
 
-  pintarFaturamento(calc);
   pintarGorjeta(calc, comG);
   if (ABA === 'premio-gorjeta') pintarVariavel(c);
   if (ABA === 'lancamentos') pintarLancamentos(L);
@@ -2838,44 +2838,63 @@ function render(){
           ['Conferidos', conf + '/' + L.length, d.fechada ? 'mês fechado' : 'mês aberto']]);
   if (ABA === 'dashboard') graficos(L);
 }
-/* ── Faturamento: painel por unidade (mês × anterior) e tabela unidade × competência ── */
-function mesAntes(c){ var p = c.split('-'); return iso(new Date(+p[0], +p[1] - 2, 1)).slice(0, 7); }
-function fatDe(c, loja, calc){                         // números de uma unidade em um mês: do fechamento ou do histórico
-  var f = DB[c] ? (calc || calcular(c)).lojas[loja] || DB[c].fat[loja] : (FAT_ANTES[c] || {})[loja]; if (!f) return null;
-  if (LOJAS_GORJETA.indexOf(loja) < 0) return f;       // não reparte gorjeta: sem serviço, repique e retenção
-  var o = Object.assign({}, f); o.pct = f.salao ? f.servico / f.salao * 100 : 0; o.servRep = cent(f.servico + f.repique); return o;
+/* ── Faturamento: dados do banco (folha_faturamento). Painel por unidade (mês × anterior) e tabela unidade × competência ── */
+var FATB = { estado: '', meses: [], num: {}, ve: true };   // estado: '' (não carregou), carregando, ok, erro
+function carregarFat(){
+  if (FATB.estado) return;                             // com erro, só tenta de novo pelo botão
+  FATB.estado = 'carregando';
+  comLoading(new Promise(function(ok, falha){ comSupa(function(supa){ supa.rpc('folha_faturamento').then(function(x){ if (x.error) falha(x.error); else ok(x.data); }, falha); }); })).then(function(x){
+    FATB.meses = x.meses || []; FATB.ve = !!x.ve_valores; FATB.num = {};
+    (x.numeros || []).forEach(function(n){ Object.keys(n).forEach(function(k){ if (k !== 'competencia' && k !== 'unidade' && n[k] != null) n[k] = Number(n[k]); }); (FATB.num[n.competencia] = FATB.num[n.competencia] || {})[n.unidade] = n; });
+    var com = Object.keys(FATB.num).sort(); FATB.comp = com[com.length - 1] || (FATB.meses[FATB.meses.length - 1] || {}).competencia;   // abre no último mês com números
+    FATB.estado = 'ok';
+  }).catch(function(e){ console.error(e); FATB.estado = 'erro'; }).then(function(){ if (ABA === 'faturamento') { filtroComp(); render(); } });
 }
+function tentarFat(){ FATB.estado = ''; carregarFat(); }
+var COMP_EX = null;                                    // competência escolhida nas abas que ainda usam dados de exemplo
+function filtroComp(){                                 // Faturamento tem os meses do banco; as outras abas, os meses de exemplo
+  if (ABA === 'faturamento') { opcoes('f-comp', FATB.meses.slice().reverse().map(function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + periodoFat(m.competencia) + ')']; })); if (FATB.comp) $('f-comp').value = FATB.comp; }
+  else { opcoes('f-comp', Object.keys(DB).reverse().map(function(c){ return [c, mesNome(c) + ' (' + periodoTxt(c) + ')']; })); if (COMP_EX) $('f-comp').value = COMP_EX; }
+}
+function mudaComp(){ if (ABA === 'faturamento') FATB.comp = $('f-comp').value; else COMP_EX = $('f-comp').value; render(); }
+function periodoFat(c){ var m = FATB.meses.filter(function(x){ return x.competencia === c; })[0]; return m ? dataBR(m.inicio).slice(0, 5) + ' a ' + dataBR(m.fim).slice(0, 5) : ''; }
+function mesAntes(c){ var p = c.split('-'); return iso(new Date(+p[0], +p[1] - 2, 1)).slice(0, 7); }
+function fatDe(c, loja){ return (FATB.num[c] || {})[loja] || null; }   // números de uma unidade em um mês
 var pctTxt = function(v){ return n0(v) + '%'; };
 var FAT_LINHAS = [                                     // mesma ordem do painel da planilha
   ['bruto', 'Faturamento bruto', inteiro], ['liquido', 'Faturamento líquido', inteiro], ['salao', 'Líquido do salão', inteiro], ['servico', 'Valor do serviço', inteiro, 'pct'],
   ['repique', 'Repique', inteiro], ['servRep', 'Serviço + repique', inteiro], ['retencao', 'Retenção', pctTxt], ['total', 'Gorjeta dos colaboradores', inteiro], ['pedidos', 'Pedidos Delivery', n0]];
 var FAT_IND = [['bruto', 'Bruto', inteiro], ['liquido', 'Líquido', inteiro], ['salao', 'Salão', inteiro], ['servico', 'Serviço', inteiro], ['total', 'Gorjeta', inteiro], ['pedidos', 'Pedidos Delivery', n0]];
 function corVar(v){ if (v == null) return '<span class="var-nada">—</span>'; var t = Math.round(v * 10) / 10; return '<span class="' + (t > 0 ? 'var-pos' : t < 0 ? 'var-neg' : 'var-nada') + '">' + (t > 0 ? '+' : '') + n0(t) + '%</span>'; }
-function pintarFaturamento(calc){
-  var c = comp(), ant = mesAntes(c), lojas = LOJAS_FAT, mostra = function(f, v){ return v == null ? '—' : f(v); };
-  calc = calc || calcular(c);
+function pintarFaturamento(){
+  if (FATB.estado !== 'ok') {
+    $('fat-painel').innerHTML = ''; $('sub-fat-comp').innerHTML = FATB.estado === 'erro' ? '<div class="chart-card"><div class="status-empty">Não foi possível carregar o faturamento</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="tentarFat()">Tentar de novo</button></div>' : '';
+    carregarFat(); return;
+  }
+  var c = FATB.comp, ant = mesAntes(c), lojas = LOJAS_FAT, dinheiro = { bruto: 1, liquido: 1, salao: 1, servico: 1, repique: 1, servRep: 1, total: 1 };
+  var mostra = function(o, i){ return !o ? '—' : !FATB.ve && dinheiro[i[0]] ? '•••' : o[i[0]] == null ? '—' : i[2](o[i[0]]); };   // ••• = sem permissão para ver valores
+  var muda = function(a, b){ return a == null || b == null ? null : variacao(a, b); };
   carrossel('fat', lojas.map(function(l){
-    var a = fatDe(c, l, calc), b = fatDe(ant, l);
+    var a = fatDe(c, l), b = fatDe(ant, l);
     return cartaoUni(l, 'fatPainel', c, ant, FAT_LINHAS.map(function(i){
       var k = i[0], sb = function(o){ return i[3] && o && o[i[3]] != null ? '<small class="sub">' + n0(o[i[3]]) + '% do salão</small>' : ''; };
-      return { t: i[1], a: mostra(i[2], a[k]) + sb(a), b: b ? mostra(i[2], b[k]) + sb(b) : '—', d: k === 'retencao' ? '' : corVar(b ? variacao(a[k], b[k]) : null) }; })); }));
+      return { t: i[1], a: mostra(a, i) + sb(a), b: mostra(b, i) + sb(b), d: k === 'retencao' ? '' : corVar(muda(a && a[k], b && b[k])) }; })); }));
   // unidade × competência
-  var meses = [], m = c; while (meses.length < 12 && (DB[m] || FAT_ANTES[m])) { meses.unshift(m); m = mesAntes(m); }
+  var meses = [], m = c; while (meses.length < 12 && periodoFat(m)) { meses.unshift(m); m = mesAntes(m); }
   var base12 = (+c.slice(0, 4) - 1) + c.slice(4);     // mesmo mês do ano anterior: compor as 12 variações mensais dá o mesmo resultado
-  var cache = {}; cache[c] = calc;
-  var val = function(x, l, k){ if (DB[x] && !cache[x]) cache[x] = calcular(x); var f = fatDe(x, l, cache[x]); return f ? f[k] : null; };
-  var grupo = function(nome, pega){                // linha da unidade + uma sublinha por indicador
-    return '<tr class="fat-gr"><th scope="rowgroup">' + escH(nome) + '</th><td colspan="' + (meses.length + 1) + '"></td></tr>' + FAT_IND.map(function(i){
+  var grupo = function(l){                           // linha da unidade + uma sublinha por indicador
+    var pega = function(x, k){ var f = fatDe(x, l); return f ? f[k] : null; };
+    return '<tr class="fat-gr"><th scope="rowgroup">' + escH(l) + '</th><td colspan="' + (meses.length + 1) + '"></td></tr>' + FAT_IND.map(function(i){
       return '<tr class="fat-sub"><th scope="row">' + i[1] + '</th>' + meses.map(function(x){ var v = pega(x, i[0]);
-        return '<td class="r">' + (v == null ? '—' : '<span class="num">' + i[2](v) + '</span><span class="cel-var">' + corVar(variacao(v, pega(mesAntes(x), i[0]))) + '</span>') + '</td>'; }).join('') + '<td class="acum">' + corVar(variacao(pega(c, i[0]), pega(base12, i[0]))) + '</td></tr>'; }).join(''); };
+        return '<td class="r">' + (v == null ? mostra(fatDe(x, l), i) : '<span class="num">' + i[2](v) + '</span><span class="cel-var">' + corVar(muda(v, pega(mesAntes(x), i[0]))) + '</span>') + '</td>'; }).join('') + '<td class="acum">' + corVar(muda(pega(c, i[0]), pega(base12, i[0]))) + '</td></tr>'; }).join(''); };
   $('sub-fat-comp').innerHTML = '<div class="chart-card">' + btnInfo('fatComp') + '<div class="chart-title">Faturamento por competência</div>' + (!lojas.length ? '<div class="status-empty">Esta unidade ainda não tem faturamento aqui</div>' :
     '<div class="tbl-scroll"><table class="fat-comp"><thead><tr><th>Unidade</th>' + meses.map(function(x){ return '<th>' + mesCurto(x) + '</th>'; }).join('') + '<th>Acum. 12m</th></tr></thead><tbody>' +
-    lojas.map(function(l){ return grupo(l, function(x, k){ return val(x, l, k); }); }).join('') + '</tbody></table></div>') + '</div>';
+    lojas.map(grupo).join('') + '</tbody></table></div>') + '</div>';
   var sc = document.querySelector('#sub-fat-comp .tbl-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;   // abre no mês mais recente
 }
 /* Carrossel de cartões por unidade (Faturamento) */
 function cartaoUni(loja, info, c, ant, linhas){
-  var cab = function(m){ return mesCurto(m) + '<small>' + periodoTxt(m) + '</small>'; };
+  var cab = function(m){ return mesCurto(m) + '<small>' + periodoFat(m) + '</small>'; };
   return '<div class="fat-card"><div class="fat-topo"><span class="fat-nome">' + escH(loja) + '</span>' + btnInfo(info).replace('class="chart-info-btn"', 'class="chart-info-btn" style="position:static"') + '</div>' +
     '<table class="fat-tb"><thead><tr><th>Indicador</th><th>' + cab(c) + '</th><th>' + cab(ant) + '</th><th>Dif.</th></tr></thead><tbody>' + linhas.map(function(i){
       return '<tr><td>' + i.t + '</td><td><span class="num">' + i.a + '</span></td><td>' + i.b + '</td><td>' + i.d + '</td></tr>'; }).join('') + '</tbody></table></div>';
@@ -3084,7 +3103,7 @@ function graficos(L){
     barras('g-uni', 'Total por unidade', por('unidade')) + barras('g-dep', 'Total por departamento', por('depto'));
 }
 var INFO = {
-  fatPainel: ['Mês atual × mês anterior', 'Valores em reais. O serviço é a soma dos dias lançados na aba Gorjeta. Gorjeta = serviço + repique, depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna. Traço = a unidade não tem esse indicador (a Poke não reparte gorjeta).'],
+  fatPainel: ['Mês atual × mês anterior', 'Valores em reais. O serviço é o total do mês informado ou, se não houver, a soma dos dias lançados na aba Gorjeta. Traço = ainda não informado. Gorjeta = serviço + repique, depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna. Traço = a unidade não tem esse indicador (a Poke não reparte gorjeta).'],
   fatComp: ['Faturamento por competência', 'Valores em reais. Todos os indicadores de cada unidade, em até 12 competências, terminando no mês escolhido. O percentual compara cada mês com o anterior. Acum. 12m = as 12 variações mensais acumuladas, ou seja, o mês escolhido contra o mesmo mês do ano anterior. Traço = sem esse histórico.'],
   gorDias: ['Gorjeta dia a dia', 'Valores em reais. O serviço de cada dia, depois da retenção, é dividido pelos pontos de quem estava presente. Para corrigir um dia, use Lançar Gorjeta, no menu, e escolha a data. Traço = dia sem lançamento.'],
   gorApur: ['Apuração da gorjeta', 'Cada dia mostra os pontos com que a pessoa entra na divisão. Folga, falta, suspensão, atestado, licença e afastamento tiram a pessoa da divisão do dia, assim como os dias antes da admissão e depois da demissão. FO = folga, F = falta, S = suspensão, A = atestado, L = licença, AF = afastamento; verde = antes da admissão, vermelho sem letra = depois da demissão. Para mudar, toque no dia. Passe o mouse ou toque no nome para ver as datas de admissão e demissão.'],
@@ -3105,7 +3124,7 @@ function abrirInfo(k){
   openModal('info-overlay');
 }
 function opcoes(id, l){ $(id).innerHTML = l.map(function(o){ return Array.isArray(o) ? '<option value="' + escH(o[0]) + '">' + escH(o[1]) + '</option>' : '<option>' + escH(o) + '</option>'; }).join(''); }
-function limparFiltros(){ $('f-unidade').selectedIndex = 0; $('f-depto').value = 'Todos'; $('f-busca').value = ''; render(); }
+function limparFiltros(){ if (ABA === 'faturamento') { var m = Object.keys(FATB.num).sort().pop(); if (m) { FATB.comp = m; filtroComp(); } render(); return; } $('f-unidade').selectedIndex = 0; $('f-depto').value = 'Todos'; $('f-busca').value = ''; render(); }
 
 /* ══ AÇÕES ══ (hoje só na memória; depois cada uma chama a sua função no banco, que confere a permissão) */
 function podeEditar(etapaId){
@@ -3137,7 +3156,8 @@ function salvarGorjeta(){
   if (ABA === 'gorjeta') $('f-unidade').value = loja;   // mostra a unidade que acabou de ser lançada
   closeModal('ov-gorjeta'); render();
 }
-function abrirFat(){                                   // aberto pelo drawer
+function abrirFat(){                                   // aberto pelo drawer. A gravação entra junto com a função folha_faturamento_salvar
+  avisar('O lançamento pela página será ligado na próxima etapa. Por enquanto, os números de faturamento são carregados direto no banco.'); return;
   if (!podeEditar('gorjeta')) return;                  // a retenção e o repique mudam a gorjeta
   opcoes('ft-loja', LOJAS_FAT); $('ov-fat-t').textContent = 'Lançar · ' + mesNome(comp());
   dadosFat(); openModal('ov-fat');
