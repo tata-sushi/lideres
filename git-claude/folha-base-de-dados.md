@@ -61,7 +61,7 @@ Regras:
 - **`fechamento_folha.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
 - Função interna `competencia_aberta(competencia)`, usada por toda gravação.
 - **Trava pronta para as próximas etapas:** toda tabela com a coluna `competencia` recebe o gatilho `fechamento_folha.travar_mes_fechado()`, por linha e no `truncate`, como em `etapas`. Tabela com a coluna `data` usa `fechamento_folha.travar_dia_fechado()` por linha, que acha o mês com `mes_do_dia(data)`, e a mesma `travar_mes_fechado()` no `truncate`, como em `gorjeta_dia`.
-- Meses cadastrados, todos abertos: novembro/2026, dezembro/2026 e janeiro/2027. Os anteriores entram na Etapa 6.
+- Meses cadastrados, todos abertos: de janeiro/2024 a janeiro/2027. Mês fechado não reabre nem aceita linha nova: só fechar os antigos depois de importar e conferir tudo (Etapa 6).
 
 ### Etapa 2: histórico de unidade e base do mês (entra com a aba Gorjeta)
 **Decisões do usuário (22/12/2026):** a troca de unidade vem do RHID (`profiles`), que mostra só a situação nova, sem "de → para": ela é identificada comparando o histórico. Os pontos vêm de Cargos e Salários, pelo cargo da pessoa no cadastro. Os pontos **não mudam no meio do mês**.
@@ -75,11 +75,11 @@ Regras:
 
 ### Etapa 3: faturamento e gorjeta
 - **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
-  - `servico` só em mês antigo, importado sem o dia a dia. Nos demais, o valor do serviço é a soma de `gorjeta_dia`.
+  - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
   - A Poke não reparte gorjeta: sem serviço, repique e retenção.
   - Serviço + repique, gorjeta dos colaboradores e percentuais não são guardados: saem da conta.
-- **`fechamento_folha.gorjeta_dia`** ✔ criada (mesma migration): `data`, `unidade`, `valor` (serviço do dia, antes da retenção). PK nas duas primeiras. Só Itaim e Pinheiros.
-- **`fechamento_folha.presenca_dia`** (aba Gorjeta; só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático.
+- **`fechamento_folha.gorjeta_dia`** ✔ criada (mesma migration): `data`, `unidade`, `valor` (serviço do dia, antes da retenção). PK nas duas primeiras. Só Itaim e Pinheiros. Importada de 21/12/2023 a 15/11/2026; até fevereiro/2025, o valor do dia inclui repique.
+- **`fechamento_folha.presenca_dia`** (aba Gorjeta; só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático. Para o histórico, usar a apuração do dia da planilha (faltas e atestados), não o rateio: o rateio sai da conta e se confere com `resultado_mes`.
 
 | Cadastro | Código na apuração |
 |---|---|
@@ -110,12 +110,19 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 - **`fechamento_folha.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
 
 ### Etapa 6: resultado e histórico
-- **`fechamento_folha.resultado_mes`** (a "foto"): `competencia`, `matricula`, `nome`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `dias`, `dias_periodo`, `admissao`, `demissao`, `gorjeta`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`, `origem` (`calculado` ou `importado`). Única por `competencia + matricula + unidade`.
+- **`fechamento_folha.resultado_mes`** (a "foto") ✔ criada (`20270123_folha_resultado_mes.sql`), só com a gorjeta: `competencia`, `matricula`, `unidade`, `nome`, `departamento`, `cargo`, `ponto_gorjeta`, `gorjeta`, `admissao`, `demissao`, `origem` (`calculado` ou `importado`). PK em `competencia + matricula + unidade`.
+  - Entram com a aba Premiação, para não existir coluna vazia: `ponto_premio`, `dias`, `dias_periodo`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`.
   - Mês aberto: calcula na hora. Ao fechar: grava a foto. Mês fechado: lê só a foto.
   - Quem trocou de unidade tem uma linha em cada.
+  - `departamento`, `cargo` e `ponto_gorjeta` são os daquele mês. `demissao` é a do contrato, mesmo que tenha sido depois do mês; vazia = a pessoa não saiu.
+  - Matrícula `99999` = extras: parte da gorjeta que não é de uma pessoa, por isso sem admissão.
 - **`fechamento_folha.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
 - **`fechamento_folha.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
 - Importar os meses anteriores da planilha direto no banco, com `origem = 'importado'`. O arquivo não vai para o repositório.
+  - ✔ **Gorjeta** de janeiro/2024 a novembro/2026 (22/12/2026), conferida linha por linha. Falta dezembro/2026, que não veio na planilha.
+  - **Campo que falta na planilha (decisão do usuário):** comparar o mês anterior com o seguinte e ver qual faz sentido para aquele mês. Nunca copiar o cadastro de hoje. Se o cargo mudou, valem os pontos do cargo novo; a prova é gorjeta ÷ valor do ponto do mês.
+  - Quem recebeu zero e só foi admitido depois do fim do período não entra.
+  - Faltam: prêmio, banco de horas, bonificação e a apuração do dia (`presenca_dia`).
 
 ### Etapa 7: funções da página
 
@@ -180,5 +187,4 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 | Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
 | Divergências da regra: quebra de louça do Bar, limite de sacolas, valor do ponto da Tatá House, meta do TripAdvisor | 4 |
 | De qual tabela vem o saldo do banco de horas a pagar? | 5 |
-| Desde que mês importar o histórico? | 6 |
 | Quem pode ver os valores da Folha? | 7 |
