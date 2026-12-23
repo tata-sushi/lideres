@@ -183,7 +183,7 @@ A permissão `orcamento-pedidos` ficou sem uso: apagar nesta etapa.
 - `editar_presenca`: se quem está logado pode mudar a presença naquele mês.
 - `excecoes[].origem` (`ausencias`, `ferias`, `escala`, `manual`, `importado`) e `excecoes[].motivo`. `pontos` maior que zero = a pessoa continua na divisão.
 - `pendencias[]`: `tipo`, `unidade`, `nome`, `texto`.
-- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção). Negativo = desconto. **A página ainda não soma a provisão:** no mês aberto, o total da pessoa é a soma dos dias + `provisao`.
+- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção). Negativo = desconto. No mês aberto, o total da pessoa é a soma dos dias + `provisao`: a página já soma.
 
 ### Etapa 8: ligar a página
 Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela acima. Manter o layout aprovado. Tirar a faixa "Rascunho" só quando a última aba estiver ligada.
