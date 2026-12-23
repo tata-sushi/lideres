@@ -1,7 +1,7 @@
 # Folha de Pagamento: instruções para criar a base de dados
 
 > **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
-> **Etapa 1 criada em 22/12/2026.** As outras ainda não: cada uma só roda depois do "cria" do usuário.
+> **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta) e `resultado_mes`, só com a gorjeta (parte da Etapa 6). O resto ainda não: cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -33,14 +33,14 @@ Regras:
 |---|---|---|
 | Pessoas, admissão, demissão | `tata_plus.profiles` | Guarda só a situação de hoje |
 | Lotação | `tata_plus.colaborador_lotacao` | **Uma linha por pessoa**: a troca de unidade apaga a anterior. Não serve de histórico |
-| Pontos e salário do cargo | `dp_rh.cargos` | O `cargo_id` da pessoa **quase nunca bate** com esta tabela, e o nome do cargo também não. Precisa de uma tabela de ligação (etapa 2) |
+| Pontos e salário do cargo | `dp_rh.cargos` | Liga com a pessoa pelo código `cargo-departamento-unidade`, sem diferença de maiúscula, acento e espaço. Assim bate para quase todos (conferido em 22/12/2026) e dispensa tabela de ligação |
 | Valor do ponto e piso | `dp_rh.cargos_loja_pontos` | Já tem vigência (`vigente_desde`) |
-| Faltas, atestados, licenças | `dp_rh.ausencias` | Ignorar `excluido = true` |
+| Faltas, atestados, licenças | `dp_rh.ausencias` | Ignorar `excluido = true`. Se `devolutiva` diz que não foi falta (folga, atestado, banco de horas, trabalhou), vale a devolutiva: o RHID mantém `tipo = 'Falta'` |
 | Suspensões e advertências | `dp_rh.sancoes` | Uma data de início e a quantidade de dias |
 | Banco de horas | `dp_rh.banco_horas` | O valor pago no mês ainda é lançamento manual |
 | Acessos | `tata_plus.governanca_abas` | Abas e botões da página já cadastrados |
 
-**Unidades:** a página usa Itaim, Pinheiros, Poke - Pinheiros, Tatá House Itaim e Administrativo. O cadastro de pessoas também tem outras grafias (ex.: "Tatá House"). Padronizar por tabela de equivalência, sem alterar o cadastro.
+**Unidades:** a página usa Itaim, Pinheiros, Poke - Pinheiros, Tatá House Itaim e Administrativo. A única diferença no cadastro de pessoas é "Tatá House", que aqui é "Tatá House Itaim". Padronizar na leitura, sem alterar o cadastro.
 
 ## 2. Padrão obrigatório
 
@@ -53,27 +53,37 @@ Regras:
 
 ## 3. Etapas
 
+**Ordem (pedido do usuário, 22/12/2026):** as tabelas são criadas por aba da página, começando pelo **Faturamento** ✔.
+
 ### Etapa 1: competências ✔ criada (`20270119_folha_competencias.sql`)
 - **`fechamento_folha.competencias`**: `competencia` (PK), `inicio`, `fim`, `fechada`, `fechada_em`, `fechada_por`.
   - Período do dia 16 ao dia 15. Até outubro/2026 era de 21 a 20; novembro/2026 foi a transição (21/10 a 15/11). Períodos não podem se sobrepor.
 - **`fechamento_folha.etapas`**: `competencia`, `etapa` (gorjeta, premiacao, lancamentos), `concluida`. PK nas duas primeiras.
 - Função interna `competencia_aberta(competencia)`, usada por toda gravação.
-- **Trava pronta para as próximas etapas:** toda tabela com a coluna `competencia` recebe o gatilho `fechamento_folha.travar_mes_fechado()`, por linha e no `truncate`, como em `etapas`. As tabelas por `data` (Etapa 3) precisam achar o mês pela data antes de conferir.
-- Meses cadastrados, todos abertos: novembro/2026, dezembro/2026 e janeiro/2027. Os anteriores entram na Etapa 6.
+- **Trava pronta para as próximas etapas:** toda tabela com a coluna `competencia` recebe o gatilho `fechamento_folha.travar_mes_fechado()`, por linha e no `truncate`, como em `etapas`. Tabela com a coluna `data` usa `fechamento_folha.travar_dia_fechado()` por linha, que acha o mês com `mes_do_dia(data)`, e a mesma `travar_mes_fechado()` no `truncate`, como em `gorjeta_dia`.
+- Meses cadastrados, todos abertos: de janeiro/2024 a janeiro/2027. Mês fechado não reabre nem aceita linha nova: só fechar os antigos depois de importar e conferir tudo (Etapa 6).
 
-### Etapa 2: histórico de lotação e pontos
-- **`fechamento_folha.unidade_de_para`**: `nome_cadastro` (PK), `unidade`.
-- **`fechamento_folha.cargo_de_para`**: `cargo_cadastro`, `unidade`, `departamento`, `cargo_id` de `dp_rh.cargos`. O RH confere a lista antes de valer.
-- **`fechamento_folha.lotacoes`**: `id`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `desde`, `ate` (nulo = atual), `origem`.
-  - Duas lotações da mesma pessoa não podem se sobrepor (`exclude` com `daterange`).
-  - Carga inicial: a situação de hoje. Trocas passadas entram pelo RH ou pela planilha.
-- **`fechamento_folha.pessoa_mes`** (base do mês): `competencia`, `matricula`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`, `inicio`, `fim`. Única por `competencia + matricula + unidade + inicio`.
-  - É criada ao abrir a competência. Mudança no cadastro depois disso só entra se alguém atualizar a base, e nunca em mês fechado.
+### Etapa 2: histórico de unidade e base do mês (entra com a aba Gorjeta)
+**Decisões do usuário (22/12/2026):** a troca de unidade vem do RHID (`profiles`), que mostra só a situação nova, sem "de → para": ela é identificada comparando o histórico. Os pontos vêm de Cargos e Salários, pelo cargo da pessoa no cadastro. Os pontos **não mudam no meio do mês**.
+
+**Proposta apresentada em 22/12/2026, ainda sem o "cria":**
+- **`fechamento_folha.lotacoes`**: `matricula`, `desde`, `unidade`, `departamento`. PK em `matricula + desde`. A linha anterior fica guardada. A data é o dia em que a mudança chegou do RHID (`tata_plus.colaborador_lotacao.desde`).
+- **`fechamento_folha.pessoa_mes`** (base do mês): `competencia`, `matricula`, `inicio`, `fim`, `unidade`, `departamento`, `cargo`, `cargo_id`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`. PK em `competencia + matricula + inicio`. Quem troca de unidade no mês tem uma linha por unidade, com os mesmos pontos.
+  - Cargo que não existe em Cargos e Salários: `cargo_id` e pontos nulos até o nome ser acertado. A página mostra como pendência.
+- **Rotina diária às 8h40**, depois do RHID (8h): abre o mês novo no dia 16, guarda as trocas e atualiza admissão, demissão e unidade dos meses abertos. Cargo, pontos e salário ficam os do começo do mês. Nunca em mês fechado.
+- Começa em janeiro/2027. Os meses anteriores vêm da planilha (Etapa 6).
 
 ### Etapa 3: faturamento e gorjeta
-- **`fechamento_folha.faturamento_mes`**: `competencia`, `unidade`, `bruto`, `liquido`, `salao`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
-- **`fechamento_folha.gorjeta_dia`**: `data`, `unidade`, `valor`. PK nas duas primeiras. Só Itaim e Pinheiros.
-- **`fechamento_folha.presenca_dia`** (só exceções; sem linha = presente): `matricula`, `data`, `codigo`, `origem` (`ausencias`, `sancoes` ou `manual`). PK em `matricula + data`. O ajuste manual vale mais que o automático.
+- **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`. PK nas duas primeiras.
+  - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
+  - A Poke não reparte gorjeta: sem serviço, repique e retenção.
+  - Serviço + repique, gorjeta dos colaboradores e percentuais não são guardados: saem da conta.
+- **`fechamento_folha.gorjeta_dia`** ✔ criada (mesma migration): `data`, `unidade`, `valor` (serviço do dia, antes da retenção). PK nas duas primeiras. Só Itaim e Pinheiros. Importada de 21/12/2023 a 15/11/2026; até fevereiro/2025, o valor do dia inclui repique.
+- **`fechamento_folha.presenca_dia`** ✔ criada (`20270124_folha_presenca_dia.sql`), só com as exceções; sem linha = presente, com os pontos do mês: `data`, `matricula`, `unidade`, `codigo`, `pontos`, `origem` (`ausencias`, `sancoes`, `manual` ou `importado`). PK nas três primeiras.
+  - `pontos` é com quantos pontos a pessoa entrou na divisão do dia: 0 = ficou fora. Só o código `P` tem pontos.
+  - Quem trocou de unidade tem linha nas duas: o dia em que não estava em uma é `TRO` nela.
+  - Importada de 21/12/2023 a 15/11/2026. Nos meses atuais, o ajuste manual vale mais que o automático.
+  - **Conta do dia:** valor do dia × (1 − retenção) × pontos da pessoa ÷ soma dos pontos de quem estava na divisão.
 
 | Cadastro | Código na apuração |
 |---|---|
@@ -83,7 +93,17 @@ Regras:
 | Licença (maternidade, paternidade, nojo) | `L` |
 | Afastamento INSS, Suspensão de Contrato | `AF` |
 | Folga, Folga Feriado, Folga Aniversário, Banco de Horas | `FO` |
-| Trabalhou, mas esqueceu de registrar o ponto | presente |
+| Antes da admissão | `ADM` |
+| Depois da demissão | `DEM` |
+| Em outra unidade, ou em cargo que não recebe gorjeta | `TRO` |
+| Presente com outra pontuação naquele dia | `P` |
+| Trabalhou, mas esqueceu de registrar o ponto | presente (sem linha) |
+
+**Como o histórico foi pago** (base para as decisões pendentes; o cadastro de ausências só existe desde janeiro/2025):
+- Férias, folgas, Banco de Horas, licença-paternidade e nojo: a pessoa continuou na divisão na grande maioria dos dias.
+- Atestado: continuou de janeiro a maio/2025; desde junho/2025, sai.
+- Falta, suspensão, Afastamento INSS e licença-maternidade: sai. Em Suspensão de Contrato, a pessoa nem aparece na planilha.
+- Parte das faltas e dos atestados do cadastro, principalmente em fevereiro e outubro/2026, ficou com pontos na planilha. O histórico guarda o que foi pago; nos meses atuais, a conta segue o cadastro e o ajuste manual.
 
 ### Etapa 4: premiação
 - **`fechamento_folha.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
@@ -104,12 +124,21 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 - **`fechamento_folha.encargos`**: `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%.
 
 ### Etapa 6: resultado e histórico
-- **`fechamento_folha.resultado_mes`** (a "foto"): `competencia`, `matricula`, `nome`, `unidade`, `departamento`, `cargo`, `ponto_gorjeta`, `ponto_premio`, `dias`, `dias_periodo`, `admissao`, `demissao`, `gorjeta`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`, `origem` (`calculado` ou `importado`). Única por `competencia + matricula + unidade`.
+- **`fechamento_folha.resultado_mes`** (a "foto") ✔ criada (`20270123_folha_resultado_mes.sql`), só com a gorjeta: `competencia`, `matricula`, `unidade`, `nome`, `departamento`, `cargo`, `ponto_gorjeta`, `gorjeta`, `admissao`, `demissao`, `origem` (`calculado` ou `importado`). PK em `competencia + matricula + unidade`.
+  - Entram com a aba Premiação, para não existir coluna vazia: `ponto_premio`, `dias`, `dias_periodo`, `premio`, `banco_horas`, `bonificacao`, `fgts`, `inss`.
   - Mês aberto: calcula na hora. Ao fechar: grava a foto. Mês fechado: lê só a foto.
   - Quem trocou de unidade tem uma linha em cada.
+  - `departamento`, `cargo` e `ponto_gorjeta` são os daquele mês. `demissao` é a do contrato, mesmo que tenha sido depois do mês; vazia = a pessoa não saiu.
+  - Matrícula `99999` = extras: parte da gorjeta que não é de uma pessoa, por isso sem admissão.
 - **`fechamento_folha.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
 - **`fechamento_folha.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
 - Importar os meses anteriores da planilha direto no banco, com `origem = 'importado'`. O arquivo não vai para o repositório.
+  - ✔ **Gorjeta** de janeiro/2024 a novembro/2026 (22/12/2026), conferida linha por linha. Falta dezembro/2026, que não veio na planilha.
+  - **Campo que falta na planilha (decisão do usuário):** comparar o mês anterior com o seguinte e ver qual faz sentido para aquele mês. Nunca copiar o cadastro de hoje. Se o cargo mudou, valem os pontos do cargo novo; a prova é gorjeta ÷ valor do ponto do mês.
+  - Quem recebeu zero e só foi admitido depois do fim do período não entra.
+  - ✔ **Apuração do dia** (`presenca_dia`), dos mesmos meses. A planilha só mostra a cor da célula: o motivo vem, nesta ordem, da data de admissão e demissão, da ausência registrada naquele dia (valendo a devolutiva do líder), da cor e dos dias e meses vizinhos.
+  - Refeita no banco, a conta dia a dia dá o valor pago a cada pessoa em 46 dos 57 fechamentos (mês × unidade). Os outros 11: maio e junho/2024 (divisão separada por departamento), novembro/2026 nas duas unidades (houve um valor a mais por ponto) e sete em que só uma a três pessoas receberam valor diferente da conta. Vale sempre o que foi pago, em `resultado_mes`.
+  - Faltam: prêmio, banco de horas e bonificação.
 
 ### Etapa 7: funções da página
 
@@ -147,6 +176,7 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 - **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período. Nunca negativo.
 - ✔ Demissão no período zera o prêmio.
 - ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
+- ✔ Os pontos não mudam no meio do mês.
 - Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior e o atual.
 - **BCH** = banco de horas + bonificação. **Total recebido** = gorjeta + prêmio + BCH.
 - ✔ FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas. Prêmio e bonificação não têm.
@@ -168,13 +198,11 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 
 | Decisão | Trava a etapa |
 |---|---|
-| De onde vem a data da troca de unidade: cadastro do RH ou lançamento na Folha? | 2 |
-| Quem confere a ligação entre cargos do cadastro e pontos? | 2 |
-| Os pontos podem mudar no meio do mês? | 2 |
-| Férias tiram a pessoa da divisão da gorjeta? | 3 |
-| Suspensão de Contrato conta como afastamento? | 3 |
+| Férias tiram a pessoa da divisão da gorjeta? No histórico, não | 7 |
+| Folga, banco de horas, licença-paternidade e nojo tiram da divisão? No histórico, não; a página hoje tira | 7 |
+| Suspensão de Contrato conta como afastamento? No histórico, a pessoa nem aparece na planilha | 7 |
+| O valor a mais por ponto de novembro/2026 se repete em outros meses? | 7 |
 | Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
 | Divergências da regra: quebra de louça do Bar, limite de sacolas, valor do ponto da Tatá House, meta do TripAdvisor | 4 |
 | De qual tabela vem o saldo do banco de horas a pagar? | 5 |
-| Desde que mês importar o histórico? | 6 |
 | Quem pode ver os valores da Folha? | 7 |
