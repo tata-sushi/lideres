@@ -10,7 +10,8 @@
 (function (root) {
   'use strict';
   var TOTAL = 107;
-  var EMPRESA = '8652', SINDICATO = '4266', BRASIL = '30';
+  var EMPRESA = '8652', CONVENCAO = '6', SINDICATO = '4266', BRASIL = '30';
+  var SEM_CONTA = '381';   // "BANCO INVALIDO" na lista da Cadis: banco de quem ainda não tem conta
 
   // unidade do portal → filial/serviço no Domínio (o mesmo código nos dois campos) e nome no centro de custo
   var FILIAIS = [
@@ -105,12 +106,16 @@
     return m ? { num: m[1], serie: m[2] } : { num: d, serie: '' };
   }
 
-  // conta: tira a agência repetida na frente e separa o dígito ("12345-6")
+  // conta do Itaú: 5 números + dígito. Aceita "12345-6", "123456" e a agência repetida na frente
+  // ("0123-123456", "0123123456"). ok = o dígito confere com a agência e a conta.
   function contaPartes(conta, agencia) {
-    conta = limpa(conta);
-    if (agencia && conta.indexOf(agencia + '-') === 0 && conta.length > agencia.length + 2) conta = conta.slice(agencia.length + 1);
-    var m = conta.match(/^(.+)-(\w)$/);
-    return m ? { conta: m[1], digito: m[2] } : { conta: conta, digito: '' };
+    var d = dig(conta), ag = dig(agencia); if (ag) ag = ('0000' + ag).slice(-4);
+    if (ag && d.length === 10 && d.indexOf(ag) === 0) d = d.slice(4);
+    if (!d) return { conta: '', digito: '', ok: true };
+    if (d.length < 6 && !/-\s*\d$/.test(limpa(conta))) return { conta: d, digito: '', ok: false };   // veio sem o dígito
+    var c = d.slice(0, -1), dv = d.slice(-1), s = ag + ('00000' + c.replace(/^0+/, '')).slice(-5), t = 0;
+    for (var i = 0; i < s.length; i++) { var n = +s[i] * (i % 2 ? 1 : 2); t += n > 9 ? n - 9 : n; }
+    return { conta: c, digito: dv, ok: ag.length === 4 && c.replace(/^0+/, '').length <= 5 && (10 - t % 10) % 10 === +dv };
   }
 
   function grau(s) {
@@ -163,7 +168,7 @@
 
   function sugerir(ficha, cod, colab) {
     var g = leitor(ficha), a = (ficha && ficha.admissao) || {}, p = proposta(respostaCrua(ficha, 'trabalho', 'proposta')), dicas = {};
-    var f = { vinculo: '1', indicativo: '2', seguro: '0', dias1: '14', dias2: '46', codEmpregado: '' };
+    var f = { vinculo: '1', indicativo: '2', seguro: '0', dias1: '14', dias2: '46' };
     colab = colab || {};
 
     // compara as palavras em qualquer ordem: "Cozinheiro - Refeitório PL" = "COZINHEIRO PL - REFEITORIO"
@@ -195,15 +200,18 @@
 
     f.salario = p.salario;
     f.admissao = /^\d{4}-\d{2}-\d{2}/.test(colab.admissao || '') ? colab.admissao.slice(0, 10) : '';
-    f.matricula = limpa(colab.matricula);
+    f.matricula = dig(colab.matricula);
+    if (!f.matricula) dicas.matricula = 'A pessoa ainda não tem matrícula no portal.' + (colab.ultima ? ' A última entre os ativos é ' + colab.ultima + '.' : '') + ' Use a próxima da sequência, confirmada com a Cadis.';
 
     var nac = norm(g('pessoais.nacionalidade'));
     f.nacionalidade = /NATURALIZ/.test(nac) ? '11' : /^BRASILEIR/.test(nac) ? '10' : '';
     if (!f.nacionalidade) dicas.nacionalidade = 'Na ficha: ' + (g('pessoais.nacionalidade') || 'não informada') + (g('pessoais.local_nascimento') ? ', nascimento em ' + g('pessoais.local_nascimento') : '') + '.';
 
     var ag = dig(g('bancario.agencia')); if (ag) ag = ('0000' + ag).slice(-4);
-    f.banco = ag && cod.itauAgencias[ag] ? String(cod.itauAgencias[ag]) : '';
-    dicas.banco = ag ? 'Itaú, agência ' + ag + (f.banco ? '' : ': não está na lista da Cadis.') : 'A pessoa ainda não informou conta. Pode ficar em branco.';
+    var temConta = !!dig(g('bancario.conta'));
+    f.banco = !temConta ? SEM_CONTA : ag && cod.itauAgencias[ag] ? String(cod.itauAgencias[ag]) : '';
+    dicas.banco = !temConta ? 'A pessoa ainda não informou conta: vai como ' + SEM_CONTA + ' (sem conta) e pagamento em dinheiro, como no modelo da Cadis.' :
+      (ag ? 'Itaú, agência ' + ag : 'Ficha sem agência') + (f.banco ? '.' : (ag ? ': não está na lista da Cadis' : '') + '. Peça o código à Cadis ou use ' + SEM_CONTA + ' para enviar sem a conta.');
     return { form: f, dicas: dicas };
   }
   function respostaCrua(ficha, grupo, campo) {
@@ -220,6 +228,11 @@
   function somaDias(br, n) {
     var m = String(br).split('/'); if (m.length !== 3) return '';
     return dataBr(new Date(Date.UTC(+m[2], m[1] - 1, +m[0] + n)).toISOString());
+  }
+  // vencimento das férias: um ano menos um dia depois da admissão
+  function vencFerias(br) {
+    var m = String(br).split('/'); if (m.length !== 3) return '';
+    return dataBr(new Date(Date.UTC(+m[2] + 1, m[1] - 1, +m[0] - 1)).toISOString());
   }
   function dataBr(s) {
     s = limpa(s);
@@ -257,10 +270,10 @@
     if (/^outro$/i.test(orgao)) orgao = g('pessoais.rg_orgao_outro'); else if (/^cnh/i.test(orgao)) orgao = 'DETRAN';
     var pai = g('pessoais.nome_pai'); if (/^n[ãa]o\s+consta/i.test(pai)) pai = '';
     var tipoConta = norm(g('bancario.tipo_conta'));
-    var d1 = +x.dias1 || 0, d2 = +x.dias2 || 0;
+    var d1 = +x.dias1 || 0, d2 = +x.dias2 || 0, semConta = !ct.conta || x.banco === SEM_CONTA;
 
     pos(1, EMPRESA);
-    pos(2, dig(x.codEmpregado));
+    pos(2, falta(dig(x.matricula), 'Matrícula'));                  // código do empregado = matrícula (Cadis, 12/2026)
     pos(3, falta(g('pessoais.nome') || a.nome, 'Nome'), 70, 'Nome');
     pos(4, falta(dig(g('pessoais.cpf') || a.cpf), 'CPF'));
     pos(5, x.filial); pos(6, x.filial);
@@ -280,15 +293,16 @@
     pos(21, falta(cid.cidade, 'Cidade'), 25, 'Cidade'); pos(22, falta(cid.uf, 'UF do endereço'));
     pos(23, falta(dig(g('endereco.cep')), 'CEP'));
     pos(24, falta(dataBr(g('pessoais.nascimento')), 'Data de nascimento'));
-    pos(25, x.banco);
-    pos(26, falta(ct.conta, 'Conta bancária'), 15, 'Conta'); pos(27, ct.digito);
+    // sem conta: 381, conta 0 e dinheiro, como no modelo. Banco vazio vira Bradesco na importação
+    pos(25, semConta ? SEM_CONTA : falta(x.banco, 'Código do banco'));
+    pos(26, semConta ? 0 : ct.conta, 15, 'Conta'); pos(27, semConta ? '' : ct.digito);
     pos(28, dig(g('pessoais.titulo_numero')).slice(0, 12));
-    pos(29, 1); pos(30, 'X'); pos(31, SINDICATO);
+    pos(29, 1); pos(30, 'X'); pos(31, CONVENCAO);            // i_sindicatos = convenção coletiva; o sindicato vai na 113
     pos(32, x.jornada);
     pos(33, 'N'); pos(34, 'N'); pos(35, 1); pos(36, 'S');
     pos(37, x.nacionalidade === '11' ? 'S' : 'N');
     pos(38, 'N'); pos(39, 'N'); pos(40, 0); pos(41, 0); pos(42, 0); pos(43, 'N'); pos(44, 1); pos(45, 2); pos(46, 1); pos(47, 1);
-    pos(48, '');
+    pos(48, vencFerias(adm));
     pos(49, decimal(x.hDia));
     pos(50, 0); pos(51, 0); pos(52, 0); pos(53, 0); pos(54, 0);
     pos(55, 1);                                                   // mensalista
@@ -298,7 +312,7 @@
     pos(60, sim(g('pessoais.deficiencia')) ? 1 : 0);
     pos(61, 0); pos(62, 0); pos(63, 0); pos(64, 0);
     pos(65, 1);
-    pos(66, decimal(x.hSemana)); pos(67, 'C'); pos(68, decimal(x.hMes));
+    pos(66, decimal(x.hSemana)); pos(67, semConta ? 'D' : 'C'); pos(68, decimal(x.hMes));
     pos(69, 1);
     pos(70, falta((g('pessoais.sexo').charAt(0).toUpperCase().match(/[MF]/) || [''])[0], 'Sexo'));
     pos(71, 0); pos(72, 0);
@@ -328,7 +342,7 @@
     pos(100, ''); pos(101, '');
     pos(102, dig(x.matricula));
     pos(103, d1 ? 1 : 0); pos(104, d1 || ''); pos(105, d1 && d2 ? d2 : '');
-    pos(106, ''); pos(107, dig(x.codEmpregado));                    // código no eSocial = código do empregado, como no Lugarh
+    pos(106, ''); pos(107, dig(x.matricula));                       // matrícula do eSocial = código do empregado
     // 6 campos que o arquivo do Lugarh traz no fim e a planilha não lista. Significado deduzido dos valores e do
     // leiaute antigo do Domínio: data_base, ini_praz_det, fim_praz_det, pro_praz_det, PAIS_NACIONALIDADE, I_SINDICATOS_CADASTRO
     pos(108, adm);
@@ -336,8 +350,9 @@
     pos(112, brasileiro ? BRASIL : falta('', 'País da nacionalidade (estrangeiro)'));
     pos(113, SINDICATO);
 
-    if (!x.banco && ct.conta) avisos.push('Código do banco em branco');
-    if (tipoConta && !/CORR|SALARIO/.test(tipoConta)) avisos.push('Tipo de conta "' + g('bancario.tipo_conta') + '" não tem campo no leiaute');
+    if (semConta) avisos.push('Vai sem conta bancária (pagamento em dinheiro)');
+    else if (!ct.ok) avisos.push('Confira a conta bancária da ficha: ' + (ct.digito ? 'o dígito não confere com a agência e a conta' : 'está sem o dígito'));
+    if (!semConta && tipoConta && !/CORR|SALARIO/.test(tipoConta)) avisos.push('Tipo de conta "' + g('bancario.tipo_conta') + '" não tem campo no leiaute');
     return { linha: linhaTxt(F), campos: F, avisos: avisos };
   }
 
