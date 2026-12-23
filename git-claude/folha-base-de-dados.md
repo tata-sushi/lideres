@@ -1,7 +1,7 @@
 # Folha de Pagamento: instruções para criar a base de dados
 
 > **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
-> **Criadas em 22/12/2026:** a Etapa 1 e as tabelas da aba Faturamento (parte da Etapa 3). O resto ainda não: cada parte só roda depois do "cria" do usuário.
+> **Criadas em 22/12/2026:** a Etapa 1, as tabelas da aba Faturamento (parte da Etapa 3) e `resultado_mes`, só com a gorjeta (parte da Etapa 6). O resto ainda não: cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
