@@ -35,7 +35,7 @@ Regras:
 | Lotação | `tata_plus.colaborador_lotacao` | **Uma linha por pessoa**: a troca de unidade apaga a anterior. Não serve de histórico |
 | Pontos e salário do cargo | `dp_rh.cargos` | Liga com a pessoa pelo código `cargo-departamento-unidade`, sem diferença de maiúscula, acento e espaço. Assim bate para quase todos (conferido em 22/12/2026) e dispensa tabela de ligação |
 | Valor do ponto e piso | `dp_rh.cargos_loja_pontos` | Já tem vigência (`vigente_desde`) |
-| Faltas, atestados, licenças | `dp_rh.ausencias` | Ignorar `excluido = true` |
+| Faltas, atestados, licenças | `dp_rh.ausencias` | Ignorar `excluido = true`. Se `devolutiva` diz que não foi falta (folga, atestado, banco de horas, trabalhou), vale a devolutiva: o RHID mantém `tipo = 'Falta'` |
 | Suspensões e advertências | `dp_rh.sancoes` | Uma data de início e a quantidade de dias |
 | Banco de horas | `dp_rh.banco_horas` | O valor pago no mês ainda é lançamento manual |
 | Acessos | `tata_plus.governanca_abas` | Abas e botões da página já cadastrados |
@@ -100,10 +100,10 @@ Regras:
 | Trabalhou, mas esqueceu de registrar o ponto | presente (sem linha) |
 
 **Como o histórico foi pago** (base para as decisões pendentes; o cadastro de ausências só existe desde janeiro/2025):
-- Férias, folgas, Banco de Horas, licença-paternidade e nojo: a pessoa continuou na divisão, com raras exceções.
+- Férias, folgas, Banco de Horas, licença-paternidade e nojo: a pessoa continuou na divisão na grande maioria dos dias.
 - Atestado: continuou de janeiro a maio/2025; desde junho/2025, sai.
 - Falta, suspensão, Afastamento INSS e licença-maternidade: sai. Em Suspensão de Contrato, a pessoa nem aparece na planilha.
-- Parte das faltas e dos atestados do cadastro, principalmente em 2026, ficou com pontos na planilha. O histórico guarda o que foi pago; nos meses atuais, a conta segue o cadastro e o ajuste manual.
+- Parte das faltas e dos atestados do cadastro, principalmente em fevereiro e outubro/2026, ficou com pontos na planilha. O histórico guarda o que foi pago; nos meses atuais, a conta segue o cadastro e o ajuste manual.
 
 ### Etapa 4: premiação
 - **`fechamento_folha.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
@@ -136,7 +136,7 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
   - ✔ **Gorjeta** de janeiro/2024 a novembro/2026 (22/12/2026), conferida linha por linha. Falta dezembro/2026, que não veio na planilha.
   - **Campo que falta na planilha (decisão do usuário):** comparar o mês anterior com o seguinte e ver qual faz sentido para aquele mês. Nunca copiar o cadastro de hoje. Se o cargo mudou, valem os pontos do cargo novo; a prova é gorjeta ÷ valor do ponto do mês.
   - Quem recebeu zero e só foi admitido depois do fim do período não entra.
-  - ✔ **Apuração do dia** (`presenca_dia`), dos mesmos meses. A planilha só mostra a cor da célula: o motivo vem, nesta ordem, da data de admissão e demissão, da ausência registrada naquele dia, da cor e dos dias e meses vizinhos.
+  - ✔ **Apuração do dia** (`presenca_dia`), dos mesmos meses. A planilha só mostra a cor da célula: o motivo vem, nesta ordem, da data de admissão e demissão, da ausência registrada naquele dia (valendo a devolutiva do líder), da cor e dos dias e meses vizinhos.
   - Refeita no banco, a conta dia a dia dá o valor pago a cada pessoa em 46 dos 57 fechamentos (mês × unidade). Os outros 11: maio e junho/2024 (divisão separada por departamento), novembro/2026 nas duas unidades (houve um valor a mais por ponto) e sete em que só uma a três pessoas receberam valor diferente da conta. Vale sempre o que foi pago, em `resultado_mes`.
   - Faltam: prêmio, banco de horas e bonificação.
 
