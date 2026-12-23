@@ -566,6 +566,13 @@ on conflict (matricula, desde) do nothing;
 
 select fechamento_folha.rotina_diaria();
 
+-- Desconto da provisão em dezembro/2026 (resposta do usuário, 23/12/2026): duas das quatro parcelas no Itaim, nenhuma em Pinheiros.
+update fechamento_folha.faturamento_mes d
+   set provisao = -2 * n.provisao / 4
+  from fechamento_folha.faturamento_mes n
+ where d.competencia = '2026-12' and d.unidade = 'Itaim' and d.provisao is null
+   and n.competencia = '2026-11' and n.unidade = d.unidade and n.provisao > 0;
+
 -- 11h40 UTC = 8h40 em São Paulo; o RHID entra às 8h.
 select cron.schedule('folha-base-diaria', '40 11 * * *', $$select fechamento_folha.rotina_diaria()$$);
 

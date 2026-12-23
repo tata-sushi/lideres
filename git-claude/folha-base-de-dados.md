@@ -1,8 +1,8 @@
 # Folha de Pagamento: instruções para criar a base de dados
 
 > **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
-> **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta. O resto ainda não: cada parte só roda depois do "cria" do usuário.
-> **Pronta e testada, esperando o "cria" (23/12/2026):** a Etapa 2, em `20270126_folha_base_do_mes.sql`. O arquivo está no repositório, mas **ainda não foi aplicado** no banco.
+> **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
+> **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`). O resto ainda não: cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -69,7 +69,7 @@ Regras:
 ### Etapa 2: histórico de unidade e base do mês (entra com a aba Gorjeta)
 **Decisões do usuário (22/12/2026):** a troca de unidade vem do RHID (`profiles`), que mostra só a situação nova, sem "de → para": ela é identificada comparando o histórico. Os pontos vêm de Cargos e Salários, pelo cargo da pessoa no cadastro. Os pontos **não mudam no meio do mês**.
 
-**Pronta em `20270126_folha_base_do_mes.sql`, esperando o "cria".** Começa em **dezembro/2026**; os meses anteriores vêm da planilha (`resultado_mes`).
+✔ **Criada em 23/12/2026** (`20270126_folha_base_do_mes.sql`). Começa em **dezembro/2026**; os meses anteriores vêm da planilha (`resultado_mes`).
 - **`fechamento_folha.lotacoes`**: `matricula`, `desde`, `unidade`, `departamento`. PK em `matricula + desde`. A linha anterior fica guardada. A data é o dia em que a mudança chegou do RHID (`tata_plus.colaborador_lotacao.desde`).
   - Primeira carga: de onde veio quem trocou depois de 16/11/2026 sai da planilha de novembro ou, se a pessoa não estava nela, da última ausência antes da troca.
 - **`fechamento_folha.pessoa_mes`** (base do mês): `competencia`, `matricula`, `inicio`, `fim`, `unidade`, `departamento`, `cargo`, `cargo_id`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`. PK em `competencia + matricula + inicio`. Quem troca de unidade no mês tem uma linha por unidade, com os pontos do cargo em cada uma.
@@ -79,10 +79,13 @@ Regras:
 - **`fica_na_divisao(codigo, motivo)`**: o único lugar da regra de quem continua na divisão.
 - **`pendencias_gorjeta(competencia)`**: só o que pode mudar o valor de alguém: cargo fora de Cargos e Salários, falta sem devolutiva, folga na escala e falta no absenteísmo, ausência sem regra e suspensão sem o dia cumprido.
 - No fim, a própria migration confere que os meses importados continuam iguais. Qualquer diferença desfaz tudo.
+- **Conferida com a planilha de dezembro/2026** (print de Pinheiros, 22 dias legíveis): explicadas as diferenças de cadastro (admissão, demissão, troca de unidade e pontos), os pontos do dia batem em 21; no outro, a diferença é de 1 ponto em 150.
+- **Dia sem nenhum registro conta como presente**, mesmo no meio de faltas ou de um atestado. Aconteceu em dezembro/2026. Incluir essa pendência na próxima migration.
 
 ### Etapa 3: faturamento e gorjeta
 - **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`, `provisao`. PK nas duas primeiras.
   - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. Não faz parte de nenhum dia: é dividida pelos pontos de quem estava na divisão no último dia do período.
+  - **Dezembro/2026 (decisão do usuário):** descontadas 2 das 4 parcelas no Itaim e nenhuma em Pinheiros. Já gravado.
   - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
   - A Poke não reparte gorjeta: sem serviço, repique e retenção.
   - Serviço + repique, gorjeta dos colaboradores e percentuais não são guardados: saem da conta.
@@ -162,7 +165,7 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 | `folha_fechamento(competencia)` | Lançamentos, Fechamento e KPIs | — |
 | `folha_faturamento_salvar` | Lançar faturamento | `lancar-faturamento` |
 | `folha_gorjeta_salvar(unidade, data, valor)` / `_excluir(unidade, data)` ✔ | Gorjeta do dia | `nova-gorjeta` / `excluir-gorjeta` |
-| `folha_presenca_salvar(matricula, unidade, data, codigo)` (com a Etapa 2) | Presença de um dia; sem código, volta ao automático | `editar-presenca` |
+| `folha_presenca_salvar(matricula, unidade, data, codigo)` ✔ | Presença de um dia; sem código, volta ao automático | `editar-presenca` |
 | `folha_regra_salvar` | Regra e orçamento de pedidos | `editar-regra-premio` |
 | `folha_premio_marcar` | Resultado da meta | `editar-premio` |
 | `folha_lancamento_salvar` / `_excluir` | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
@@ -175,7 +178,7 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 
 A permissão `orcamento-pedidos` ficou sem uso: apagar nesta etapa.
 
-**O que `folha_gorjeta` passa a devolver com a Etapa 2** (nada do que já existe muda de nome):
+**O que `folha_gorjeta` devolve desde a Etapa 2** (nada do que já existia mudou de nome):
 - `calculado`: mês aberto, com a conta saindo do cadastro. Aí `pessoas[].gorjeta` vem nulo e o total é a soma dos dias.
 - `editar_presenca`: se quem está logado pode mudar a presença naquele mês.
 - `excecoes[].origem` (`ausencias`, `ferias`, `escala`, `manual`, `importado`) e `excecoes[].motivo`. `pontos` maior que zero = a pessoa continua na divisão.
@@ -215,7 +218,7 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 
 | Decisão | Trava a etapa |
 |---|---|
-| Desconto da provisão de novembro/2026: quanto por mês e até quando? A planilha de novembro previa 4 parcelas iguais, de dezembro a março; o total de dezembro do Itaim bate com metade | 7 |
+| Em que meses saem as parcelas que faltam da provisão de novembro/2026: 2 no Itaim e 4 em Pinheiros? | 7 |
 | Onde lançar a gorjeta paga na rescisão, para redistribuir a diferença entre os ativos? | 5 |
 | Suspensão de Contrato conta como afastamento? No histórico, a pessoa nem aparece na planilha | 7 |
 | Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
