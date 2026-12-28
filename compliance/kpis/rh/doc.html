@@ -47,6 +47,17 @@ body:not([data-view="sobre"]) #sobre { display: none; }
 #sobre { padding: 14px 20px 80px; }
 body[data-view="pendencias"] .filters-wrap { border-bottom: none; }
 .kpi-card-vagas { display: none; }
+/* KPIs da aba Pendências — skill dashboards-kpi-graficos §2 (pendentes por unidade) */
+.kpis-wrap { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kpi-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; }
+.kpi-label { font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.8px; text-transform: uppercase; color: var(--carbon); }
+.kpi-number { font-size: 28px; font-weight: 700; color: var(--carbon); line-height: 1; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.kpi-sub { font-family: 'DM Mono', monospace; font-size: 11px; color: var(--muted); }
+.kpi-sub strong { color: var(--carbon); font-weight: 600; }
+@media (max-width: 767px) { #pend-kpis .kpi-card:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+@media (min-width: 768px) { #pend-kpis { grid-template-columns: repeat(var(--kpi-n, 4), 1fr); } }
+body[data-view="pendencias"] #pend-kpis { display: grid; }
+body:not([data-view="pendencias"]) #pend-kpis { display: none; }
 body:not([data-view="dashboard"]) #dashboard { display: none; }
 .dash-filters-wrap { background: var(--surface); border-bottom: 1px solid var(--border); padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; }
 
@@ -528,6 +539,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
     <div style="padding:16px;color:var(--mid);text-align:center;">Em construção.</div>
   </div>
 </div>
+<div class="kpis-wrap" id="pend-kpis"></div>
 <div class="filters-wrap" id="filters-wrap"></div>
 <main class="content" id="content"></main>
 <!-- INFO DA TABELA (botão "i") -->
@@ -3437,6 +3449,7 @@ function _pendItens() {
     if ((d.versao || 1) > 1) docNome += ' (v' + d.versao + ')';
     return {
       id: d.id,
+      matricula: d.matricula,
       nome: c.nome || d.matricula,
       status: c.status || '',
       unidade: c.unidade || '',
@@ -3451,12 +3464,12 @@ function _pendItens() {
 }
 
 // Filtra o conjunto pendente conforme os filtros/busca atuais.
-function _pendFiltrados() {
+function _pendFiltrados(ignorarUnidade) {
   var todos = _pendItens();
   var busca = norm((state.pendBusca || '').toLowerCase());
   var filtrados = todos.filter(function (r) {
     if (state.pendStatusFiltro && state.pendStatusFiltro !== 'Todos' && r.status !== state.pendStatusFiltro) return false;
-    if (state.pendUnidadeFiltro && state.pendUnidadeFiltro !== 'Todos' && r.unidade !== state.pendUnidadeFiltro) return false;
+    if (!ignorarUnidade && state.pendUnidadeFiltro && state.pendUnidadeFiltro !== 'Todos' && r.unidade !== state.pendUnidadeFiltro) return false;
     if (state.pendDepartamentoFiltro && state.pendDepartamentoFiltro !== 'Todos' && r.depto !== state.pendDepartamentoFiltro) return false;
     if (!busca) return true;
     return norm((r.nome || '').toLowerCase()).indexOf(busca) >= 0 ||
@@ -3477,12 +3490,36 @@ function _pendAplicar() {
   var filtrados = _pendFiltrados();
   var cnt = document.querySelector('#filters-wrap .results-count span');
   if (cnt) cnt.textContent = filtrados.length;
+  _pendKpis();
 
   var c = document.getElementById('content');
   if (!c) return;
   // o card da tabela é montado uma vez (some quando outra aba reescreve o #content)
   if (!document.getElementById('tbl-pend')) { c.innerHTML = _pendCardHtml(); TAB_PEND.colW = null; _pendSetas(); }
   TAB_PEND.dados(filtrados);
+}
+
+// Cards de KPI da aba Pendências: total + um card por unidade, com o nº de documentos
+// pendentes de assinatura e de colaboradores. Seguem Status, Departamento e busca, mas não o
+// filtro de Unidade (senão sobraria um card só). Cards não são clicáveis (skill botoes).
+function _pendKpis() {
+  var w = document.getElementById('pend-kpis'); if (!w) return;
+  var rows = _pendFiltrados(true), por = {};
+  rows.forEach(function (r) {
+    var u = r.unidade || 'Sem unidade';
+    if (!por[u]) por[u] = { docs: 0, pessoas: {} };
+    por[u].docs++; por[u].pessoas[r.matricula || r.nome] = 1;
+  });
+  function card(rot, docs, pessoas) {
+    return '<div class="kpi-card"><span class="kpi-label">' + escH(rot) + '</span>' +
+      '<span class="kpi-number">' + docs + '</span>' +
+      '<span class="kpi-sub"><strong>' + pessoas + '</strong> ' + (pessoas === 1 ? 'colaborador' : 'colaboradores') + '</span></div>';
+  }
+  var tot = {}; rows.forEach(function (r) { tot[r.matricula || r.nome] = 1; });
+  var unis = Object.keys(por).sort(function (a, b) { return (a === 'Sem unidade') - (b === 'Sem unidade') || por[b].docs - por[a].docs || a.localeCompare(b, 'pt-BR'); });
+  w.innerHTML = card('Total pendentes', rows.length, Object.keys(tot).length) +
+    unis.map(function (u) { return card(u, por[u].docs, Object.keys(por[u].pessoas).length); }).join('');
+  w.style.setProperty('--kpi-n', unis.length + 1);
 }
 
 // ─── Tabela de tela padrão (skill dashboards-kpi-graficos §6 + references/tabelas.md) ───
