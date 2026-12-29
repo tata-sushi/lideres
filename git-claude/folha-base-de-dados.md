@@ -84,7 +84,8 @@ Regras:
 
 ### Etapa 3: faturamento e gorjeta
 - **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`, `provisao`. PK nas duas primeiras.
-  - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. Não faz parte de nenhum dia: é dividida pelos pontos de quem estava na divisão no último dia do período.
+  - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. O adiantamento não faz parte de nenhum dia: é dividido pelos pontos de quem estava na divisão no último dia do período.
+  - **Desconto (regra do usuário, 29/12/2026):** sai em partes iguais de cada dia contabilizado, antes da retenção (`desconto_dia`, `20270127_folha_desconto_por_dia.sql`). É a conta da planilha de dezembro. O valor lançado em `gorjeta_dia` continua o original: o desconto entra só na leitura.
   - **Dezembro/2026 (decisão do usuário):** descontadas 2 das 4 parcelas no Itaim e nenhuma em Pinheiros. Já gravado.
   - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
   - A Poke não reparte gorjeta: sem serviço, repique e retenção.
@@ -183,7 +184,8 @@ A permissão `orcamento-pedidos` ficou sem uso: apagar nesta etapa.
 - `editar_presenca`: se quem está logado pode mudar a presença naquele mês.
 - `excecoes[].origem` (`ausencias`, `ferias`, `escala`, `manual`, `importado`) e `excecoes[].motivo`. `pontos` maior que zero = a pessoa continua na divisão.
 - `pendencias[]`: `tipo`, `unidade`, `nome`, `texto`.
-- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção). Negativo = desconto. No mês aberto, o total da pessoa é a soma dos dias + `provisao`: a página já soma.
+- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção): só o adiantamento. No mês aberto, o total da pessoa é a soma dos dias + `provisao`: a página já soma.
+- `dias[].valor` já vem com o desconto do dia, e `dias[].desconto` diz quanto saiu. `unidades[].desconto` é o desconto do mês (negativo, antes da retenção). `lancados[]` traz sempre o valor original.
 
 ### Etapa 8: ligar a página
 Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela acima. Manter o layout aprovado. Tirar a faixa "Rascunho" só quando a última aba estiver ligada.
