@@ -689,8 +689,9 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 .rg-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
 .rg-linha .btn-icon { margin-top: 22px; }
 .rg-soma { font-size: 12px; color: var(--mid); margin-bottom: 8px; } .rg-soma.erro { color: var(--red); font-weight: 600; }
-.rg-meta .rg-nome, .rg-meta .rg-desc { grid-column: 1 / -1; }
-@media (min-width: 768px) { .rg-linha.rg-meta { grid-template-columns: minmax(0, 1fr) 150px 140px 100px auto; } .rg-meta .rg-nome { grid-column: auto; } }
+.rg-meta .rg-nome, .rg-meta .rg-apur, .rg-meta .rg-desc { grid-column: 1 / -1; }
+@media (min-width: 768px) { .rg-linha.rg-meta { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; } .rg-meta .rg-nome { grid-column: 1 / 3; } .rg-meta .rg-apur { grid-column: 3 / -1; } }
+@media (min-width: 1000px) { .rg-linha.rg-meta { grid-template-columns: minmax(0, 1fr) 226px 150px 124px 84px auto; } .rg-meta .rg-nome, .rg-meta .rg-apur { grid-column: auto; } }
 #view-premiacao .rg-tb th, #view-premiacao .rg-tb td { text-align: left; } #view-premiacao .rg-tb tbody th { color: var(--text); padding-left: 10px; } #view-premiacao .rg-tb th:first-child { width: 220px; } #view-premiacao .rg-tb td:nth-child(3), #view-premiacao .rg-tb td:nth-child(4) { width: 130px; }
 .rg-auto { color: var(--muted); font-size: 11px; } .rg-falta { background: #FFF1CC; color: #6B4A00; padding: 1px 6px; border-radius: 4px; }
 /* PRÊMIO + GORJETA: nome fixo à esquerda. Linha escura (.pg-fim) separa as seções: nome, pontos, cada competência e comparação; a clara separa as colunas de dentro */
@@ -3366,6 +3367,12 @@ function apurarDia(id, dt, v){                         // ajuste manual do dia; 
    RP.r = rascunho da janela de edição; sec = seções abertas na página; secEd = na janela */
 var RP = { r: null, orig: null, un: null, aberta: false, sec: { geral: true }, secEd: {}, seq: 1 };
 var SETA = '<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>', NIVEIS = ['Individual', 'Departamento', 'Unidade'], LIMITES = ['faltasZera', 'atestDesc', 'atestZera'];
+/* Apuração automática: de onde sai o resultado, quem responde pela meta e o nome e o texto sugeridos quando ela é nova */
+var AUTOS = {
+  'faltas': { rot: 'Faltas e suspensões', nome: 'Faltas e suspensões', nivel: 'Individual', desc: 'Nenhuma falta injustificada nem suspensão no período' },
+  'atestados': { rot: 'Atestados', nome: 'Atestados', nivel: 'Individual', desc: 'Dias de atestado dentro do limite, somando o período anterior' },
+  'ped-min': { rot: 'Pedidos: passou do mínimo', nome: 'Pedidos: mínimo', nivel: 'Unidade', desc: 'Passar da faixa mínima de pedidos do mês' },
+  'ped-meta': { rot: 'Pedidos: chegou ao máximo', nome: 'Pedidos: máximo', nivel: 'Unidade', desc: 'Chegar à faixa máxima de pedidos do mês' } };
 function deptosRegra(U, un){                             // departamentos da regra + os que têm gente com ponto de prêmio
   return Object.keys(U.deptos).concat(PESSOAS.filter(function(p){ return p.unidade === un && p.ptP > 0; }).map(function(p){ return p.depto; })).filter(function(x, i, a){ return a.indexOf(x) === i; });
 }
@@ -3400,6 +3407,8 @@ function pintarEdicao(){
   function campo(id, rot, html, cls){ return '<div class="form-group ' + (cls || '') + '"><label class="form-label" for="' + id + '">' + rot + '</label>' + html + '<div class="form-error"></div></div>'; }
   function inp(id, v, extra){ return '<input class="form-input" id="' + id + '" value="' + escH(v == null ? '' : v) + '" ' + (extra || 'type="text"') + '>'; }
   function sel(id, v, l, extra){ return '<select class="form-select" id="' + id + '"' + (extra || '') + '>' + l.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>'; }
+  function apur(q, k){ var ped = LOJAS_FAT.indexOf(un) >= 0;     // pedidos só onde há orçamento de pedidos
+    return '<select class="form-select" id="rp-a' + q + '" onchange="apuracaoMeta(\'' + q + '\')"><option value="">Marcada à mão</option><optgroup label="Automática">' + Object.keys(AUTOS).filter(function(a){ return ped || a.indexOf('ped') || a === k.auto; }).map(function(a){ return '<option value="' + a + '"' + (a === k.auto ? ' selected' : '') + '>' + AUTOS[a].rot + '</option>'; }).join('') + '</optgroup></select>'; }
   var nro = 'type="number" min="0" inputmode="numeric"';
   $('rp-corpo').innerHTML = secRg('rge-geral', 'Valor do ponto e limites', '<p>O valor do ponto é desta unidade. Os limites de faltas e atestados valem para todas.</p><div class="rg-campos">' +
       campo('rp-ponto', 'Valor do ponto (R$)', inp('rp-ponto', n2(U.ponto), 'type="text" inputmode="numeric" oninput="mascara(this)"')) +
@@ -3409,11 +3418,11 @@ function pintarEdicao(){
       ['Min:mínimo', 'Max:máximo'].map(function(x){ x = x.split(':'); return campo('rp-pct' + x[0], 'Pedidos: ' + x[1] + ' (% orç.)', inp('rp-pct' + x[0], U['pct' + x[0]], 'type="number" min="0" step="0.1" inputmode="decimal" oninput="colherRegra(); dicasOrc()"')); }).join('') + '</div><div id="or-corpo"></div>', RP.secEd.orc, "secEdicao('orc')")) +
     deptosRegra(U, un).map(function(dep, j){ var ks = U.deptos[dep] || [];
       return secRg('rge-d' + j, dep, '<p>' + (ks.length ? 'Desconto: % do prêmio que a pessoa perde se não cumprir. Bônus: R$ a mais por ponto se atingir. Os descontos somam 100%.' : 'Sem metas: paga o prêmio cheio.') + '</p>' +
-        ks.map(function(k, i){ var q = j + '-' + i; return '<div class="rg-linha rg-meta">' + campo('rp-n' + q, 'Meta', inp('rp-n' + q, k.nome), 'rg-nome') +
+        ks.map(function(k, i){ var q = j + '-' + i; return '<div class="rg-linha rg-meta">' + campo('rp-n' + q, 'Meta', inp('rp-n' + q, k.nome), 'rg-nome') + campo('rp-a' + q, 'Apuração', apur(q, k), 'rg-apur') +
           campo('rp-l' + q, 'Nível', sel('rp-l' + q, k.nivel, NIVEIS.map(function(x){ return [x, x]; }), k.auto ? ' disabled' : '')) + campo('rp-t' + q, 'Tipo', sel('rp-t' + q, k.tipo, [['desconto', 'Desconto %'], ['bonus', 'Bônus R$']], ' onchange="somaPesos()"')) +
           campo('rp-v' + q, 'Valor', inp('rp-v' + q, k.valor, 'type="number" min="0" step="0.01" inputmode="decimal" oninput="somaPesos()"')) +
           '<button class="btn-icon btn-icon--danger" onclick="remMeta(' + j + ',' + i + ')" title="Remover" aria-label="Remover ' + escH(k.nome) + '"><svg viewBox="0 0 24 24">' + SVG.excluir + '</svg></button>' +
-          campo('rp-d' + q, 'Como se cumpre' + (k.auto ? ' · automática' : ''), inp('rp-d' + q, k.desc), 'rg-desc') + '</div>'; }).join('') +
+          campo('rp-d' + q, 'Como se cumpre', inp('rp-d' + q, k.desc), 'rg-desc') + '</div>'; }).join('') +
         (ks.length ? '<div class="rg-soma" id="rp-soma' + j + '"></div>' : '') + '<button class="btn-link" onclick="addMeta(' + j + ')">+ Adicionar meta</button>', RP.secEd['d' + j], "secEdicao('d" + j + "')"); }).join('');
   somaPesos(); if ($('or-corpo')) pintarOrcamento();
 }
@@ -3430,7 +3439,13 @@ function colherRegra(){                                // passa o que está na t
   U.ponto = num($('rp-ponto').value) || 0; if ($('rp-pctMin')) { U.pctMin = n('rp-pctMin'); U.pctMax = n('rp-pctMax'); }
   LIMITES.forEach(function(k){ R[k] = n('rp-' + k); });
   deptosRegra(U, RP.un).forEach(function(dep, j){ (U.deptos[dep] || []).forEach(function(k, i){ var q = j + '-' + i;
-    k.nome = $('rp-n' + q).value.trim(); k.desc = $('rp-d' + q).value.trim(); k.nivel = $('rp-l' + q).value; k.tipo = $('rp-t' + q).value; k.valor = Number($('rp-v' + q).value) || 0; }); });
+    k.nome = $('rp-n' + q).value.trim(); k.desc = $('rp-d' + q).value.trim(); k.auto = $('rp-a' + q).value; k.nivel = $('rp-l' + q).value; k.tipo = $('rp-t' + q).value; k.valor = Number($('rp-v' + q).value) || 0; }); });
+}
+function apuracaoMeta(q){                                // automática: o nível é fixo; nome e texto vazios, ou sugeridos antes, acompanham a escolha
+  var a = AUTOS[$('rp-a' + q).value], nivel = $('rp-l' + q); nivel.disabled = !!a; if (!a) return;
+  nivel.value = a.nivel;
+  [['rp-n', 'nome'], ['rp-d', 'desc']].forEach(function(x){ var e = $(x[0] + q), v = e.value.trim();
+    if (!v || Object.keys(AUTOS).some(function(k){ return AUTOS[k][x[1]] === v; })) e.value = a[x[1]]; });
 }
 function addMeta(j){
   colherRegra(); var U = RP.r.unidades[RP.un], dep = deptosRegra(U, RP.un)[j], l = U.deptos[dep] || (U.deptos[dep] = []);
@@ -3460,6 +3475,9 @@ function salvarRegra(){
     RP.un = $('rp-unidade').value = ver[i]; erros.forEach(function(e){ RP.secEd[e[0]] = true; if (e[3]) OR.ano = +e[3].slice(0, 4); }); pintarEdicao();
     erros.forEach(function(e){ if (e[1]) marcarCampo(e[1], e[2]); });
     erroRegra(ver[i] + ': ' + (erros.some(function(e){ return e[1]; }) ? 'revise os campos marcados.' : erros[0][3] ? erros[0][2] : 'os descontos de cada departamento precisam somar 100%.')); return; }
+  // meta que mudou de apuração entra como nova: as marcações feitas para a antiga não valem para ela
+  mudou.forEach(function(un){ var A = antes.unidades[un].deptos, N = R.unidades[un].deptos; Object.keys(N).forEach(function(dep){ N[dep].forEach(function(k){
+    if ((A[dep] || []).some(function(x){ return x.id === k.id && x.auto !== k.auto; })) k.id = 'n' + Date.now() + RP.seq++; }); }); });
   // grava só as unidades mexidas e os limites gerais; o resto de cada mês fica como está
   Object.keys(DB).forEach(function(c){ var d = DB[c]; if (c < comp() || d.fechada || d.etapas.premiacao) return;
     mudou.forEach(function(un){ d.regra.unidades[un] = JSON.parse(JSON.stringify(R.unidades[un])); }); LIMITES.forEach(function(k){ d.regra[k] = R[k]; }); });
