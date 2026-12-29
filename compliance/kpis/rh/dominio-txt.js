@@ -346,7 +346,7 @@
     // 6 campos que o arquivo do Lugarh traz no fim e a planilha não lista. Significado deduzido dos valores e do
     // leiaute antigo do Domínio: data_base, ini_praz_det, fim_praz_det, pro_praz_det, PAIS_NACIONALIDADE, I_SINDICATOS_CADASTRO
     pos(108, adm);
-    pos(109, d1 ? adm : ''); pos(110, d1 ? somaDias(adm, d1 - 1) : ''); pos(111, d1 && d2 ? somaDias(adm, d1) : '');
+    pos(109, d1 ? adm : ''); pos(110, d1 ? somaDias(adm, d1 - 1) : ''); pos(111, d1 && d2 ? somaDias(adm, d1 + d2 - 1) : '');   // início, fim do 1º período e fim da prorrogação (Cadis, 12/2026)
     pos(112, brasileiro ? BRASIL : falta('', 'País da nacionalidade (estrangeiro)'));
     pos(113, SINDICATO);
 
