@@ -141,7 +141,8 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
 - **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` e `horas_mes` (só banco de horas), `valor` (maior que zero), `obs`, `envio`, `texto`.
   - **Banco de horas (regra do usuário, 30/12/2026):** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta e viram um lançamento do tipo `banco`.
   - **Valor** = salário do cargo ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
-  - **Contrato** (`horas_contrato`): ainda não há cadastro. Sai da jornada do último dia com jornada no RHID, por pessoa: 504 min = 210 horas; 360 ou 300 = 150; 440 ou 528 = 220. Com outra jornada, ou sem nenhuma, não há valor e a gravação é recusada.
+  - **Contrato (decisão do usuário, 30/12/2026):** as horas mensais de cada pessoa ficam só no cadastro da aba Direitos, e a Folha lê de lá. São 210 para todos, menos estagiário, aprendiz e os contratos de 150. Não criar outra tabela para isso.
+  - Esse cadastro ainda não existe. Até lá, `horas_contrato` usa a jornada do último dia com jornada no RHID: 504 min = 210 horas; 360 ou 300 = 150; 440 ou 528 = 220. Com outra jornada, ou sem nenhuma, não há valor e a gravação é recusada. Quando o cadastro existir, só essa função e o aviso da recusa mudam.
   - **Saldo** (`banco_horas_mes`): o do RHID no último dia do período ou, antes dele, no último dia carregado, menos o que já foi enviado no mês e o que a página pagou antes e ainda não teve baixa no RHID (`horas_sem_baixa`). Nunca negativo. Quem foi desligado no período fica de fora: o saldo sai na rescisão.
   - **Baixa no RHID:** com data depois do fim do período pago e registrada em até 7 dias. Fora disso, a página continua descontando essas horas do saldo. Baixa com os mesmos minutos de um feriado pago não conta como banco de horas.
 - **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`, `texto`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
@@ -288,4 +289,4 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 
 **Resolvidas em 29/12/2026:** metas sem regra e divergências da regra são preenchidas pelo usuário na página; suspensão de contrato conta como afastamento; quem vê os valores é liberado no app, na área `folha`.
 
-**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220.
+**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos.
