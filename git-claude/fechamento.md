@@ -129,7 +129,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - **Back-end (pedido do usuário, a fazer):** a regra inteira fica no banco, por mês e unidade (valor do ponto, limites, metas, percentuais e bônus), e é alterada pela tela; nada de regra fixa no HTML. `regraExemplo()` sai junto com os dados fictícios.
   - A definir com o usuário: departamentos sem tabela própria (hoje pagam o prêmio cheio) e os pontos em que a planilha e o texto da regra divergem.
 - [x] **22/12** — Apuração do prêmio: sem blocos de departamento, lista única (maior pontuação primeiro, depois alfabética). Uma coluna por meta, juntando as de mesmo nome; célula cinza = a meta não é do departamento da pessoa; peso por departamento na dica do cabeçalho. Cargo e pontos mais próximos.
-- [x] **22/12** — **Orçamento de pedidos** passou para dentro de **Editar Regra do Prêmio**, como seção da unidade escolhida (percentuais, ano e grade mensal), com um só Salvar. Saiu o botão próprio do drawer. A permissão `orcamento-pedidos` ficou no banco sem uso: apagar na etapa do back-end.
+- [x] **22/12** — **Orçamento de pedidos** passou para dentro de **Editar Regra do Prêmio**, como seção da unidade escolhida (percentuais, ano e grade mensal), com um só Salvar. Saiu o botão próprio do drawer. A permissão `orcamento-pedidos` ficou no banco sem uso (apagada em 29/12).
 - [x] **22/12** — **Prêmio + Gorjeta** refeita como na planilha: um bloco por unidade, nomes em ordem alfabética, e por competência Gorjeta, Prêmio, BCH (banco de horas e bonificação) e Total recebido; no fim, a comparação dos dois últimos meses. Cada bloco fecha com Total, Média por ponto (total ÷ soma dos pontos do prêmio), FGTS, INSS e Total com encargos. Saíram os cartões e as três tabelas antigas.
   - O prêmio passou a ser proporcional aos dias na empresa no período (conferido na planilha), com a coluna % dias na Apuração do prêmio.
   - Cada unidade tem dois quadros: pessoas (com Total em carbon e Média por ponto) e encargos. As colunas têm a mesma largura e os quadros rolam juntos.
@@ -150,12 +150,13 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **23/12** — **Provisão de novembro/2026 explicada.** A coluna `faturamento_mes.provisao` é o adiantamento de parte do serviço de 16 a 20/11, por causa da mudança de período. Com ela e com a redistribuição das rescisões, novembro fecha ao centavo, pessoa por pessoa, nas duas unidades.
 - [x] **23/12** — **Base do mês e gorjeta do mês aberto criadas no banco** com o "cria" do usuário (`20270126_folha_base_do_mes.sql`). Dezembro/2026 passa a ser calculado pelo cadastro (equipe, pontos, faltas, atestados, férias e folgas), com ajuste manual e rotina diária às 8h40. A provisão entra na leitura e aceita desconto (valor negativo): em dezembro, 2 das 4 parcelas no Itaim e nenhuma em Pinheiros. A página já soma a provisão ao total da pessoa.
 - [x] **29/12** — **Desconto da provisão por dia** (`20270127_folha_desconto_por_dia.sql`): sai em partes iguais de cada dia contabilizado, como na planilha de dezembro, e não mais de uma vez no fim do mês. Os dias de dezembro foram lançados hoje.
+- [x] **29/12** — **Banco da aba Premiação criado** com o "cria" do usuário (`20270128_folha_premiacao.sql`), de janeiro/2027 em diante: regra por mês e unidade, metas por departamento, marcações, orçamento de pedidos do ano inteiro e a conta do prêmio de todas as unidades. Dias de INSS e de licença-maternidade não contam. Janeiro começou sem metas: até a regra ser preenchida na página, o prêmio é o cheio. A aba já pode ser ligada.
 - [ ] A definir com o usuário: em que meses saem as parcelas que faltam da provisão (2 no Itaim e 4 em Pinheiros) e onde lançar a gorjeta paga na rescisão.
 - [ ] A planilha também tem, para etapas futuras: 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
 ### Regras provisórias no protótipo (a confirmar)
 - Gorjeta: serviço do dia menos a retenção, dividido pelos pontos de quem estava presente no dia; repique rateado pelos pontos do mês.
-- Prêmio: pontos × valor do ponto da unidade × dias ÷ dias do período × % atingido em critérios de exemplo (assiduidade, conduta, resultado da loja). Mínimo de 15 dias para participar; suspensão ou pedido de demissão zeram. Critério sem nota conta zero e impede concluir a etapa.
+- Prêmio: já no banco. A conta está em `folha-base-de-dados.md`, seção 4.
 - Total antes de INSS/IRRF. Total que muda depois de conferido volta para "Mudou, rever". Mês só fecha com as etapas concluídas e todos conferidos.
 
 ### Antes de publicar
