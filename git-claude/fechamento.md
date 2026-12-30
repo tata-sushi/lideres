@@ -155,7 +155,8 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **30/12** — **Banco da aba Lançamentos criado** com o "cria" do usuário (`20270130_folha_lancamentos.sql`), de janeiro/2027 em diante: seis tabelas, a leitura `folha_fechamento` (Lançamentos, Fechamento e KPIs) e sete gravações. A aba já pode ser ligada.
   - **Banco de horas:** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta, até o saldo do RHID. O valor da hora passa a ser dividido pelas horas mensais do contrato (210 ou 150, pela aba Direitos), e não por 220.
   - Banco de horas e bonificação aparecem em Prêmio + Gorjeta assim que são lançados.
-- [x] **30/12** — **Contrato e salário de cada pessoa** (`20270131_folha_contrato_e_salario.sql`): as horas do contrato vêm da aba Direitos do Headcount, e não mais da jornada no RHID. Quem tem contrato de 150 horas recebe salário do cargo × 150 ÷ 210, no fixo e no valor da hora do banco de horas. Estagiário e aprendiz não mudam: o salário do cargo já é o deles.
+- [x] **30/12** — **Contrato e salário de cada pessoa** (`20270131_folha_contrato_e_banco_de_horas.sql`): as horas do contrato vêm da aba Direitos do Headcount, e não mais da jornada no RHID. Quem tem contrato de 150 horas recebe salário do cargo × 150 ÷ 210, no fixo e no valor da hora do banco de horas. Estagiário e aprendiz não mudam: o salário do cargo já é o deles.
+  - **Janela do banco de horas:** a leitura traz todos do mês, com o saldo negativo (`saldo_real`), para a célula BCH abrir sempre a mesma janela. Falta a página mostrar o negativo.
 - [ ] A definir com o usuário: em que meses saem as parcelas que faltam da provisão (2 no Itaim e 4 em Pinheiros) e onde lançar a gorjeta paga na rescisão; e se quem é PJ aparece no Fechamento.
 - [ ] A planilha também tem, para etapas futuras: 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 
