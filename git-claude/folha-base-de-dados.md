@@ -4,7 +4,7 @@
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
-> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`). Falta o fechamento do mês: conferir, concluir etapa e fechar. Cada parte só roda depois do "cria" do usuário.
+> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); e as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`). Falta o fechamento do mês: conferir, concluir etapa e fechar. Cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -42,7 +42,8 @@ Regras:
 | Suspensões e advertências | `dp_rh.sancoes` | Guarda o dia da **ocorrência**, não o dia cumprido: não entra na conta da presença. O dia cumprido é o de `ausencias` |
 | Férias | `dp_rh.ferias` | Até três períodos por linha. Só vale `aprovado = 'Sim'` |
 | Folgas | `dp_rh.escala_dias` | `folga = true`; `Curso` é trabalho |
-| Banco de horas | `dp_rh.ponto_dia` | `bh_final_min` = saldo no fim do dia; `bh_ajustado_min` negativo = baixa; `previsto_min` = jornada do dia, de onde sai o contrato. A carga é diária e só relê os últimos 7 dias |
+| Banco de horas | `dp_rh.ponto_dia` | `bh_final_min` = saldo no fim do dia; `bh_ajustado_min` negativo = baixa. A carga é diária e só relê os últimos 7 dias |
+| Horas do contrato | `dp_rh.colaborador_direitos` | É a aba Direitos do Headcount (`direito = 'contrato'`): 210 ou 150 horas por mês, com data de início e fim. PJ não tem horas |
 | Feriado trabalhado e pago | `dp_rh.feriados_horas` | `decisao = 'Pagamento'`. O RHID baixa essas horas do mesmo saldo do banco de horas |
 | Acessos | `tata_plus.governanca_abas` | Abas e botões da página já cadastrados |
 
@@ -140,9 +141,11 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
   - `entra_bch` = aparece também em Prêmio + Gorjeta: com `tem_encargo`, em banco de horas; sem, em bonificação. Hoje, só Banco de horas e Bonificação.
 - **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` e `horas_mes` (só banco de horas), `valor` (maior que zero), `obs`, `envio`, `texto`.
   - **Banco de horas (regra do usuário, 30/12/2026):** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta e viram um lançamento do tipo `banco`.
-  - **Valor** = salário do cargo ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
-  - **Contrato** (`horas_contrato`): ainda não há cadastro. Sai da jornada do último dia com jornada no RHID, por pessoa: 504 min = 210 horas; 360 ou 300 = 150; 440 ou 528 = 220. Com outra jornada, ou sem nenhuma, não há valor e a gravação é recusada.
-  - **Saldo** (`banco_horas_mes`): o do RHID no último dia do período ou, antes dele, no último dia carregado, menos o que já foi enviado no mês e o que a página pagou antes e ainda não teve baixa no RHID (`horas_sem_baixa`). Nunca negativo. Quem foi desligado no período fica de fora: o saldo sai na rescisão.
+  - **Valor** = salário da pessoa ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
+  - **Contrato (decisão do usuário, 30/12/2026):** as horas mensais de cada pessoa ficam só na aba Direitos do Headcount, e a Folha lê de lá. São 210 para todos, menos estagiário, aprendiz e os contratos de 150. PJ não tem horas: a gravação é recusada. Não criar outra tabela para isso.
+  - Vale o contrato do último dia da pessoa naquela unidade, no período. Se ele ainda não tinha começado, vale o primeiro que começa depois. Quem não está na aba Direitos: 210, ou 150 para estagiário e aprendiz, pelo cargo. A jornada do RHID não conta mais.
+  - **Salário (decisão do usuário, 30/12/2026):** Cargos e Salários guarda o de 210 horas. Quem tem contrato menor recebe proporcional: salário × 150 ÷ 210, em centavos. Assim a hora vale o mesmo que a de quem faz 210 no cargo. Estagiário e aprendiz ficam com o salário do cargo, que já é o deles. As horas e o salário saem juntos de `equipe_mes()` e valem para o fixo e o banco de horas (`20270131_folha_contrato_e_banco_de_horas.sql`).
+  - **Saldo** (`banco_horas_mes`): o do RHID no último dia do período ou, antes dele, no último dia carregado, menos o que já foi enviado no mês e o que a página pagou antes e ainda não teve baixa no RHID (`horas_sem_baixa`). `saldo` é o que dá para pagar: nunca negativo, e zero para quem foi desligado no período, que recebe na rescisão. `saldo_real` é a mesma conta sem esses limites, para mostrar na janela.
   - **Baixa no RHID:** com data depois do fim do período pago e registrada em até 7 dias. Fora disso, a página continua descontando essas horas do saldo. Baixa com os mesmos minutos de um feriado pago não conta como banco de horas.
 - **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`, `texto`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
 - **`fechamento_folha.admissao_descontos`**: `competencia`, `matricula`, `assistencial`, `vale_refeicao`, `vale_transporte`, `envio`, `texto`. Só quem teve um desconto desmarcado ou já foi enviado. Os outros admitidos no período aparecem com os três marcados.
@@ -204,7 +207,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 
 **Como a página grava os Lançamentos:**
 - Lançar, corrigir e excluir: só gente da equipe de quem está logado (RH e admin, todos), com a etapa Lançamentos e o mês abertos.
-- `folha_banco_horas_salvar`: `itens` = `[{ "matricula", "minutos" }]`. Troca o que estava escolhido e não enviado; 0 retira. Grava todos ou nenhum. Recusa acima do saldo, cargo sem salário, pessoa sem jornada no RHID ou desligada no período.
+- `folha_banco_horas_salvar`: `itens` = `[{ "matricula", "minutos" }]`. Troca o que estava escolhido e não enviado; 0 retira. Grava todos ou nenhum. Recusa acima do saldo, cargo sem salário, PJ e pessoa desligada no período.
 - `folha_lancamento_salvar`: `tipo` é o `id` de `tipos[]`. Banco de horas usa só `minutos`, com as mesmas recusas, e soma ao que já estava escolhido; os outros, só `valor`.
 - `para` do salário é um número com ponto (`2750.50`). Corrigir salário exige ver os valores da Folha. No vale-transporte, `Não descontar` ou `Descontar`. Em Outro recado, `obs` é obrigatória.
 - `folha_envio_gerar` devolve `{ "numero", "itens" }` e leva todas as unidades. Por isso exige o botão, ver os valores e ser RH ou admin. Funciona com a etapa concluída, mas não com o mês fechado. Recusa se alguém tem mais horas a pagar que saldo, porque o que foi enviado não volta. Para baixar de novo, usar os `itens` da leitura com aquele `envio`.
@@ -216,16 +219,18 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `dias_pessoa(competencia)`: os dias que contam, sem INSS, suspensão de contrato e licença-maternidade.
 - `variavel_pessoa(competencia)`: junta gorjeta, prêmio, banco de horas e bonificação. Os dois últimos vêm dos lançamentos, divididos pelos dias em cada unidade.
 - `pagamento_pessoa(competencia)`: o que cada pessoa recebe, uma linha por pessoa, na unidade em que terminou o mês. Ainda não lê a foto: entra com o fechamento.
-- `banco_horas_mes(competencia, matricula)`: saldo, horas a pagar e enviadas, contrato e valor da hora de cada pessoa. `lancamentos_mes(competencia)`: os lançamentos com o valor de agora.
+- `banco_horas_mes(competencia, matricula)`: saldo para pagar, saldo real, horas a pagar e enviadas, contrato e valor da hora de cada pessoa. `lancamentos_mes(competencia)`: os lançamentos com o valor de agora.
 - `itens_mes(competencia, com_valores)` e `situacao_etapas(competencia)`: os recados com o texto do arquivo e o que falta para concluir cada etapa.
 
 **O que `folha_premio_gorjeta` devolve:**
 - `linhas[]`: uma por pessoa, unidade e mês. Entra quem tem pontos de gorjeta ou de prêmio, de todas as unidades, e as extras (`99999`). `pontos` são os do prêmio.
 - Mês importado que ainda só tem a gorjeta: `meses[].completo` falso e `pontos`, `premio`, `banco_horas` e `bonificacao` nulos. A média dos meses anteriores sai menor até o histórico do prêmio entrar.
 - Banco de horas e bonificação do mês aberto vêm dos lançamentos. Quem não tem pontos entra na lista quando recebe um dos dois.
-- `banco_horas`: só no mês aberto, de janeiro/2027 em diante (senão, nulo). Traz `editar`, `saldo_em` (dia do saldo) e `pessoas[]`, com `matricula`, `saldo`, `pagar` e `enviado` em minutos, `horas_mes`, `salario` e `valor_hora` (já com os 50%, sem arredondar).
-  - `saldo` vem sem o `enviado` e ainda com o `pagar`. Só aparece quem tem um dos três.
-  - Sem ver os valores, ou com o cargo sem salário: `salario` e `valor_hora` nulos. Sem jornada no RHID: `horas_mes` e `valor_hora` nulos.
+- `banco_horas`: só no mês aberto, de janeiro/2027 em diante (senão, nulo). Traz `editar`, `saldo_em` (dia do saldo) e `pessoas[]`, com `matricula`, `saldo`, `saldo_real`, `pagar` e `enviado` em minutos, `horas_mes`, `demissao`, `salario` e `valor_hora` (já com os 50%, sem arredondar).
+  - Traz todos do mês, mesmo sem horas a pagar: a célula BCH abre sempre a mesma janela.
+  - `saldo` é o limite do que dá para pagar; vem sem o `enviado` e ainda com o `pagar`. `saldo_real` é o que se mostra: pode ser negativo, e nulo quando o RHID não tem banco de horas da pessoa.
+  - `demissao`: só de quem saiu até o fim do período. O saldo é pago na rescisão.
+  - Sem ver os valores, ou com o cargo sem salário: `salario` e `valor_hora` nulos. PJ: `horas_mes` e `valor_hora` nulos.
 - `meses[]` traz todos, com `fgts` e `inss` em %: a página aplica no total da unidade, só sobre gorjeta e banco de horas.
 - `total_meses`: quantos existem até o mês pedido, para o "Ver mais".
 
@@ -261,7 +266,8 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 - ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
 - ✔ Os pontos não mudam no meio do mês.
 - ✔ Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior, lido sempre no absenteísmo, e o atual.
-- ✔ **Banco de horas** = salário ÷ horas mensais do contrato × 1,5 × horas a pagar (30/12/2026).
+- ✔ **Salário da pessoa** = salário do cargo; com contrato de 150 horas, × 150 ÷ 210, menos estagiário e aprendiz (30/12/2026).
+- ✔ **Banco de horas** = salário da pessoa ÷ horas mensais do contrato × 1,5 × horas a pagar (30/12/2026).
 - **BCH** = banco de horas + bonificação. **Total recebido** = gorjeta + prêmio + BCH.
 - ✔ FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas. Prêmio e bonificação não têm.
 - **Média por ponto** = total da unidade ÷ soma dos pontos de prêmio do mês.
@@ -284,8 +290,8 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 |---|---|
 | Em que meses saem as parcelas que faltam da provisão de novembro/2026: 2 no Itaim e 4 em Pinheiros? | 7 |
 | Onde lançar a gorjeta paga na rescisão, para redistribuir a diferença entre os ativos? | 5 |
-| O mesmo cargo tem gente com contrato de 210 e de 150 horas, e Cargos e Salários guarda um salário só por cargo. Quem faz 150 horas recebe esse salário inteiro? Muda o fixo e o valor da hora. | 5 e 6 |
+| Quem é PJ aparece no Fechamento, com o salário do cargo? Hoje aparece. | 6 |
 
 **Resolvidas em 29/12/2026:** metas sem regra e divergências da regra são preenchidas pelo usuário na página; suspensão de contrato conta como afastamento; quem vê os valores é liberado no app, na área `folha`.
 
-**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220.
+**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos; quem tem contrato de 150 horas recebe o salário proporcional.
