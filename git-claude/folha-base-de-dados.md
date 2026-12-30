@@ -132,16 +132,17 @@ Começa em **janeiro/2027**. Até dezembro/2026 é histórico: só o que foi pag
 - **Para as próximas etapas:** `mes_padrao()` (mês que a aba abre), `etapa_aberta(competencia, etapa)` e `exigir_etapa_aberta(competencia, etapa)` (chamar no começo de toda gravação).
 - Conferida com os 14 casos do pedido e, em pessoas inventadas, com a conta da página: nenhuma diferença.
 
-### Etapa 5: lançamentos, envios e encargos
-Os lançamentos são os recados que o RH envia à contabilidade. Item enviado não muda nem é excluído.
-- **`fechamento_folha.envios`**: `competencia`, `numero`, `enviado_em`, `enviado_por`. PK nas duas primeiras. É criado ao gerar o arquivo, na mesma transação que marca os itens.
-- **`fechamento_folha.admissao_descontos`**: `competencia`, `matricula`, `assistencial`, `vale_refeicao`, `vale_transporte` (os três começam como verdadeiro), `envio`. Uma linha por pessoa admitida no período.
-- **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
-- **`fechamento_folha.lancamento_tipos`**: `id`, `nome`, `sentido` (1 soma, -1 desconta), `grupo` (extras, descontos, adiantamentos), `em_horas`, `entra_bch`, `tem_encargo`, `ativo`.
+### Etapa 5: lançamentos, envios e encargos (pronta, falta aplicar: `20270130_folha_lancamentos.sql`)
+Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027 em diante. Em cada tabela de recado, `envio` nulo = falta enviar, e `texto` = o que a contabilidade recebeu, gravado no envio. Item enviado não muda nem é excluído, nem direto na tabela.
+- **`fechamento_folha.lancamento_tipos`**: `id`, `nome`, `grupo` (extras, descontos, adiantamentos), `sentido` (1 soma, -1 desconta; sai do grupo), `em_horas`, `entra_bch`, `tem_encargo`, `ordem`, `ativo`.
   - Iniciais: Banco de horas (em horas), Hora extra, Feriado trabalhado, Bonificação, Reembolso, Desconto de horas, Desconto de uniforme, Desconto de falta, Outro desconto, Adiantamento.
-- **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` (só banco de horas), `valor` (maior que zero), `obs`, `envio`.
+  - `entra_bch` = aparece também em Prêmio + Gorjeta: com `tem_encargo`, em banco de horas; sem, em bonificação. Hoje, só Banco de horas e Bonificação.
+- **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` (só banco de horas), `valor` (maior que zero), `obs`, `envio`, `texto`.
   - Banco de horas: valor = salário ÷ 220 × 1,5 × horas, calculado no servidor. Não pode passar do saldo. Para a contabilidade vão só as horas.
-- **`fechamento_folha.premio_enviado`**: `competencia`, `matricula`, `envio`, `valor`. Guarda o prêmio que a contabilidade tem; se o cálculo mudar depois do primeiro envio, entra "Alterar valor de premiação para…" no próximo.
+- **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`, `texto`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
+- **`fechamento_folha.admissao_descontos`**: `competencia`, `matricula`, `assistencial`, `vale_refeicao`, `vale_transporte`, `envio`, `texto`. Só quem teve um desconto desmarcado ou já foi enviado. Os outros admitidos no período aparecem com os três marcados.
+- **`fechamento_folha.envios`**: `competencia`, `numero`. PK nas duas. `atualizado_em` e `atualizado_por` dizem quando e quem gerou.
+- **`fechamento_folha.premio_enviado`**: `competencia`, `matricula`, `envio`, `valor`, `texto`. O prêmio que a contabilidade tem de cada pessoa. É gravado em todo envio, a partir do primeiro com a Premiação concluída; daí em diante, se a conta mudar, entra "Alterar valor de premiação para…" no próximo.
 - **`fechamento_folha.encargos`** ✔ criada (`20270129_folha_premio_gorjeta.sql`): `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%. Vale do período que termina nesta data ou depois. Não aceita data que mude mês fechado.
 
 ### Etapa 6: resultado e histórico
@@ -172,16 +173,16 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 | `folha_gorjeta(competencia)` ✔ | Aba Gorjeta | — |
 | `folha_premiacao(competencia)` ✔ | Aba Premiação, todas as unidades | — |
 | `folha_premio_gorjeta(competencia, meses)` ✔ | Aba Prêmio + Gorjeta: o mês pedido e os anteriores, 13 no total se não disser quantos | — |
-| `folha_fechamento(competencia)` | Lançamentos, Fechamento e KPIs | — |
+| `folha_fechamento(competencia)` (`20270130`) | Lançamentos, Fechamento e KPIs, de janeiro/2027 em diante | — |
 | `folha_faturamento_salvar` | Lançar faturamento | `lancar-faturamento` |
 | `folha_gorjeta_salvar(unidade, data, valor)` / `_excluir(unidade, data)` ✔ | Gorjeta do dia | `nova-gorjeta` / `excluir-gorjeta` |
 | `folha_presenca_salvar(matricula, unidade, data, codigo)` ✔ | Presença de um dia; sem código, volta ao automático | `editar-presenca` |
 | `folha_regra_salvar(competencia, dados)` ✔ | Regra e orçamento de pedidos | `editar-regra-premio` |
 | `folha_premio_marcar(competencia, meta_id, matricula, resultado)` ✔ | Resultado da meta | `editar-premio` |
-| `folha_lancamento_salvar` / `_excluir` | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
-| `folha_correcao_salvar` / `_excluir` | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
-| `folha_admissao_salvar` | Descontos da admissão | `novo-lancamento` |
-| `folha_envio_gerar` | Arquivo da contabilidade: numera, marca os itens e devolve as linhas | `exportar-csv` (avaliar permissão própria) |
+| `folha_lancamento_salvar(competencia, matricula, tipo, valor, minutos, obs)` / `_excluir(id)` (`20270130`) | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
+| `folha_correcao_salvar(competencia, matricula, campo, para, obs)` / `_excluir(id)` (`20270130`) | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
+| `folha_admissao_salvar(competencia, matricula, assistencial, vale_refeicao, vale_transporte)` (`20270130`) | Descontos da admissão | `novo-lancamento` |
+| `folha_envio_gerar(competencia)` (`20270130`) | Arquivo da contabilidade: numera, marca os itens e devolve as linhas | `exportar-csv` |
 | `folha_conferir` | Conferência | `conferir-fechamento` |
 | `folha_etapa` | Concluir ou reabrir etapa | `concluir-etapa` |
 | `folha_fechar` | Fechar o mês | `fechar-mes` |
@@ -195,18 +196,34 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `pedidos[]` com `orcado` vazio ou zero apaga o orçamento daquele mês.
 - `folha_premio_marcar`: `zera` só em desconto automático. Pedidos não se marcam. Meta de departamento exige que todos dele sejam da equipe de quem marca (RH e admin marcam qualquer uma).
 
+**Como a página grava os Lançamentos** (`20270130`):
+- Lançar, corrigir e excluir: só gente da equipe de quem está logado (RH e admin, todos), com a etapa Lançamentos e o mês abertos.
+- `tipo` é o `id` de `tipos[]`. Banco de horas usa só `minutos`; os outros, só `valor`. Acima do saldo, ou sem salário no cargo: recusa.
+- `para` do salário é um número com ponto (`2750.50`). Corrigir salário exige ver os valores da Folha. No vale-transporte, `Não descontar` ou `Descontar`. Em Outro recado, `obs` é obrigatória.
+- `folha_envio_gerar` devolve `{ "numero", "itens" }` e leva todas as unidades. Por isso exige o botão, ver os valores e ser RH ou admin. Funciona com a etapa concluída, mas não com o mês fechado. Para baixar de novo, usar os `itens` da leitura com aquele `envio`.
+- Admissão já enviada não muda: usar a correção Outro recado.
+
 **Uma conta só** (`20270129`): o valor de cada pessoa sai de uma função interna, por mês e unidade, e é o mesmo em todas as abas. Em mês gravado, elas leem a foto.
 - `gorjeta_pessoa(competencia)`: soma dos dias + repique + provisão, arredondada só no fim. A sobra de centavos vai para a última pessoa da unidade. Conferida com dezembro/2026: a conta dá o valor pago em todas as pessoas.
 - `premio_pessoa(competencia)`: o prêmio (Etapa 4). Ainda não lê a foto: entra com o fechamento.
 - `dias_pessoa(competencia)`: os dias que contam, sem INSS, suspensão de contrato e licença-maternidade.
-- `variavel_pessoa(competencia)`: junta gorjeta, prêmio, banco de horas e bonificação. É daqui que o Fechamento vai somar.
+- `variavel_pessoa(competencia)`: junta gorjeta, prêmio, banco de horas e bonificação. Desde a `20270130`, os dois últimos vêm dos lançamentos, divididos pelos dias em cada unidade.
+- `pagamento_pessoa(competencia)` (`20270130`): o que cada pessoa recebe, uma linha por pessoa, na unidade em que terminou o mês. Ainda não lê a foto: entra com o fechamento.
+- `itens_mes(competencia, com_valores)`, `saldo_horas(competencia)` e `situacao_etapas(competencia)` (`20270130`): os recados com o texto do arquivo, o saldo que ainda dá para lançar e o que falta para concluir cada etapa.
 
 **O que `folha_premio_gorjeta` devolve:**
 - `linhas[]`: uma por pessoa, unidade e mês. Entra quem tem pontos de gorjeta ou de prêmio, de todas as unidades, e as extras (`99999`). `pontos` são os do prêmio.
 - Mês importado que ainda só tem a gorjeta: `meses[].completo` falso e `pontos`, `premio`, `banco_horas` e `bonificacao` nulos. A média dos meses anteriores sai menor até o histórico do prêmio entrar.
-- Banco de horas e bonificação ficam em zero no mês aberto até a aba Lançamentos existir.
+- Banco de horas e bonificação do mês aberto vêm dos lançamentos (`20270130`). Quem não tem pontos entra na lista quando recebe um dos dois.
 - `meses[]` traz todos, com `fgts` e `inss` em %: a página aplica no total da unidade, só sobre gorjeta e banco de horas.
 - `total_meses`: quantos existem até o mês pedido, para o "Ver mais".
+
+**O que `folha_fechamento` devolve** (`20270130`): `competencia`, `ve_valores`, `editar`, `enviar`, `meses[]`, `etapas[]`, `tipos[]`, `envios[]`, `pessoas[]`, `itens[]`, `historico[]` e `pendencias[]`.
+- `enviar`: se quem está logado pode gerar o arquivo. `editar` vale para lançar, corrigir e mudar a admissão.
+- `pessoas[].dias` são os dias na empresa, para o fixo. `pessoas[].partes[].dias` são os que contam para o prêmio, e `presentes`, os que entraram na divisão da gorjeta.
+- `itens[]`: primeiro o que falta enviar, com `colaborador` e `obs`. Sem ver os valores, os R$ vêm nulos e o texto sai com `•••`.
+- `pendencias[]`: cargo sem salário em Cargos e Salários. Até ser preenchido, o fixo sai zero.
+- `conferencia` vem sempre `pendente` até a parte do Fechamento.
 
 **`folha_faturamento`:** mês em que só existe a retenção copiada não vem em `numeros`, para a aba não abrir em um mês vazio.
 
