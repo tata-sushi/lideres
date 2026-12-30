@@ -155,6 +155,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **30/12** — **Banco da aba Lançamentos criado** com o "cria" do usuário (`20270130_folha_lancamentos.sql`), de janeiro/2027 em diante: seis tabelas, a leitura `folha_fechamento` (Lançamentos, Fechamento e KPIs) e sete gravações. A aba já pode ser ligada.
   - **Banco de horas:** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta, até o saldo do RHID. O valor da hora passa a ser dividido pelas horas mensais do contrato (210, 150 ou 220, pela jornada no RHID), e não por 220.
   - Banco de horas e bonificação aparecem em Prêmio + Gorjeta assim que são lançados.
+- [x] **30/12** — **Salário proporcional** de quem tem contrato de 150 horas (`20270131_folha_salario_proporcional.sql`): salário do cargo × 150 ÷ 210, no fixo e no valor da hora do banco de horas. Estagiário e aprendiz não mudam: o salário do cargo já é o deles.
 - [ ] Horas do contrato: trocar a jornada do RHID pelo cadastro da aba Direitos, assim que ele existir e antes de pagar as horas de janeiro/2027 (a partir de 16/01).
 - [ ] A definir com o usuário: em que meses saem as parcelas que faltam da provisão (2 no Itaim e 4 em Pinheiros) e onde lançar a gorjeta paga na rescisão.
 - [ ] A planilha também tem, para etapas futuras: 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.

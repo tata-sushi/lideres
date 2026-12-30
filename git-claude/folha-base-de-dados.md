@@ -140,9 +140,10 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
   - `entra_bch` = aparece também em Prêmio + Gorjeta: com `tem_encargo`, em banco de horas; sem, em bonificação. Hoje, só Banco de horas e Bonificação.
 - **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` e `horas_mes` (só banco de horas), `valor` (maior que zero), `obs`, `envio`, `texto`.
   - **Banco de horas (regra do usuário, 30/12/2026):** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta e viram um lançamento do tipo `banco`.
-  - **Valor** = salário do cargo ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
+  - **Valor** = salário da pessoa ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
   - **Contrato (decisão do usuário, 30/12/2026):** as horas mensais de cada pessoa ficam só no cadastro da aba Direitos, e a Folha lê de lá. São 210 para todos, menos estagiário, aprendiz e os contratos de 150. Não criar outra tabela para isso.
   - Esse cadastro ainda não existe. Até lá, `horas_contrato` usa a jornada do último dia com jornada no RHID: 504 min = 210 horas; 360 ou 300 = 150; 440 ou 528 = 220. Com outra jornada, ou sem nenhuma, não há valor e a gravação é recusada. Quando o cadastro existir, só essa função e o aviso da recusa mudam.
+  - **Salário (decisão do usuário, 30/12/2026):** Cargos e Salários guarda o de 210 horas. Quem tem contrato menor recebe proporcional: salário × 150 ÷ 210, em centavos. Assim a hora vale o mesmo que a de quem faz 210 no cargo. Estagiário e aprendiz ficam com o salário do cargo, que já é o deles. A conta está só em `equipe_mes()` (`20270131_folha_salario_proporcional.sql`) e vale para o fixo e o banco de horas.
   - **Saldo** (`banco_horas_mes`): o do RHID no último dia do período ou, antes dele, no último dia carregado, menos o que já foi enviado no mês e o que a página pagou antes e ainda não teve baixa no RHID (`horas_sem_baixa`). Nunca negativo. Quem foi desligado no período fica de fora: o saldo sai na rescisão.
   - **Baixa no RHID:** com data depois do fim do período pago e registrada em até 7 dias. Fora disso, a página continua descontando essas horas do saldo. Baixa com os mesmos minutos de um feriado pago não conta como banco de horas.
 - **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`, `texto`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
@@ -262,7 +263,8 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 - ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
 - ✔ Os pontos não mudam no meio do mês.
 - ✔ Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior, lido sempre no absenteísmo, e o atual.
-- ✔ **Banco de horas** = salário ÷ horas mensais do contrato × 1,5 × horas a pagar (30/12/2026).
+- ✔ **Salário da pessoa** = salário do cargo; com contrato de 150 horas, × 150 ÷ 210, menos estagiário e aprendiz (30/12/2026).
+- ✔ **Banco de horas** = salário da pessoa ÷ horas mensais do contrato × 1,5 × horas a pagar (30/12/2026).
 - **BCH** = banco de horas + bonificação. **Total recebido** = gorjeta + prêmio + BCH.
 - ✔ FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas. Prêmio e bonificação não têm.
 - **Média por ponto** = total da unidade ÷ soma dos pontos de prêmio do mês.
@@ -285,8 +287,7 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 |---|---|
 | Em que meses saem as parcelas que faltam da provisão de novembro/2026: 2 no Itaim e 4 em Pinheiros? | 7 |
 | Onde lançar a gorjeta paga na rescisão, para redistribuir a diferença entre os ativos? | 5 |
-| O mesmo cargo tem gente com contrato de 210 e de 150 horas, e Cargos e Salários guarda um salário só por cargo. Quem faz 150 horas recebe esse salário inteiro? Muda o fixo e o valor da hora. | 5 e 6 |
 
 **Resolvidas em 29/12/2026:** metas sem regra e divergências da regra são preenchidas pelo usuário na página; suspensão de contrato conta como afastamento; quem vê os valores é liberado no app, na área `folha`.
 
-**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos.
+**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos; quem tem contrato de 150 horas recebe o salário proporcional.
