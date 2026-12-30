@@ -4,7 +4,7 @@
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
-> **Pronta, falta aplicar:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`). O resto ainda não: cada parte só roda depois do "cria" do usuário.
+> **Criada em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`). O resto ainda não: cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -142,7 +142,7 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 - **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` (só banco de horas), `valor` (maior que zero), `obs`, `envio`.
   - Banco de horas: valor = salário ÷ 220 × 1,5 × horas, calculado no servidor. Não pode passar do saldo. Para a contabilidade vão só as horas.
 - **`fechamento_folha.premio_enviado`**: `competencia`, `matricula`, `envio`, `valor`. Guarda o prêmio que a contabilidade tem; se o cálculo mudar depois do primeiro envio, entra "Alterar valor de premiação para…" no próximo.
-- **`fechamento_folha.encargos`** (`20270129_folha_premio_gorjeta.sql`): `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%. Vale do período que termina nesta data ou depois. Não aceita data que mude mês fechado.
+- **`fechamento_folha.encargos`** ✔ criada (`20270129_folha_premio_gorjeta.sql`): `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%. Vale do período que termina nesta data ou depois. Não aceita data que mude mês fechado.
 
 ### Etapa 6: resultado e histórico
 - **`fechamento_folha.resultado_mes`** (a "foto") ✔ criada (`20270123_folha_resultado_mes.sql`): `competencia`, `matricula`, `unidade`, `nome`, `departamento`, `cargo`, `ponto_gorjeta`, `gorjeta`, `admissao`, `demissao`, `origem` (`calculado` ou `importado`). PK em `competencia + matricula + unidade`.
@@ -171,7 +171,7 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 | `folha_faturamento(competencia)` | Aba Faturamento | — |
 | `folha_gorjeta(competencia)` ✔ | Aba Gorjeta | — |
 | `folha_premiacao(competencia)` ✔ | Aba Premiação, todas as unidades | — |
-| `folha_premio_gorjeta(competencia, meses)` | Aba Prêmio + Gorjeta: o mês pedido e os anteriores, 13 no total se não disser quantos | — |
+| `folha_premio_gorjeta(competencia, meses)` ✔ | Aba Prêmio + Gorjeta: o mês pedido e os anteriores, 13 no total se não disser quantos | — |
 | `folha_fechamento(competencia)` | Lançamentos, Fechamento e KPIs | — |
 | `folha_faturamento_salvar` | Lançar faturamento | `lancar-faturamento` |
 | `folha_gorjeta_salvar(unidade, data, valor)` / `_excluir(unidade, data)` ✔ | Gorjeta do dia | `nova-gorjeta` / `excluir-gorjeta` |
@@ -196,7 +196,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `folha_premio_marcar`: `zera` só em desconto automático. Pedidos não se marcam. Meta de departamento exige que todos dele sejam da equipe de quem marca (RH e admin marcam qualquer uma).
 
 **Uma conta só** (`20270129`): o valor de cada pessoa sai de uma função interna, por mês e unidade, e é o mesmo em todas as abas. Em mês gravado, elas leem a foto.
-- `gorjeta_pessoa(competencia)`: soma dos dias + repique + provisão, arredondada só no fim. A sobra de centavos vai para a última pessoa da unidade.
+- `gorjeta_pessoa(competencia)`: soma dos dias + repique + provisão, arredondada só no fim. A sobra de centavos vai para a última pessoa da unidade. Conferida com dezembro/2026: a conta dá o valor pago em todas as pessoas.
 - `premio_pessoa(competencia)`: o prêmio (Etapa 4). Ainda não lê a foto: entra com o fechamento.
 - `dias_pessoa(competencia)`: os dias que contam, sem INSS, suspensão de contrato e licença-maternidade.
 - `variavel_pessoa(competencia)`: junta gorjeta, prêmio, banco de horas e bonificação. É daqui que o Fechamento vai somar.
