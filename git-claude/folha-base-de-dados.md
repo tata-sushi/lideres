@@ -2,7 +2,8 @@
 
 > **Como usar:** cole o bloco "Comando" em uma sessão do Claude Code neste repositório.
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
-> **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`). O resto ainda não: cada parte só roda depois do "cria" do usuário.
+> **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
+> **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`). O resto ainda não: cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -50,7 +51,7 @@ Regras:
 - Schema privado `fechamento_folha`: `revoke all` de `public`, `anon` e `authenticated`; RLS ligado em todas as tabelas, sem policy.
 - A página só acessa funções `security definer` em `tata_plus`, com `set search_path` fixo, `revoke` de `public` e `anon` e `grant execute` só a `authenticated`.
 - Toda função confere a página (`gov_tenho_acesso('governanca-kpis-rh-folha')`). Toda ação confere também o botão (`pode_botao('governanca-kpis-rh-folha::<botão>')`).
-- Valores em R$ só saem com `pode_ver_valores('folha')` (área nova, a cadastrar). Sem permissão, a função devolve `null`.
+- Valores em R$ só saem com `pode_ver_valores('folha')` (área já cadastrada). Sem permissão, a função devolve `null`.
 - Quem fez vem do login, por gatilho (`atualizado_em`, `atualizado_por`), nunca da página. Molde em `controle-de-login-e-logs/references/registro.md`, §4: o schema `registro` e as funções dos gatilhos já existem (Etapa 1).
 - Dinheiro em `numeric(14,2)`, percentual e pontos em `numeric`, data em `date`, competência em `text` no formato `AAAA-MM`.
 
@@ -84,7 +85,8 @@ Regras:
 
 ### Etapa 3: faturamento e gorjeta
 - **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`, `provisao`. PK nas duas primeiras.
-  - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. Não faz parte de nenhum dia: é dividida pelos pontos de quem estava na divisão no último dia do período.
+  - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. O adiantamento não faz parte de nenhum dia: é dividido pelos pontos de quem estava na divisão no último dia do período.
+  - **Desconto (regra do usuário, 29/12/2026):** sai em partes iguais de cada dia contabilizado, antes da retenção (`desconto_dia`, `20270127_folha_desconto_por_dia.sql`). É a conta da planilha de dezembro. O valor lançado em `gorjeta_dia` continua o original: o desconto entra só na leitura.
   - **Dezembro/2026 (decisão do usuário):** descontadas 2 das 4 parcelas no Itaim e nenhuma em Pinheiros. Já gravado.
   - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
   - A Poke não reparte gorjeta: sem serviço, repique e retenção.
@@ -117,11 +119,16 @@ Regras:
 - Parte das faltas e dos atestados do cadastro, principalmente em fevereiro e outubro/2026, ficou com pontos na planilha. O histórico guarda o que foi pago; nos meses atuais, a conta segue o cadastro e o ajuste manual.
 - **Dezembro/2026**, conferido com o print da planilha enviado pelo usuário (Pinheiros): férias, folga e banco de horas continuam na divisão; atestado e falta confirmada saem. É a regra em `fica_na_divisao()`.
 
-### Etapa 4: premiação
-- **`fechamento_folha.premio_regras`**: `id`, `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. Única por competência e unidade. Abrir um mês copia a regra do anterior.
-- **`fechamento_folha.premio_metas`**: `id`, `regra_id`, `departamento`, `nome`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo), `descricao`, `ordem`.
-- **`fechamento_folha.premio_resultados`**: `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera). Uma marcação por meta e pessoa, ou por meta e departamento.
-- **`fechamento_folha.meta_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão.
+### Etapa 4: premiação ✔ criada em 29/12/2026 (`20270128_folha_premiacao.sql`)
+Começa em **janeiro/2027**. Até dezembro/2026 é histórico: só o que foi pago.
+- **`fechamento_folha.premio_regras`**: `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. PK nas duas primeiras. Os três limites são iguais em todas as unidades.
+- **`fechamento_folha.premio_metas`**: `id`, `competencia`, `unidade`, `departamento`, `serie`, `ordem`, `nome`, `descricao`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo). `serie` é a mesma em todos os meses: é por ela que mudar a regra chega aos próximos sem perder as marcações.
+- **`fechamento_folha.premio_resultados`**: só o que foi marcado na tela: `competencia`, `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera).
+- **`fechamento_folha.meta_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão. Aceita mês que ainda não foi aberto; recusa só o fechado.
+- **`criar_regra(competencia)`**, chamada pela `rotina_diaria()`: o mês novo copia a regra do anterior, sem as marcações. Janeiro/2027 começou com o valor do ponto de Cargos e Salários, limites 3, 3 e 4 e nenhuma meta: até a regra ser preenchida na página, o prêmio é o cheio.
+- **`premio_pessoa(competencia)`**: a única conta do prêmio, uma linha por pessoa e unidade. As outras abas leem daqui. `equipe_mes()` e `ausencias_mes()` trazem a equipe e as ausências de todas as unidades, com as mesmas regras da gorjeta.
+- **Para as próximas etapas:** `mes_padrao()` (mês que a aba abre), `etapa_aberta(competencia, etapa)` e `exigir_etapa_aberta(competencia, etapa)` (chamar no começo de toda gravação).
+- Conferida com os 14 casos do pedido e, em pessoas inventadas, com a conta da página: nenhuma diferença.
 
 ### Etapa 5: lançamentos, envios e encargos
 Os lançamentos são os recados que o RH envia à contabilidade. Item enviado não muda nem é excluído.
@@ -160,14 +167,14 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 | `folha_competencias()` | Filtro e situação dos meses | — |
 | `folha_faturamento(competencia)` | Aba Faturamento | — |
 | `folha_gorjeta(competencia)` ✔ | Aba Gorjeta | — |
-| `folha_premiacao(competencia, unidade)` | Aba Premiação | — |
+| `folha_premiacao(competencia)` ✔ | Aba Premiação, todas as unidades | — |
 | `folha_premio_gorjeta(competencia, meses)` | Aba Prêmio + Gorjeta, com histórico de 12 em 12 | — |
 | `folha_fechamento(competencia)` | Lançamentos, Fechamento e KPIs | — |
 | `folha_faturamento_salvar` | Lançar faturamento | `lancar-faturamento` |
 | `folha_gorjeta_salvar(unidade, data, valor)` / `_excluir(unidade, data)` ✔ | Gorjeta do dia | `nova-gorjeta` / `excluir-gorjeta` |
 | `folha_presenca_salvar(matricula, unidade, data, codigo)` ✔ | Presença de um dia; sem código, volta ao automático | `editar-presenca` |
-| `folha_regra_salvar` | Regra e orçamento de pedidos | `editar-regra-premio` |
-| `folha_premio_marcar` | Resultado da meta | `editar-premio` |
+| `folha_regra_salvar(competencia, dados)` ✔ | Regra e orçamento de pedidos | `editar-regra-premio` |
+| `folha_premio_marcar(competencia, meta_id, matricula, resultado)` ✔ | Resultado da meta | `editar-premio` |
 | `folha_lancamento_salvar` / `_excluir` | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
 | `folha_correcao_salvar` / `_excluir` | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
 | `folha_admissao_salvar` | Descontos da admissão | `novo-lancamento` |
@@ -176,14 +183,22 @@ Os lançamentos são os recados que o RH envia à contabilidade. Item enviado n�
 | `folha_etapa` | Concluir ou reabrir etapa | `concluir-etapa` |
 | `folha_fechar` | Fechar o mês | `fechar-mes` |
 
-A permissão `orcamento-pedidos` ficou sem uso: apagar nesta etapa.
+A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
+
+**Como a página grava a Premiação:**
+- `folha_regra_salvar` grava só o que vier, no mês e nos próximos em aberto. Qualquer erro desfaz tudo e volta como uma frase pronta para a tela. Além do botão, exige ver os valores da Folha.
+- Em cada departamento enviado, `metas` é a **lista nova inteira**, na ordem da tela: com `id`, a meta continua e mantém as marcações; sem `id` (ou com um que não existe), é nova; a que não vier sai; `[]` tira todas. Os descontos somam 100% ou não há desconto.
+- `automatica`: vazia = marcada na tela; sem a chave, fica como estava. Faltas e atestados viram Individual, e pedidos, Unidade.
+- `pedidos[]` com `orcado` vazio ou zero apaga o orçamento daquele mês.
+- `folha_premio_marcar`: `zera` só em desconto automático. Pedidos não se marcam. Meta de departamento exige que todos dele sejam da equipe de quem marca (RH e admin marcam qualquer uma).
 
 **O que `folha_gorjeta` devolve desde a Etapa 2** (nada do que já existia mudou de nome):
 - `calculado`: mês aberto, com a conta saindo do cadastro. Aí `pessoas[].gorjeta` vem nulo e o total é a soma dos dias.
 - `editar_presenca`: se quem está logado pode mudar a presença naquele mês.
 - `excecoes[].origem` (`ausencias`, `ferias`, `escala`, `manual`, `importado`) e `excecoes[].motivo`. `pontos` maior que zero = a pessoa continua na divisão.
 - `pendencias[]`: `tipo`, `unidade`, `nome`, `texto`.
-- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção). Negativo = desconto. No mês aberto, o total da pessoa é a soma dos dias + `provisao`: a página já soma.
+- `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção): só o adiantamento. No mês aberto, o total da pessoa é a soma dos dias + `provisao`: a página já soma.
+- `dias[].valor` já vem com o desconto do dia, e `dias[].desconto` diz quanto saiu. `unidades[].desconto` é o desconto do mês (negativo, antes da retenção). `lancados[]` traz sempre o valor original.
 
 ### Etapa 8: ligar a página
 Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela acima. Manter o layout aprovado. Tirar a faixa "Rascunho" só quando a última aba estiver ligada.
@@ -193,11 +208,12 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 **As regras serão reescritas pelo usuário.** Estas são as da página hoje. As marcadas com ✔ já foram confirmadas.
 
 - **Gorjeta do dia** = valor × (1 − retenção) ÷ pontos de quem estava presente, na unidade daquele dia. O repique é dividido pelos pontos do mês. A sobra de centavos vai para a última pessoa da unidade.
-- **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período. Nunca negativo.
+- ✔ **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período. Nunca negativo.
+- ✔ Dias de afastamento pelo INSS, de suspensão de contrato e de licença-maternidade não contam para o prêmio, igual à gorjeta (29/12/2026).
 - ✔ Demissão no período zera o prêmio.
 - ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
 - ✔ Os pontos não mudam no meio do mês.
-- Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior e o atual.
+- ✔ Faltas e atestados contam no mês inteiro, mesmo com troca de unidade. Atestados somam o período anterior, lido sempre no absenteísmo, e o atual.
 - **BCH** = banco de horas + bonificação. **Total recebido** = gorjeta + prêmio + BCH.
 - ✔ FGTS 8% e INSS 26,8% só sobre gorjeta e banco de horas. Prêmio e bonificação não têm.
 - **Média por ponto** = total da unidade ÷ soma dos pontos de prêmio do mês.
@@ -220,8 +236,6 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 |---|---|
 | Em que meses saem as parcelas que faltam da provisão de novembro/2026: 2 no Itaim e 4 em Pinheiros? | 7 |
 | Onde lançar a gorjeta paga na rescisão, para redistribuir a diferença entre os ativos? | 5 |
-| Suspensão de Contrato conta como afastamento? No histórico, a pessoa nem aparece na planilha | 7 |
-| Metas dos departamentos sem regra (Caixa, Operação, Peixaria, Estoque, Compras, RH, Liderança) | 4 |
-| Divergências da regra: quebra de louça do Bar, limite de sacolas, valor do ponto da Tatá House, meta do TripAdvisor | 4 |
-| De qual tabela vem o saldo do banco de horas a pagar? | 5 |
-| Quem pode ver os valores da Folha? | 7 |
+| O banco de horas pode entrar sozinho nos lançamentos, com as horas baixadas no RHID dentro do período? | 5 |
+
+**Resolvidas em 29/12/2026:** metas sem regra e divergências da regra são preenchidas pelo usuário na página; o saldo do banco de horas vem de `tata_plus.banco_horas_saldo`; suspensão de contrato conta como afastamento; quem vê os valores é liberado no app, na área `folha`.
