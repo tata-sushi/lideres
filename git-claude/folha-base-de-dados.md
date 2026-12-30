@@ -4,7 +4,7 @@
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
-> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); e o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`). Falta o fechamento do mês: conferir, concluir etapa e fechar. Cada parte só roda depois do "cria" do usuário.
+> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); e o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`). Falta o fechamento do mês: conferir, concluir etapa e fechar. Cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -124,11 +124,12 @@ Regras:
 - **Dezembro/2026**, conferido com o print da planilha enviado pelo usuário (Pinheiros): férias, folga e banco de horas continuam na divisão; atestado e falta confirmada saem. É a regra em `fica_na_divisao()`.
 
 ### Etapa 4: premiação ✔ criada em 29/12/2026 (`20270128_folha_premiacao.sql`)
-Começa em **janeiro/2027**. Até dezembro/2026 é histórico: só o que foi pago, sem regra nem metas. Cada mês aparece na aba assim que o prêmio dele é gravado em `resultado_mes`, sem mudar nada no banco (`20270201_folha_premiacao_historico.sql`).
+Começa em **janeiro/2027**. Até dezembro/2026 é histórico, sem regra. Cada mês aparece na aba assim que o prêmio dele é gravado em `resultado_mes` (`20270201_folha_premiacao_historico.sql`), e os indicadores de cada pessoa, assim que são gravados em `premio_mes` (`20270202_folha_premiacao_indicadores.sql`), sem mudar nada no banco.
 - **`fechamento_folha.premio_regras`**: `competencia`, `unidade`, `valor_ponto`, `pct_min`, `pct_max`, `faltas_zera`, `atestados_desconta`, `atestados_zera`. PK nas duas primeiras. Os três limites são iguais em todas as unidades.
 - **`fechamento_folha.premio_metas`**: `id`, `competencia`, `unidade`, `departamento`, `serie`, `ordem`, `nome`, `descricao`, `nivel` (Individual, Departamento, Unidade), `tipo` (desconto, bonus), `valor`, `automatica` (faltas, atestados, ped-min, ped-meta ou nulo). `serie` é a mesma em todos os meses: é por ela que mudar a regra chega aos próximos sem perder as marcações.
 - **`fechamento_folha.premio_resultados`**: só o que foi marcado na tela: `competencia`, `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera).
 - **`fechamento_folha.meta_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão. Aceita mês que ainda não foi aberto; recusa só o fechado.
+- **`fechamento_folha.premio_mes`** (`20270202`): de onde saiu o prêmio, uma linha por pessoa e unidade: `competencia`, `matricula`, `unidade`, `cheio`, `descontos`, `bonus`, `zerado_por` e `metas`. Guarda o que veio da planilha, nos meses importados. O mês fechado aqui vai usar a mesma tabela (Etapa 6).
 - **`criar_regra(competencia)`**, chamada pela `rotina_diaria()`: o mês novo copia a regra do anterior, sem as marcações. Janeiro/2027 começou com o valor do ponto de Cargos e Salários, limites 3, 3 e 4 e nenhuma meta: até a regra ser preenchida na página, o prêmio é o cheio.
 - **`premio_pessoa(competencia)`**: a única conta do prêmio, uma linha por pessoa e unidade. As outras abas leem daqui. `equipe_mes()` e `ausencias_mes()` trazem a equipe e as ausências de todas as unidades, com as mesmas regras da gorjeta.
 - **Para as próximas etapas:** `mes_padrao()` (mês que a aba abre), `etapa_aberta(competencia, etapa)` e `exigir_etapa_aberta(competencia, etapa)` (chamar no começo de toda gravação).
@@ -223,10 +224,18 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `itens_mes(competencia, com_valores)` e `situacao_etapas(competencia)`: os recados com o texto do arquivo e o que falta para concluir cada etapa.
 
 **O que `folha_premiacao` devolve nos meses importados** (`20270201`; as chaves são as mesmas dos outros meses):
-- `calculado`: falso. É por ele que a tela sabe que só há o valor pago. De janeiro/2027 em diante, verdadeiro, mesmo com o mês fechado.
+- `calculado`: falso. É por ele que a tela sabe que não há regra nem edição. De janeiro/2027 em diante, verdadeiro, mesmo com o mês fechado.
+- `detalhado` (`20270202`): verdadeiro quando há os indicadores de cada pessoa. Falso = o mês só tem o valor pago. De janeiro/2027 em diante, sempre verdadeiro.
 - `meses[]`: de janeiro/2027 em diante e todo mês anterior com prêmio gravado. Mês sem prêmio gravado não vem na lista, e pedir por ele é recusado. Sem mês pedido, a aba abre no de sempre (`mes_padrao()`).
-- `pessoas[]`: quem tinha ponto de prêmio ou recebeu, uma linha por unidade, com `pontos` e `premio`. `cheio`, `descontos`, `bonus` e `zerado_por` nulos, `metas` vazia e `falta_apurar` falso. `dias` e `dias_periodo` são os da importação: em dezembro/2026, 30 de 30 para todos.
-- `unidades[]`: as que têm gente no prêmio, com os departamentos sem metas e `valor_ponto`, `pct_min` e `pct_max` nulos. `limites` nulo, `pendencias` vazia, `editar` e `editar_regra` falsos.
+- `pessoas[]`: quem tinha ponto de prêmio ou recebeu, uma linha por unidade, com `pontos` e `premio`. `falta_apurar` falso. Sem os indicadores da pessoa: `cheio`, `descontos`, `bonus` e `zerado_por` nulos e `metas` vazia. `dias` e `dias_periodo` são os da importação: em dezembro/2026, 30 de 30 para todos.
+- `unidades[]`: as que têm gente no prêmio, com `valor_ponto`, `pct_min` e `pct_max` nulos. `departamentos[].metas[]`: uma por indicador que alguém do departamento tem, na ordem da planilha, só com `id`, `nome`, `tipo` e `ordem`; peso (`valor`), `descricao`, `nivel` e `automatica` nulos. O `id` liga a coluna a `pessoas[].metas[].meta_id` e só vale dentro da resposta. `limites` nulo, `pendencias` vazia, `editar` e `editar_regra` falsos.
+
+**Como gravar os indicadores de um mês importado** (`premio_mes`; quem importa a planilha grava, depois do prêmio em `resultado_mes`):
+- Uma linha por pessoa e unidade. `cheio`: o prêmio antes dos descontos. `descontos` e `bonus`: os totais em R$. `zerado_por`: nulo, ou o motivo de quem perdeu tudo.
+- `metas`: lista com `ordem` (a da planilha), `nome`, `tipo` (`desconto`, `bonus`), `resultado` (`ok`, `nao`, `zera`), `valor` (R$, até duas casas) e `detalhe` (opcional: o número ou o texto da planilha, como `82%`). Indicador que não vale para a pessoa não entra na lista.
+- Só o desconto `nao` e o bônus `ok` têm valor maior que zero. Bônus que não foi pago: `nao`, com zero. Nada de R$ nos textos: eles aparecem para quem não vê valores.
+- O banco confere ao fim da gravação e recusa o que não fecha ao centavo: soma dos indicadores = `descontos` e `bonus`; (`cheio` − `descontos` + `bonus`) × `dias` ÷ `dias_periodo` = `premio` pago, ou zero com `zerado_por`. Sobrou um centavo de arredondamento: acertar no maior desconto. Para corrigir o valor pago e o detalhe, mudar os dois na mesma gravação.
+- Exemplo inventado de `metas`: `[{"ordem": 1, "nome": "Produtividade", "tipo": "desconto", "resultado": "nao", "valor": 40, "detalhe": "82%"}, {"ordem": 2, "nome": "EPI", "tipo": "desconto", "resultado": "ok", "valor": 0}]`
 
 **O que `folha_premio_gorjeta` devolve:**
 - `linhas[]`: uma por pessoa, unidade e mês. Entra quem tem pontos de gorjeta ou de prêmio, de todas as unidades, e as extras (`99999`). `pontos` são os do prêmio.
