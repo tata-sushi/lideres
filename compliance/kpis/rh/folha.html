@@ -724,7 +724,9 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 @media (max-width: 767px) { #pg-tab .fat-comp tbody th, #pg-tab .fat-comp .pg-nome { min-width: 112px; max-width: 124px; white-space: normal; } }
 /* LANÇAMENTOS: lista única dos recados para a contabilidade */
 #sub-lan table.mini td.lan-rec { white-space: normal; } #ov-lanc .form-input:disabled { background: var(--bg); color: var(--mid); }
-#lan-sit { font-size: 12px; color: var(--mid); margin-bottom: 10px; } #lan-sit strong { font-weight: 500; color: var(--text); }
+#lan-sit, #fec-sit { font-size: 12px; color: var(--mid); margin-bottom: 10px; } :is(#lan-sit, #fec-sit) strong { font-weight: 500; color: var(--text); }
+/* FECHAMENTO: quantos faltam conferir, com o botão de conferir todos ao lado (no celular, no canto direito) */
+#fec-sit { display: flex; align-items: center; gap: 10px; min-height: 28px; } #fec-sit:empty { display: none; } @media (max-width: 767px) { #fec-sit { justify-content: space-between; } }
 #ev-lista .info-table td { word-break: break-word; } #ev-lista .info-table td:first-child { white-space: nowrap; }
 /* ORÇAMENTO DE PEDIDOS: seção da edição da regra, uma linha por faixa e uma coluna por mês */
 .or-tb th, .or-tb td, .fat-comp.or-tb .fat-gr th { font-size: 12px; } .fat-comp.or-tb td { min-width: 62px; padding: 3px; } .fat-comp.or-tb tbody th { padding: 5px 8px; } .fat-comp.or-tb .fat-gr td { padding: 5px; } .fat-comp.or-tb thead th:not(:first-child) { text-align: center; padding: 6px 3px; }
@@ -1447,7 +1449,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 <div class="dash-view" id="view-lancamentos"><div class="dashboard"><div id="lan-sit"></div><div id="sub-lan"></div></div></div>
 <div class="dash-view" id="view-fechamento"><div class="dashboard">
   <div class="dash-subtabs" data-grupo="fechamento"></div>
-  <div class="sub-view" id="sub-fec-pessoa"></div>
+  <div class="sub-view" id="sub-fec-pessoa"><div id="fec-sit"></div><div id="fec-tab"></div></div>
   <div class="sub-view" id="sub-fec-etapas"></div>
 </div></div>
 <div class="dash-view" id="view-dashboard"><div class="dashboard"><div class="dash-row" id="graficos"></div></div></div>
@@ -2770,7 +2772,7 @@ function montarTabelas(){
     { k: 'sentido', t: 'Efeito', w: 100, cls: 'c', soTabela: 1, h: efeito }, cR('valor', 'Valor', 100, function(v){ return v == null ? '—' : n2(v); }),
     { k: 'envio', t: 'Envio', w: 110, cls: 'c', soTabela: 1, v: function(r){ return r.envio || 0; }, h: function(r){ return r.envioH; } }],
     acoes: function(r){ return r.envio || travado('lancamentos') ? [] : r.acao; } });
-  criarTabela('fecPessoa', 'sub-fec-pessoa', { titulo: 'Fechamento por colaborador', vazio: 'Ninguém neste filtro', wAcoes: 84, sub: function(r){ return escH(r.unidade); }, topo: pillStatus, cols: [
+  criarTabela('fecPessoa', 'fec-tab', { titulo: 'Fechamento por colaborador', vazio: 'Ninguém neste filtro', wAcoes: 84, sub: function(r){ return escH(r.unidade); }, topo: pillStatus, cols: [
     Object.assign({}, C_NOME, { w: 138 }), Object.assign({}, C_UNI, { w: 126, soTabela: 1 }), cR('fixoMes', 'Fixo', 102, rsZ), cR('gorjeta', 'Gorjeta', 102, rsZ), cR('premio', 'Prêmio', 102, rsZ), cR('extras', 'Extras', 102, rsZ),
     cR('descontos', 'Descontos', 102, rsZ), cR('adiantamentos', 'Adiantam.', 102, rsZ), cR('total', 'Total', 110), { k: 'status', t: 'Status', w: 118, cls: 'c', h: pillStatus, soTabela: 1 }],
     acoes: function(r){
@@ -2829,7 +2831,7 @@ function render(){
   $('n-result').textContent = L.length;
 
   if (ABA === 'lancamentos') pintarLancamentos(L);
-  TAB.fecPessoa.dados(L); TAB.fecEtapas.dados(etapasDoMes(calc));
+  pintarAConferir(L); TAB.fecPessoa.dados(L); TAB.fecEtapas.dados(etapasDoMes(calc));
   pintarSubs();
 
     kpis([['Total', rsK(S('total')), 'antes de encargos'], ['Fixo', rsK(S('fixoMes')), st(L.length) + ' pessoa(s)'], ['Variável', rsK(S('gorjeta') + S('premio') + S('extras')), 'gorjeta, prêmio e extras'],
@@ -3087,8 +3089,8 @@ function lerPg(x, tudo){                               // linhas por mês, com o
   return M;
 }
 /* Banco de horas a pagar no mês aberto; sem ele (mês fechado, até dezembro/2026) a coluna BCH só mostra o valor. Por pessoa, em minutos:
-   saldo = o que dá para pagar no mês; pagar = o que já foi escolhido, dentro do saldo; enviado = o que a contabilidade já recebeu; horas_mes = horas mensais do contrato (210, 150…), pela jornada no RHID;
-   valor_hora = salário ÷ horas_mes × 1,5. Salário e valor_hora vêm nulos para quem não vê valores e quando falta o salário ou a jornada */
+   saldo = o que dá para pagar no mês; pagar = o que já foi escolhido, dentro do saldo; enviado = o que a contabilidade já recebeu; horas_mes = horas mensais do contrato (210 ou 150);
+   valor_hora = salário ÷ horas_mes × 1,5. Salário e valor_hora vêm nulos para quem não vê valores e quando falta o salário ou as horas do contrato */
 function lerBH(x){
   if (!x || !x.editar) return null;
   var B = { em: x.saldo_em, por: {} }; x.pessoas.forEach(function(p){ B.por[p.matricula] = { saldo: p.saldo || 0, pagar: p.pagar || 0, enviado: p.enviado || 0, mes: p.horas_mes || null, sal: p.salario == null ? null : Number(p.salario), hora: p.valor_hora == null ? null : Number(p.valor_hora) }; }); return B;
@@ -3304,7 +3306,7 @@ var INFO = {
   'g-comp': ['Composição do mês', 'Quanto cada parte representa. Descontos e adiantamentos saem do total.'],
   'g-evol': ['Total por competência', 'Total de cada mês, com os mesmos filtros da tela.'],
   'g-uni': ['Total por unidade', 'Total do mês somado por unidade.'], 'g-dep': ['Total por departamento', 'Total do mês somado por departamento.'],
-  fecPessoa: ['Fechamento por colaborador', 'Fixo + gorjeta + prêmio + extras − descontos − adiantamentos. Valor antes de INSS, IRRF e encargos.',
+  fecPessoa: ['Fechamento por colaborador', 'Fixo + gorjeta + prêmio + extras − descontos − adiantamentos. Valor antes de INSS, IRRF e encargos. Conferir todos marca de uma vez quem falta, só no filtro da tela.',
     [['pos', 'Conferido', 'Alguém conferiu e o total não mudou'], ['blue', 'A conferir', 'Falta conferir'], ['red', 'Mudou, rever', 'O total mudou depois da conferência']]]
 };
 function abrirInfo(k){
@@ -3732,7 +3734,7 @@ function abrirBH(id, foco){
   var sem = M.ve && b.hora == null;
   _bh = { c: c, id: id, foco: foco, b: b, ve: M.ve };
   $('ov-bh-t').textContent = l[0].nome; $('bh-horas').value = b.pagar ? hm(b.pagar) : ''; $('bh-salvar').disabled = sem;
-  $('bh-nota').textContent = [sem ? (b.sal == null ? 'O cargo está sem salário no cadastro' : 'Falta a jornada no RHID') + ': não dá para calcular o valor.' : '', dia,
+  $('bh-nota').textContent = [sem ? (b.sal == null ? 'O cargo está sem salário no cadastro' : 'Faltam as horas do contrato') + ': não dá para calcular o valor.' : '', dia,
     l.length > 1 ? 'O valor é dividido entre ' + l.map(function(r){ return r.unidade; }).join(' e ') + ', pelos dias em cada uma.' : '', b.pagar ? 'Para não pagar, use 0.' : ''].filter(Boolean).join(' ');
   openModal('ov-bh'); contaBH();
 }
@@ -3815,6 +3817,21 @@ function abrirDetalhe(id){
   openModal('ov-detalhe');
 }
 function conferir(id){ DB[comp()].conferidos[id] = linhaDe(id).total; render(); }
+/* Conferir todos: marca quem falta no filtro da tela, inclusive quem mudou depois de conferido (um dia de gorjeta corrigido muda a unidade inteira).
+   No banco: folha_conferir com a lista { matricula, total }, sendo total o valor que a pessoa viu. Se algum já mudou, a função recusa e a tela lê de novo */
+function aConferir(L){ return L.filter(function(r){ return r.status !== 'conferido'; }); }
+function mudaramDepois(l){ var n = l.filter(function(r){ return r.status === 'mudou'; }).length; return n ? n + (n > 1 ? ' mudaram' : ' mudou') + ' depois da conferência' : ''; }
+function pintarAConferir(L){
+  var l = aConferir(L), m = mudaramDepois(l), a = acoes([{ i: 'ok', t: 'Conferir todos', slug: 'conferir-fechamento', f: 'conferirTodos()' }]);
+  $('fec-sit').innerHTML = !L.length ? '' : !l.length ? '<strong>Todos conferidos</strong>' :
+    '<span><strong>' + l.length + ' a conferir</strong>' + (m ? ' · ' + m : '') + '</span><span class="btn-resp-icon">' + a.icones + '</span><span class="btn-resp-text">' + a.textos + '</span>';
+}
+function conferirTodos(){
+  var c = comp(), l = aConferir(filtradas(calcular(c).linhas)), m = mudaramDepois(l), b = $('f-busca').value.trim(); if (!l.length) return;
+  var so = [$('f-unidade').value, $('f-depto').value].filter(function(v){ return v !== 'Todas' && v !== 'Todos'; }).concat(b ? '“' + b + '”' : []).map(escH).join(', ');
+  confirmar({ titulo: 'Conferir ' + l.length + (l.length > 1 ? ' pessoas?' : ' pessoa?'), texto: (so ? 'Só o filtro da tela: <strong>' + so + '</strong>. ' : '') + 'Total de <strong>' + rs(soma(l, function(r){ return r.total; })) + '</strong>.' + (m ? ' <strong>' + m + '</strong>.' : ''),
+    botao: 'Conferir', gerundio: 'Conferindo…', acao: function(){ l.forEach(function(r){ DB[c].conferidos[r.id] = r.total; }); render(); } });
+}
 function etapa(m, ok){
   if (m === 'premiacao' && ok) {
     var f = calcular(comp()).linhas.filter(function(r){ return r.apur === 'falta'; }).length;
