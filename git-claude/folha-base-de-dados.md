@@ -4,7 +4,7 @@
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
-> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270202_folha_fechar_mes.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
+> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); e o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`). Falta o fechamento do mês: conferir, concluir etapa e fechar. Cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -77,7 +77,6 @@ Regras:
 - **`fechamento_folha.lotacoes`**: `matricula`, `desde`, `unidade`, `departamento`. PK em `matricula + desde`. A linha anterior fica guardada. A data é o dia em que a mudança chegou do RHID (`tata_plus.colaborador_lotacao.desde`).
   - Primeira carga: de onde veio quem trocou depois de 16/11/2026 sai da planilha de novembro ou, se a pessoa não estava nela, da última ausência antes da troca.
 - **`fechamento_folha.pessoa_mes`** (base do mês): `competencia`, `matricula`, `inicio`, `fim`, `unidade`, `departamento`, `cargo`, `cargo_id`, `ponto_gorjeta`, `ponto_premio`, `salario_fixo`. PK em `competencia + matricula + inicio`. Quem troca de unidade no mês tem uma linha por unidade, com os pontos do cargo em cada uma.
-  - Quem sai de uma unidade e volta para ela no mesmo mês fica com um só departamento, cargo e pontos nela: os que o mês já guardou ou, se ainda não guardou, os da volta (`20270202_folha_fechar_mes.sql`). A foto do mês tem uma linha por pessoa e unidade.
   - Cargo que não existe em Cargos e Salários: `cargo_id` e pontos nulos, e a pessoa fica fora da divisão até o cargo ser cadastrado. A página mostra como pendência.
 - **`rotina_diaria()`**, às 8h40, depois do RHID (8h): abre o mês novo no dia 16, guarda as trocas e atualiza admissão, demissão e unidade dos meses abertos. Cargo, pontos e salário já gravados não mudam no meio do mês. Nunca em mês fechado.
   - De janeiro/2027 em diante, também cria a regra do prêmio (Etapa 4) e preenche a retenção vazia do Itaim e de Pinheiros com a do mês anterior (`copiar_retencao`): sem ela a gorjeta não calcula. O que for lançado na página vale mais.
@@ -140,7 +139,6 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
 - **`fechamento_folha.lancamento_tipos`**: `id`, `nome`, `grupo` (extras, descontos, adiantamentos), `sentido` (1 soma, -1 desconta; sai do grupo), `em_horas`, `entra_bch`, `tem_encargo`, `ordem`, `ativo`.
   - Iniciais: Banco de horas (em horas), Hora extra, Feriado trabalhado, Bonificação, Reembolso, Desconto de horas, Desconto de uniforme, Desconto de falta, Outro desconto, Adiantamento.
   - `entra_bch` = aparece também em Prêmio + Gorjeta: com `tem_encargo`, em banco de horas; sem, em bonificação. Hoje, só Banco de horas e Bonificação.
-  - **Tipo já usado não muda** de nome, grupo nem efeito: a tabela não tem trava de mês, e a lista de lançamentos de um mês fechado lê o nome dela. Para mudar, criar outro tipo e desativar o antigo.
 - **`fechamento_folha.lancamentos`**: `id`, `competencia`, `matricula`, `tipo_id`, `minutos` e `horas_mes` (só banco de horas), `valor` (maior que zero), `obs`, `envio`, `texto`.
   - **Banco de horas (regra do usuário, 30/12/2026):** não entra sozinho. As horas a pagar são digitadas na coluna BCH de Prêmio + Gorjeta e viram um lançamento do tipo `banco`.
   - **Valor** = salário da pessoa ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim. Até o envio, acompanha o salário e o contrato; no envio, fica gravado. Para a contabilidade vão só as horas.
@@ -149,14 +147,13 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
   - **Salário (decisão do usuário, 30/12/2026):** Cargos e Salários guarda o de 210 horas. Quem tem contrato menor recebe proporcional: salário × 150 ÷ 210, em centavos. Assim a hora vale o mesmo que a de quem faz 210 no cargo. Estagiário e aprendiz ficam com o salário do cargo, que já é o deles. As horas e o salário saem juntos de `equipe_mes()` e valem para o fixo e o banco de horas (`20270131_folha_contrato_e_banco_de_horas.sql`).
   - **Saldo** (`banco_horas_mes`): o do RHID no último dia do período ou, antes dele, no último dia carregado, menos o que já foi enviado no mês e o que a página pagou antes e ainda não teve baixa no RHID (`horas_sem_baixa`). `saldo` é o que dá para pagar: nunca negativo, e zero para quem foi desligado no período, que recebe na rescisão. `saldo_real` é a mesma conta sem esses limites, para mostrar na janela.
   - **Baixa no RHID:** com data depois do fim do período pago e registrada em até 7 dias. Fora disso, a página continua descontando essas horas do saldo. Baixa com os mesmos minutos de um feriado pago não conta como banco de horas.
-- **Quem é PJ não recebe** lançamento, correção nem desconto de admissão (gatilho `travar_fora_da_folha`): está fora do Fechamento (Etapa 6). O que já existia pode ser excluído, e precisa ser, antes de gerar o arquivo.
 - **`fechamento_folha.correcoes`**: `id`, `competencia`, `matricula`, `campo` (cargo, unidade, depto, cc, salario, vt, outro), `de`, `para`, `obs`, `envio`, `texto`. Só recado: **não altera o cadastro**. Só uma por pessoa e campo a enviar de cada vez.
 - **`fechamento_folha.admissao_descontos`**: `competencia`, `matricula`, `assistencial`, `vale_refeicao`, `vale_transporte`, `envio`, `texto`. Só quem teve um desconto desmarcado ou já foi enviado. Os outros admitidos no período aparecem com os três marcados.
 - **`fechamento_folha.envios`**: `competencia`, `numero`. PK nas duas. `atualizado_em` e `atualizado_por` dizem quando e quem gerou.
 - **`fechamento_folha.premio_enviado`**: `competencia`, `matricula`, `envio`, `valor`, `texto`. O prêmio que a contabilidade tem de cada pessoa. É gravado em todo envio, a partir do primeiro com a Premiação concluída; daí em diante, se a conta mudar, entra "Alterar valor de premiação para…" no próximo.
 - **`fechamento_folha.encargos`** ✔ criada (`20270129_folha_premio_gorjeta.sql`): `vigente_desde` (PK), `fgts`, `inss`. Inicial: 8% e 26,8%. Vale do período que termina nesta data ou depois. Não aceita data que mude mês fechado.
 
-### Etapa 6: resultado, fechamento e histórico (fechamento ✔ criado em 30/12/2026, `20270202_folha_fechar_mes.sql`)
+### Etapa 6: resultado e histórico
 - **`fechamento_folha.resultado_mes`** (a "foto") ✔ criada (`20270123_folha_resultado_mes.sql`): `competencia`, `matricula`, `unidade`, `nome`, `departamento`, `cargo`, `ponto_gorjeta`, `gorjeta`, `admissao`, `demissao`, `origem` (`calculado` ou `importado`). PK em `competencia + matricula + unidade`.
   - Colunas da `20270129`: `ponto_premio`, `dias`, `dias_periodo`, `premio`, `banco_horas`, `bonificacao`. Entram as seis juntas. Só podem faltar nos meses importados, até a planilha do prêmio chegar.
   - FGTS e INSS não são guardados: saem de `encargos`, pela vigência.
@@ -164,17 +161,8 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
   - Quem trocou de unidade tem uma linha em cada.
   - `departamento`, `cargo` e `ponto_gorjeta` são os daquele mês. `demissao` é a do contrato, mesmo que tenha sido depois do mês; vazia = a pessoa não saiu.
   - Matrícula `99999` = extras: parte da gorjeta que não é de uma pessoa, por isso sem admissão.
-- **`fechamento_folha.conferencias`** ✔: `competencia`, `matricula`, `total_conferido`. Se o total de agora for outro, a pessoa aparece como "Mudou, rever".
-- **`fechamento_folha.pagamento_mes`** ✔ (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `nome`, `unidade` em que terminou o mês, `departamento`, `cargo`, `admissao`, `demissao`, `dias`, `dias_periodo`, `salario`, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total` e `partes` (uma entrada por unidade).
-- **`fechamento_folha.premio_mes`** ✔ (gravada ao fechar, por pessoa e unidade): `cheio`, `descontos`, `bonus`, `zerado_por` e `metas`, com o resultado final de cada meta, automático ou marcado, o valor e o detalhe.
-- **`presenca_dia`** ganhou `motivo` e guarda, ao fechar, todas as exceções do mês, com a origem (`ausencias`, `ferias`, `escala`, `cadastro`, `manual`). Folga, férias e licença ficam com os pontos: a pessoa continua na divisão.
-- **Fechar o mês (`folha_fechar`), nesta ordem e tudo ou nada:** trava a linha do mês, para ninguém lançar ao mesmo tempo; confere período, meses anteriores e etapas; lê a conta inteira de uma vez (`retrato`); grava `presenca_dia`, `resultado_mes`, `premio_mes` e `pagamento_mes` (`gravar_foto`); lê de novo e compara: se algo sair diferente da tela, desfaz; confere itens a enviar, conferências e total; e, por último, marca `fechada`.
-  - Leva alguns segundos. O limite da página é 8, e a função tem o seu, de 60 (`set statement_timeout`).
-  - Só de janeiro/2027 em diante e um mês depois do outro. Os meses importados não fecham pela página.
-  - **Mês fechado mostra sempre o mesmo**, em todas as abas, mesmo que depois mudem cadastro, cargo, contrato, absenteísmo, férias, escala, regra ou desligamento. Não reabre. As pendências somem: não há mais o que acertar.
-  - Troca de unidade que chega depois de o mês fechar vale a partir do primeiro dia aberto. `lotacoes` também recusa mudança que alcance um mês fechado (`travar_lotacao_fechada`).
-  - Se a foto não sair igual à tela, a recusa diz o nome de quem conferir no cadastro. Se a regra de uma tabela recusar, diz qual regra.
-- **PJ (decisão do usuário, 30/12/2026):** quem é PJ na aba Direitos não aparece no Fechamento, nos KPIs nem nos Lançamentos. Nas outras abas nada muda: se tem pontos, segue em Premiação e em Prêmio + Gorjeta. Quem deixa de ser PJ no meio do período entra só com os outros dias (`dias_folha`).
+- **`fechamento_folha.conferencias`**: `competencia`, `matricula`, `total_conferido`. Se o total mudar, volta para "Mudou, rever".
+- **`fechamento_folha.pagamento_mes`** (uma linha por pessoa, gravada ao fechar): `competencia`, `matricula`, `unidade` em que terminou o mês, `fixo`, `gorjeta`, `premio`, `extras`, `descontos`, `adiantamentos`, `total`.
 - Importar os meses anteriores da planilha direto no banco, com `origem = 'importado'`. O arquivo não vai para o repositório.
   - ✔ **Gorjeta** de janeiro/2024 a novembro/2026 (22/12/2026), conferida linha por linha, e de dezembro/2026 (29/12/2026).
   - **Campo que falta na planilha (decisão do usuário):** comparar o mês anterior com o seguinte e ver qual faz sentido para aquele mês. Nunca copiar o cadastro de hoje. Se o cargo mudou, valem os pontos do cargo novo; a prova é gorjeta ÷ valor do ponto do mês.
@@ -204,9 +192,9 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
 | `folha_correcao_salvar(competencia, matricula, campo, para, obs)` / `_excluir(id)` ✔ | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
 | `folha_admissao_salvar(competencia, matricula, assistencial, vale_refeicao, vale_transporte)` ✔ | Descontos da admissão | `novo-lancamento` |
 | `folha_envio_gerar(competencia)` ✔ | Arquivo da contabilidade: numera, marca os itens e devolve as linhas | `exportar-csv` |
-| `folha_conferir(competencia, itens)` ✔ | Conferência de uma ou de várias pessoas | `conferir-fechamento` |
-| `folha_etapa(competencia, etapa, concluida)` ✔ | Concluir ou reabrir etapa | `concluir-etapa` |
-| `folha_fechar(competencia, total)` ✔ | Fechar o mês | `fechar-mes` |
+| `folha_conferir` | Conferência | `conferir-fechamento` |
+| `folha_etapa` | Concluir ou reabrir etapa | `concluir-etapa` |
+| `folha_fechar` | Fechar o mês | `fechar-mes` |
 
 A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 
@@ -225,19 +213,12 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `folha_envio_gerar` devolve `{ "numero", "itens" }` e leva todas as unidades. Por isso exige o botão, ver os valores e ser RH ou admin. Funciona com a etapa concluída, mas não com o mês fechado. Recusa se alguém tem mais horas a pagar que saldo, porque o que foi enviado não volta. Para baixar de novo, usar os `itens` da leitura com aquele `envio`.
 - Admissão já enviada não muda: usar a correção Outro recado.
 
-**Como a página confere, conclui e fecha:**
-- `folha_conferir`: `itens` = `[{ "matricula", "total" }]`, com o total que está na tela. Se o de alguém já mudou, recusa e ninguém é conferido. O líder confere só a própria equipe. Exige ver os valores da Folha.
-- `folha_etapa`: `etapa` é `gorjeta`, `premiacao` ou `lancamentos`. Só RH e admin, porque vale para todas as unidades. Concluir recusa com o texto de `etapas[].falta`; reabrir, só com o mês aberto.
-- `folha_fechar`: só RH e admin, com o botão e os valores. `total` é o da tela e pode faltar: aí vale a conferência de cada pessoa. A partir do dia seguinte ao fim do período.
-- As recusas voltam como uma frase pronta para a tela.
-
 **Uma conta só** (`20270129`): o valor de cada pessoa sai de uma função interna, por mês e unidade, e é o mesmo em todas as abas. Em mês gravado, elas leem a foto.
 - `gorjeta_pessoa(competencia)`: soma dos dias + repique + provisão, arredondada só no fim. A sobra de centavos vai para a última pessoa da unidade. Conferida com dezembro/2026: a conta dá o valor pago em todas as pessoas.
-- `premio_pessoa(competencia)`: o prêmio (Etapa 4).
+- `premio_pessoa(competencia)`: o prêmio (Etapa 4). Ainda não lê a foto: entra com o fechamento.
 - `dias_pessoa(competencia)`: os dias que contam, sem INSS, suspensão de contrato e licença-maternidade.
 - `variavel_pessoa(competencia)`: junta gorjeta, prêmio, banco de horas e bonificação. Os dois últimos vêm dos lançamentos, divididos pelos dias em cada unidade.
-- `pagamento_pessoa(competencia)`: o que cada pessoa recebe, uma linha por pessoa, na unidade em que terminou o mês. Sem os PJ.
-- `dias_folha(competencia, matricula)`: quem está na folha e quantos dias, sem os dias como PJ.
+- `pagamento_pessoa(competencia)`: o que cada pessoa recebe, uma linha por pessoa, na unidade em que terminou o mês. Ainda não lê a foto: entra com o fechamento.
 - `banco_horas_mes(competencia, matricula)`: saldo para pagar, saldo real, horas a pagar e enviadas, contrato e valor da hora de cada pessoa. `lancamentos_mes(competencia)`: os lançamentos com o valor de agora.
 - `itens_mes(competencia, com_valores)` e `situacao_etapas(competencia)`: os recados com o texto do arquivo e o que falta para concluir cada etapa.
 
@@ -259,21 +240,19 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `meses[]` traz todos, com `fgts` e `inss` em %: a página aplica no total da unidade, só sobre gorjeta e banco de horas.
 - `total_meses`: quantos existem até o mês pedido, para o "Ver mais".
 
-**O que `folha_fechamento` devolve:** `competencia`, `ve_valores`, `editar`, `enviar`, `conferir`, `concluir`, `fechar`, `meses[]`, `etapas[]`, `tipos[]`, `envios[]`, `pessoas[]`, `itens[]`, `historico[]` e `pendencias[]`.
-- `enviar`: se quem está logado pode gerar o arquivo. `editar` vale para lançar, corrigir e mudar a admissão. `conferir`, `concluir` e `fechar`: se pode usar cada botão. No mês fechado, todos falsos.
+**O que `folha_fechamento` devolve:** `competencia`, `ve_valores`, `editar`, `enviar`, `meses[]`, `etapas[]`, `tipos[]`, `envios[]`, `pessoas[]`, `itens[]`, `historico[]` e `pendencias[]`.
+- `enviar`: se quem está logado pode gerar o arquivo. `editar` vale para lançar, corrigir e mudar a admissão.
 - `pessoas[].dias` são os dias na empresa, para o fixo. `pessoas[].partes[].dias` são os que contam para o prêmio, e `presentes`, os que entraram na divisão da gorjeta.
 - `pessoas[].saldo_minutos` é o que ainda dá para lançar, já sem as horas a pagar. `horas_mes` e `valor_hora` são os mesmos de Prêmio + Gorjeta.
 - `itens[]`: primeiro o que falta enviar, com `colaborador` e `obs`. Sem ver os valores, os R$ vêm nulos e o texto sai com `•••`.
 - `pendencias[]`: `Sem salário` (cargo sem salário em Cargos e Salários: até ser preenchido, o fixo sai zero e não dá para pagar banco de horas) e `Banco de horas` (o saldo caiu depois da escolha ou a pessoa foi desligada).
-- `conferencia`: `pendente`, `conferido` ou `mudou` (o total mudou depois de conferido).
-- `historico[]`: total por mês, unidade e departamento, de janeiro/2027 em diante. Mês fechado sai da foto.
+- `conferencia` vem sempre `pendente` até a parte do Fechamento.
 
 **`folha_faturamento`:** mês em que só existe a retenção copiada não vem em `numeros`, para a aba não abrir em um mês vazio.
 
 **O que `folha_gorjeta` devolve desde a Etapa 2** (nada do que já existia mudou de nome):
-- `calculado`: mês com a conta feita aqui, aberto ou já fechado. Falso só nos importados da planilha. Desde a `20270129`, `pessoas[].gorjeta` traz o total também nesse caso, com a sobra de centavos: é o número a mostrar.
+- `calculado`: mês aberto, com a conta saindo do cadastro. Desde a `20270129`, `pessoas[].gorjeta` traz o total também nesse caso, com a sobra de centavos: é o número a mostrar.
 - `editar_presenca`: se quem está logado pode mudar a presença naquele mês.
-- `pessoas[]` vem por departamento, em ordem alfabética, e depois por nome: a página mostra os departamentos na ordem em que chegam.
 - `excecoes[].origem` (`ausencias`, `ferias`, `escala`, `manual`, `importado`) e `excecoes[].motivo`. `pontos` maior que zero = a pessoa continua na divisão.
 - `pendencias[]`: `tipo`, `unidade`, `nome`, `texto`.
 - `unidades[].provisao` (antes da retenção) e `pessoas[].provisao` (a parte de cada um, já sem a retenção): só o adiantamento. `gorjeta` já vem com ela.
@@ -317,8 +296,8 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 |---|---|
 | Em que meses saem as parcelas que faltam da provisão de novembro/2026: 2 no Itaim e 4 em Pinheiros? | 7 |
 | Onde lançar a gorjeta paga na rescisão, para redistribuir a diferença entre os ativos? | 5 |
-| Quem está no INSS ou em licença-maternidade fica com o fixo cheio, só pelos dias na empresa? Hoje fica. | — |
+| Quem é PJ aparece no Fechamento, com o salário do cargo? Hoje aparece. | 6 |
 
 **Resolvidas em 29/12/2026:** metas sem regra e divergências da regra são preenchidas pelo usuário na página; suspensão de contrato conta como afastamento; quem vê os valores é liberado no app, na área `folha`.
 
-**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos; quem tem contrato de 150 horas recebe o salário proporcional; quem é PJ fica fora do Fechamento, dos KPIs e dos Lançamentos.
+**Resolvidas em 30/12/2026:** o banco de horas não entra sozinho pelas baixas do RHID: as horas a pagar são digitadas; o valor da hora é dividido pelas horas mensais do contrato de cada pessoa, e não por 220; essas horas ficam no cadastro da aba Direitos; quem tem contrato de 150 horas recebe o salário proporcional.
