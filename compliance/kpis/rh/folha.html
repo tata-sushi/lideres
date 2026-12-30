@@ -705,6 +705,7 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 #pg-tab .pg-comp div { display: flex; margin-top: 5px; border-top: 1px solid var(--carbon); font-size: 9px; color: var(--mid); } #pg-tab .pg-comp div span { width: 73.5%; padding: 4px 0; } #pg-tab .pg-comp div span + span { width: 26.5%; border-left: 1px solid var(--carbon); } #pg-tab .pg-menos { right: 6px; }
 #pg-tab .pg-grupo .btn-link { padding: 0; font-size: 9px; letter-spacing: 0; white-space: nowrap; color: var(--text); } #pg-tab .fat-comp .pg-fora th { padding-left: 20px; } #pg-tab table.fat-comp { table-layout: fixed; }
 #pg-tab .pg-bh { display: block; width: calc(100% + 12px); margin: -3px -6px; padding: 3px 6px; font: inherit; letter-spacing: inherit; text-transform: none; text-align: right; text-decoration: none; color: inherit; } #pg-tab .pg-bh.tem { text-decoration: underline; } #pg-tab .pg-bh.passou { background: #FFF1CC; color: #6B4A00; }   /* banco de horas: a célula inteira abre a janela, com a mesma cara das outras; sublinhado = horas informadas */
+#pg-tab td.pg-credito { background: var(--green-bg); } #pg-tab td.pg-debito { background: var(--red-bg); }   /* saldo do banco de horas: positivo e negativo */
 #pg-tab .gp-nome { font-size: 12px; font-weight: 400; } #pg-tab .gp-nome.tx-adm { color: var(--green-tx); } #pg-tab .gp-nome.tx-dem { color: var(--red-tx); }
 #pg-tab td.pg-tot, #pg-tab .fat-comp thead tr:nth-child(2) th:not(.enc) { background: var(--bg); } #pg-tab .fat-comp td.pg-pct { min-width: 52px; color: var(--mid); }
 #pg-tab .fat-comp .pg-forte th, #pg-tab .fat-comp .pg-forte td { font-weight: 500; color: var(--text); }
@@ -2907,14 +2908,15 @@ function lerPg(x, tudo){                               // linhas por mês, com o
       gorjeta: v('gorjeta'), premio: v('premio'), bh: v('banco_horas'), bhx: cent(v('banco_horas') + v('bonificacao')), variavel: v('total') }); });
   return M;
 }
-/* Banco de horas a pagar no mês aberto; sem ele (mês fechado, até dezembro/2026) a coluna BCH só mostra o valor. Por pessoa, em minutos:
-   saldo = o que dá para pagar no mês, nunca negativo; saldo_real = o do RHID, usado só para mostrar as horas negativas; pagar = o que já foi escolhido, dentro do saldo; enviado = o que a contabilidade já recebeu; horas_mes = horas mensais do contrato (210 ou 150), nulo para PJ;
+/* Banco de horas no mês aberto; sem ele (mês fechado, até dezembro/2026) a coluna BCH só mostra o valor. editar = a célula abre a janela. Por pessoa, em minutos:
+   saldo = o que dá para pagar no mês, nunca negativo; saldo_real = o do RHID, que pode ser negativo: dá a cor da célula e as horas negativas da janela; pagar = o que já foi escolhido, dentro do saldo; enviado = o que a contabilidade já recebeu; horas_mes = horas mensais do contrato (210 ou 150), nulo para PJ;
    valor_hora = salário ÷ horas_mes × 1,5. Salário e valor_hora vêm nulos para quem não vê valores e quando falta o salário; valor_hora, também para PJ */
 function lerBH(x){
-  if (!x || !x.editar) return null;
-  var B = { em: x.saldo_em, por: {} }; x.pessoas.forEach(function(p){ B.por[p.matricula] = { saldo: p.saldo || 0, real: p.saldo_real, pagar: p.pagar || 0, enviado: p.enviado || 0, mes: p.horas_mes || null, sal: p.salario == null ? null : Number(p.salario), hora: p.valor_hora == null ? null : Number(p.valor_hora) }; }); return B;
+  if (!x) return null;
+  var B = { editar: !!x.editar, em: x.saldo_em, por: {} }; x.pessoas.forEach(function(p){ B.por[p.matricula] = { saldo: p.saldo || 0, real: p.saldo_real, pagar: p.pagar || 0, enviado: p.enviado || 0, mes: p.horas_mes || null, sal: p.salario == null ? null : Number(p.salario), hora: p.valor_hora == null ? null : Number(p.valor_hora) }; }); return B;
 }
-function comBH(){ var M = PGB.dados[PGB.comp]; return !!(M && M.bh); }   // o mês da tela aceita horas a pagar
+function comBH(){ var M = PGB.dados[PGB.comp]; return !!(M && M.bh && M.bh.editar); }   // a pessoa logada pode informar horas a pagar no mês da tela
+function comSaldo(){ var M = PGB.dados[PGB.comp]; return !!(M && M.bh); }                 // o mês da tela tem o saldo do banco de horas
 function pgMais(n, i){
   var c = PGB.comp, foco = function(){ var b = $('pg-mais' + i) || $('pg-menos' + i); if (b) b.focus({ preventScroll: true }); };
   PG_MAIS = n ? PG_MAIS + n : 0; if (PG_MESES + PG_MAIS <= 13 || PGB.dados[c].tudo) { pintarVariavel(); foco(); return; }
@@ -2938,12 +2940,14 @@ function pintarVariavel(){
     var v = ant.map(function(m){ return val(m, 'variavel'); }).filter(function(x){ return x != null; });
     return v.length ? v.reduce(function(a, x){ return a + x; }, 0) / v.length : 0; };
   var naoEsta = '<td class="pg-pct">—</td><td class="pg-pct">—</td><td class="pg-pct pg-fim">—</td><td class="pg-pct">—</td>';
+  var corBH = function(r){                             // fundo da célula pelo saldo: verde = positivo, vermelho = negativo. Sem cor: zerado, sem banco de horas no RHID ou saiu no período
+    var b = M.bh && !(r.saida && r.saida <= fim) && M.bh.por[r.id]; return !b ? '' : b.real > 0 ? 'pg-credito' : b.real < 0 ? 'pg-debito' : ''; };
   var celBH = function(r, v){                          // a célula abre a janela do banco de horas. Sublinhado = horas informadas; amarelo = o saldo caiu abaixo delas
-    if (!M.bh) return ''; var b = M.bh.por[r.id] || {};
-    return '<button class="btn-link pg-bh' + (b.pagar || b.enviado ? ' tem' : '') + (b.pagar > b.saldo ? ' passou" data-dica="O saldo ficou menor que as horas informadas' : '') + '" id="' + escH('bh-' + r.id + '-' + UNIDADES.indexOf(r.unidade)) + '" data-aba-id="governanca-kpis-rh-folha::novo-lancamento" aria-label="' + escH('Banco de horas de ' + r.nome + ': ' + z(v)) + '" onclick="abrirBH(\'' + escH(r.id) + '\', this.id)">' + z(v) + '</button>'; };
+    if (!M.bh || !M.bh.editar) return ''; var b = M.bh.por[r.id] || {}, cor = corBH(r);
+    return '<button class="btn-link pg-bh' + (b.pagar || b.enviado ? ' tem' : '') + (b.pagar > b.saldo ? ' passou" data-dica="O saldo ficou menor que as horas informadas' : '') + '" id="' + escH('bh-' + r.id + '-' + UNIDADES.indexOf(r.unidade)) + '" data-aba-id="governanca-kpis-rh-folha::novo-lancamento" aria-label="' + escH('Banco de horas de ' + r.nome + ': ' + z(v) + (cor ? ', saldo ' + (cor === 'pg-credito' ? 'positivo' : 'negativo') : '')) + '" onclick="abrirBH(\'' + escH(r.id) + '\', this.id)">' + z(v) + '</button>'; };
   var cels = function(un, f, quem){                    // f(mês, coluna) = número, ou null se a pessoa não estava na unidade. O que ainda não está no banco fica em branco; sem nada lançado no mês, não há comparação
     var val = function(m, k){ return so(m) && k !== 'gorjeta' ? null : f(m, k); }, hoje = function(k){ return tem[un + '|' + k] ? val(c, k) : null; };
-    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel'; return '<td class="' + (t ? 'pg-tot pg-fim' : '') + '">' + (v == null ? '' : quem && m === c && k[0] === 'bhx' && celBH(quem, v) || z(v)) + '</td>'; }).join(''); }).join('') +
+    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel', bh = quem && m === c && k[0] === 'bhx' && v != null; return '<td class="' + (t ? 'pg-tot pg-fim' : bh ? corBH(quem) : '') + '">' + (v == null ? '' : bh && celBH(quem, v) || z(v)) + '</td>'; }).join(''); }).join('') +
       (!pen ? '' : f(c, 'gorjeta') == null ? naoEsta : PG_CMP.map(function(k){ return pct(hoje(k), val(pen, k), k === 'variavel'); }).join('') + pct(hoje('variavel'), media(val))); };
   var noMes = function(dt){ return dt && dt >= ini && dt <= fim; };
   var pessoa = function(r){
@@ -3112,7 +3116,7 @@ var INFO = {
   gorValores: ['Valores distribuídos', 'Valores em reais. Nome em verde = admissão no período; em vermelho = demissão; em amarelo = transferência. Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. Provisão = a parte da pessoa na gorjeta adiantada na mudança de período; quando há desconto, ele já saiu dos dias. Total = gorjeta paga no mês ou, em mês aberto, a soma dos dias até agora com a provisão. Em mês pago, a parte da pessoa pode diferir da soma, por exemplo quando a rescisão de quem saiu foi redistribuída; o aviso aparece acima da tabela. 13º = total ÷ 12. 1/3 férias = total ÷ 36. FGTS (8%) e INSS (26,8%) incidem sobre total + 13º + 1/3 férias. Total com encargos = soma de tudo.'],
   pgTab: ['Prêmio + Gorjeta', 'Valores em reais, nas 3 últimas competências até a escolhida no filtro; "Ver mais", no primeiro mês, abre o histórico. O comparativo usa os dois últimos meses e, na última coluna, a média mensal dos 12 anteriores.',
     [['gray', 'Pontos e %', 'Pontos do prêmio e parte do mês em que a pessoa participou'], ['gray', 'Só gorjeta', 'O prêmio e o banco de horas daquele mês ainda não estão no banco de dados: ficam em branco e fora do comparativo'],
-     ['gray', 'BCH', 'Banco de horas e bonificação', function(){ return !comBH(); }], ['gray', 'BCH', 'Banco de horas e bonificação. Toque na célula para informar quantas horas pagar no mês. O valor fica sublinhado e pode mudar até o envio à contabilidade', comBH], ['gray', 'Encargos', 'FGTS e INSS do mês, só sobre gorjeta e banco de horas'], ['gray', 'Transferidos', 'Estão em outra unidade. Quem trocou no meio do período aparece nas duas, com os dias de cada uma'],
+     ['gray', 'BCH', 'Banco de horas e bonificação', function(){ return !comBH(); }], ['gray', 'BCH', 'Banco de horas e bonificação. Toque na célula para informar quantas horas pagar no mês. O valor fica sublinhado e pode mudar até o envio à contabilidade', comBH], ['gray', 'Cor na BCH', 'Saldo de horas: verde claro é positivo e vermelho claro é negativo', comSaldo], ['gray', 'Encargos', 'FGTS e INSS do mês, só sobre gorjeta e banco de horas'], ['gray', 'Transferidos', 'Estão em outra unidade. Quem trocou no meio do período aparece nas duas, com os dias de cada uma'],
      ['gray', 'Fora do mês', 'Seguem na empresa, mas não entraram na conta, como em afastamento ou cargo sem pontos'], ['gray', 'Traço', 'Sem valor ou sem mês para comparar'],
      ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão: perde o prêmio do mês'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total = (prêmio cheio − descontos + bônus) × % dias. Cada meta é tudo ou nada.',
