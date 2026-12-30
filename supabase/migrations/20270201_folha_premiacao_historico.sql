@@ -10,7 +10,7 @@ begin
   end if;
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', (
             select p.email from tata_plus.profiles p where p.perfil = 'admin' and p.status = 'Ativo' and p.email is not null order by p.matricula limit 1))::text, true);
-  create temp table premiacao_antes as select tata_plus.folha_premiacao() as x;
+  perform set_config('folha.antes', tata_plus.folha_premiacao()::text, false);
   perform set_config('request.jwt.claims', '', true);
 end $$;
 
@@ -95,7 +95,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', (
             select p.email from tata_plus.profiles p where p.perfil = 'admin' and p.status = 'Ativo' and p.email is not null order by p.matricula limit 1))::text, true);
   v := tata_plus.folha_premiacao();
-  if (select v - '{meses,calculado}'::text[] is distinct from a.x - 'meses' or v -> 'calculado' <> 'true' from premiacao_antes a) then raise exception 'O mês aberto mudou.'; end if;
+  if v - '{meses,calculado}'::text[] is distinct from current_setting('folha.antes')::jsonb - 'meses' or v -> 'calculado' <> 'true' then raise exception 'O mês aberto mudou.'; end if;
   for r in select k.competencia, count(*) filter (where x.ponto_premio > 0 or x.premio > 0) as pessoas, sum(x.premio) as total
              from fechamento_folha.competencias k left join fechamento_folha.resultado_mes x on x.competencia = k.competencia where k.competencia < '2027-01' group by k.competencia loop
     if (r.pessoas > 0) is distinct from exists (select 1 from jsonb_array_elements(v -> 'meses') q where q ->> 'competencia' = r.competencia) then raise exception 'O mês % não devia estar assim na lista.', r.competencia; end if;
@@ -104,6 +104,5 @@ begin
     if (m ->> 'calculado' = 'false' and m ->> 'editar' = 'false' and m ->> 'editar_regra' = 'false' and jsonb_array_length(m -> 'pessoas') = r.pessoas
         and (select sum((p ->> 'premio')::numeric) from jsonb_array_elements(m -> 'pessoas') p) = r.total) is not true then raise exception 'O prêmio de % não bate com o que foi importado.', r.competencia; end if;
   end loop;
-  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claims', '', true), set_config('folha.antes', '', false);
 end $$;
-drop table premiacao_antes;
