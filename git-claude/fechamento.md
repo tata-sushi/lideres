@@ -162,6 +162,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
 - [x] **30/12** — **Fechamento e KPIs criados no banco** com o "cria" do usuário (`20270203_folha_fechar_mes.sql`): conferir (uma ou várias pessoas), concluir ou reabrir etapa e fechar o mês. Ao fechar, o banco guarda a foto do mês, que passa a ser lida em todas as abas e não muda mais, mesmo que o cadastro mude. Um mês fecha depois do outro e não reabre.
   - **PJ fora do Fechamento** (decisão do usuário): quem é PJ na aba Direitos não aparece no Fechamento, nos KPIs nem nos Lançamentos. Nas outras abas nada muda.
   - Na aba Gorjeta, os departamentos vêm sempre em ordem alfabética.
+- [x] **30/12** — **Acréscimo no prêmio** com o "cria" do usuário (`20270204_folha_premio_acrescimo.sql`): valor e motivo lançados à mão, por pessoa, unidade e mês. Entra inteiro no total, mesmo para quem perdeu o prêmio, e vale igual em todas as abas e no arquivo da contabilidade.
 - [ ] A definir com o usuário: em que meses saem as parcelas que faltam da provisão (2 no Itaim e 4 em Pinheiros); onde lançar a gorjeta paga na rescisão; e se quem está no INSS ou em licença-maternidade fica com o fixo cheio, como hoje.
 - [ ] A planilha também tem, para etapas futuras: 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 

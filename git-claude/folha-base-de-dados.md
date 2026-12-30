@@ -4,7 +4,7 @@
 > **Criadas em 22/12/2026:** a Etapa 1, a Etapa 3 (tabelas da aba Faturamento e da apuração da gorjeta), `resultado_mes`, só com a gorjeta (parte da Etapa 6), e as funções da aba Gorjeta.
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
-> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
+> **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`); e o acréscimo no prêmio, lançado à mão (`20270204_folha_premio_acrescimo.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -131,6 +131,9 @@ Começa em **janeiro/2027**. Até dezembro/2026 é histórico, sem regra. Cada m
 - **`fechamento_folha.premio_resultados`**: só o que foi marcado na tela: `competencia`, `meta_id`, `matricula` (nula quando a meta é do departamento), `resultado` (ok, nao, zera).
 - **`fechamento_folha.meta_pedidos`**: `competencia`, `unidade`, `orcado`, `minimo`, `maximo`. Mínimo e máximo só quando fixados à mão. Aceita mês que ainda não foi aberto; recusa só o fechado.
 - **`fechamento_folha.premio_mes`** (`20270202`): de onde saiu o prêmio, uma linha por pessoa e unidade: `competencia`, `matricula`, `unidade`, `cheio`, `descontos`, `bonus`, `zerado_por` e `metas`. Guarda o que veio da planilha, nos meses importados, e a foto do mês fechado aqui.
+- **`fechamento_folha.premio_acrescimos`** ✔ (`20270204`): acréscimo no prêmio, lançado à mão: `competencia`, `matricula`, `unidade`, `valor`, `motivo`. Um por pessoa, unidade e mês, de janeiro/2027 em diante. Sem acréscimo, a linha não existe.
+  - **Regra do usuário:** entra inteiro no total, mesmo para quem perdeu o prêmio, sem depender de metas nem de dias. Quem soma é `premio_pessoa()`: por isso já vem no `premio` de todas as abas, no arquivo da contabilidade e na foto do mês. Não somar de novo.
+  - Se a pessoa troca de unidade no mês inteiro depois do lançamento, o valor sai da conta e aparece a pendência `Acréscimo fora da conta`. Lançado na unidade nova, o antigo some.
 - **`criar_regra(competencia)`**, chamada pela `rotina_diaria()`: o mês novo copia a regra do anterior, sem as marcações. Janeiro/2027 começou com o valor do ponto de Cargos e Salários, limites 3, 3 e 4 e nenhuma meta: até a regra ser preenchida na página, o prêmio é o cheio.
 - **`premio_pessoa(competencia)`**: a única conta do prêmio, uma linha por pessoa e unidade. As outras abas leem daqui. `equipe_mes()` e `ausencias_mes()` trazem a equipe e as ausências de todas as unidades, com as mesmas regras da gorjeta.
 - **Para as próximas etapas:** `mes_padrao()` (mês que a aba abre), `etapa_aberta(competencia, etapa)` e `exigir_etapa_aberta(competencia, etapa)` (chamar no começo de toda gravação).
@@ -200,6 +203,7 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
 | `folha_presenca_salvar(matricula, unidade, data, codigo)` ✔ | Presença de um dia; sem código, volta ao automático | `editar-presenca` |
 | `folha_regra_salvar(competencia, dados)` ✔ | Regra e orçamento de pedidos | `editar-regra-premio` |
 | `folha_premio_marcar(competencia, meta_id, matricula, resultado)` ✔ | Resultado da meta | `editar-premio` |
+| `folha_premio_acrescimo_salvar(competencia, matricula, unidade, valor, motivo)` ✔ | Acréscimo no prêmio | `editar-premio` |
 | `folha_banco_horas_salvar(competencia, itens)` ✔ | Horas a pagar, da coluna BCH de Prêmio + Gorjeta | `novo-lancamento` |
 | `folha_lancamento_salvar(competencia, matricula, tipo, valor, minutos, obs)` / `_excluir(id)` ✔ | Lançamentos | `novo-lancamento` / `excluir-lancamento` |
 | `folha_correcao_salvar(competencia, matricula, campo, para, obs)` / `_excluir(id)` ✔ | Correções de cadastro | `novo-lancamento` / `excluir-lancamento` |
@@ -216,6 +220,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - Em cada departamento enviado, `metas` é a **lista nova inteira**, na ordem da tela: com `id`, a meta continua e mantém as marcações; sem `id` (ou com um que não existe), é nova; a que não vier sai; `[]` tira todas. Os descontos somam 100% ou não há desconto.
 - `automatica`: vazia = marcada na tela; sem a chave, fica como estava. Faltas e atestados viram Individual, e pedidos, Unidade.
 - `pedidos[]` com `orcado` vazio ou zero apaga o orçamento daquele mês.
+- `folha_premio_acrescimo_salvar`: grava ou troca; `valor` zero tira. `motivo` é opcional, com até 200 letras. Exige ver os valores e a etapa Premiação aberta. A pessoa precisa estar na Premiação daquele mês e unidade e na equipe de quem lança.
 - `folha_premio_marcar`: `zera` só em desconto automático. Pedidos não se marcam. Meta de departamento exige que todos dele sejam da equipe de quem marca (RH e admin marcam qualquer uma).
 
 **Como a página grava os Lançamentos:**
@@ -241,6 +246,8 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `dias_folha(competencia, matricula)`: quem está na folha e quantos dias, sem os dias como PJ.
 - `banco_horas_mes(competencia, matricula)`: saldo para pagar, saldo real, horas a pagar e enviadas, contrato e valor da hora de cada pessoa. `lancamentos_mes(competencia)`: os lançamentos com o valor de agora.
 - `itens_mes(competencia, com_valores)` e `situacao_etapas(competencia)`: os recados com o texto do arquivo e o que falta para concluir cada etapa.
+
+**O acréscimo em `folha_premiacao`** (`20270204`): cada item de `pessoas[]` traz `acrescimo` (zero quando não há) e `acrescimo_motivo`, os dois nulos para quem não vê os valores. `premio` já vem com ele. Na raiz, `acrescimo_editar`: se quem está logado pode lançar naquele mês.
 
 **O que `folha_premiacao` devolve nos meses importados** (`20270201`; as chaves são as mesmas dos outros meses):
 - `calculado`: falso. É por ele que a tela sabe que não há regra nem edição. De janeiro/2027 em diante, verdadeiro, mesmo com o mês fechado.
@@ -270,6 +277,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 
 **O que `folha_fechamento` devolve:** `competencia`, `ve_valores`, `editar`, `enviar`, `conferir`, `concluir`, `fechar`, `meses[]`, `etapas[]`, `tipos[]`, `envios[]`, `pessoas[]`, `itens[]`, `historico[]` e `pendencias[]`.
 - `enviar`: se quem está logado pode gerar o arquivo. `editar` vale para lançar, corrigir e mudar a admissão. `conferir`, `concluir` e `fechar`: se pode usar cada botão. No mês fechado, todos falsos.
+- `pessoas[].partes[].premio` já vem com o acréscimo; `premio_acrescimo` mostra quanto dele é acréscimo.
 - `pessoas[].dias` são os dias na empresa, para o fixo. `pessoas[].partes[].dias` são os que contam para o prêmio, e `presentes`, os que entraram na divisão da gorjeta.
 - `pessoas[].saldo_minutos` é o que ainda dá para lançar, já sem as horas a pagar. `horas_mes` e `valor_hora` são os mesmos de Prêmio + Gorjeta.
 - `itens[]`: primeiro o que falta enviar, com `colaborador` e `obs`. Sem ver os valores, os R$ vêm nulos e o texto sai com `•••`.
@@ -296,7 +304,7 @@ Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela 
 **As regras serão reescritas pelo usuário.** Estas são as da página hoje. As marcadas com ✔ já foram confirmadas.
 
 - **Gorjeta do dia** = valor × (1 − retenção) ÷ pontos de quem estava presente, na unidade daquele dia. O repique é dividido pelos pontos do mês. A sobra de centavos vai para a última pessoa da unidade.
-- ✔ **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período. Nunca negativo.
+- ✔ **Prêmio** = (pontos × valor do ponto − metas não cumpridas + bônus) × dias na unidade ÷ dias do período + acréscimo. A parte antes do acréscimo nunca é negativa e vira zero para quem perde tudo; o acréscimo entra sempre inteiro.
 - ✔ Dias de afastamento pelo INSS, de suspensão de contrato e de licença-maternidade não contam para o prêmio, igual à gorjeta (29/12/2026).
 - ✔ Demissão no período zera o prêmio.
 - ✔ Troca de unidade no meio do período divide os valores pelos dias em cada uma.
