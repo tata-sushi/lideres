@@ -2,19 +2,21 @@
 -- Nenhum dado de pessoa e nenhum valor neste arquivo: tudo é lido no banco ou preenchido na página.
 --
 -- 1) lancamento_tipos, lancamentos, correcoes, admissao_descontos, envios e premio_enviado — o que foi lançado e o que já foi enviado.
--- 2) equipe_mes() e variavel_pessoa() — a equipe traz o salário do cargo; Prêmio + Gorjeta passa a somar banco de horas e bonificação.
--- 3) pagamento_pessoa()                — a única conta do que cada pessoa recebe no mês.
--- 4) itens_mes()                       — cada recado, com o texto que vai para a contabilidade.
--- 5) folha_fechamento()                — uma leitura só para as abas Lançamentos, Fechamento e KPIs.
--- 6) as seis gravações da aba, com o envio.
+-- 2) horas_contrato() e banco_horas_mes() — as horas mensais do contrato, o saldo do RHID que dá para pagar no mês e as horas já escolhidas de cada pessoa.
+-- 3) variavel_pessoa() e folha_premio_gorjeta() — Prêmio + Gorjeta passa a somar banco de horas e bonificação e a mostrar o saldo a pagar.
+-- 4) pagamento_pessoa() — a única conta do que cada pessoa recebe no mês.
+-- 5) itens_mes() — cada recado, com o texto que vai para a contabilidade.
+-- 6) folha_fechamento() — uma leitura só para as abas Lançamentos, Fechamento e KPIs.
+-- 7) as gravações: horas a pagar, lançamentos, correções, admissão e envio.
 
 -- Para se alguém mudou no banco as funções que este arquivo troca. Depois, guarda o que as abas leem hoje: nada nelas pode mudar.
 do $$
 declare v_mudou text;
 begin
   select string_agg(v.nome, ', ') into v_mudou
-    from (values ('equipe_mes', '7d8628d149841b1384d0d2932b6369ed'), ('variavel_pessoa', '69b7be774896d4f6f8198808ee28264a')) v(nome, marca)
-   where not exists (select 1 from pg_proc p where p.pronamespace = 'fechamento_folha'::regnamespace and p.proname = v.nome and md5(p.prosrc) = v.marca);
+    from (values ('fechamento_folha.equipe_mes(text)', '7d8628d149841b1384d0d2932b6369ed'), ('fechamento_folha.variavel_pessoa(text)', '69b7be774896d4f6f8198808ee28264a'),
+                 ('tata_plus.folha_premio_gorjeta(text, integer)', '122c354508c0f46f2d883bd54f2d9bec')) v(nome, marca)
+   where not exists (select 1 from pg_proc p where p.oid = to_regprocedure(v.nome) and md5(p.prosrc) = v.marca);
   if v_mudou is not null then raise exception 'Mudou no banco: %. Rever este arquivo antes de aplicar.', v_mudou; end if;
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', (
             select p.email from tata_plus.profiles p where p.perfil = 'admin' and p.status = 'Ativo' and p.email is not null order by p.matricula limit 1))::text, true);
@@ -67,6 +69,7 @@ create table if not exists fechamento_folha.lancamentos (
   matricula      text not null,
   tipo_id        text not null references fechamento_folha.lancamento_tipos (id),
   minutos        integer,                             -- só nos tipos em horas
+  horas_mes      integer,                             -- idem: horas mensais do contrato usadas no valor
   valor          numeric(14,2) not null,
   obs            text,
   envio          integer,
@@ -74,7 +77,7 @@ create table if not exists fechamento_folha.lancamentos (
   atualizado_em  timestamptz,
   atualizado_por text,
   foreign key (competencia, envio) references fechamento_folha.envios (competencia, numero),
-  constraint lancamentos_valor check (valor > 0 and coalesce(minutos > 0, true)),
+  constraint lancamentos_valor check (valor > 0 and coalesce(minutos > 0 and horas_mes > 0, minutos is null and horas_mes is null)),
   constraint lancamentos_envio check ((envio is null) = (texto is null))
 );
 create index if not exists lancamentos_pessoa on fechamento_folha.lancamentos (competencia, matricula);
@@ -161,7 +164,7 @@ begin
   end loop;
 end $$;
 
--- ───────────── 2) Equipe com salário e Prêmio + Gorjeta com os lançamentos ─────────────
+-- ───────────── 2) Salário na equipe e banco de horas ─────────────
 -- Igual à de antes, com o salário do cargo no fim.
 drop function if exists fechamento_folha.equipe_mes(text);
 create function fechamento_folha.equipe_mes(p_competencia text)
@@ -184,6 +187,142 @@ as $$
    where b.competencia = p_competencia;
 $$;
 
+-- 90 vira 1:30
+create or replace function fechamento_folha.horas(p_minutos integer)
+returns text
+language sql
+immutable
+set search_path to 'pg_temp'
+as $$ select p_minutos / 60 || ':' || lpad((p_minutos % 60)::text, 2, '0') $$;
+
+-- Horas mensais do contrato da pessoa em um dia: 210, 150 ou 220. Ainda não existe esse cadastro: sai da jornada do último dia com jornada no RHID,
+-- por pessoa, porque há cargos com contratos diferentes. 8:24 por dia = 210; 6:00 e 5:00 = 150; 7:20 e 8:48 = 220. Outra jornada: nulo.
+create or replace function fechamento_folha.horas_contrato(p_matricula text, p_dia date)
+returns integer
+language sql
+stable
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+  select case when d.previsto_min = 504 then 210 when d.previsto_min in (360, 300) then 150 when d.previsto_min in (440, 528) then 220 end
+    from dp_rh.ponto_dia d where d.matricula = p_matricula and d.data <= p_dia and d.previsto_min > 0 order by d.data desc limit 1;
+$$;
+
+-- Salário ÷ horas mensais do contrato × 1,5 × horas, arredondado só no fim.
+create or replace function fechamento_folha.valor_horas(p_salario numeric, p_horas_mes integer, p_minutos integer)
+returns numeric
+language sql
+immutable
+set search_path to 'pg_temp'
+as $$ select round(p_salario * 1.5 * p_minutos / (p_horas_mes * 60), 2) $$;
+
+-- De que dia é o saldo do banco de horas do mês: o último do período ou, antes dele, o último que o RHID já mandou.
+create or replace function fechamento_folha.dia_do_saldo(p_competencia text)
+returns date
+language sql
+stable
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+  select case when u.dia >= c.fim then c.fim else u.dia end
+    from fechamento_folha.competencias c cross join (select max(d.data) as dia from dp_rh.ponto_dia d) u where c.competencia = p_competencia;
+$$;
+
+-- Horas que a página pagou em meses anteriores e o RHID ainda não baixou: continuam no saldo dele e não podem ser pagas de novo.
+-- Baixa = bh_ajustado_min negativo, depois do fim do mês pago. O que sobra de uma baixa não abate o que for pago mais tarde.
+-- Feriado trabalhado e pago também é baixado ali, com os minutos do feriado ou da soma de feriados seguidos: essa baixa não conta.
+create or replace function fechamento_folha.horas_sem_baixa(p_competencia text, p_matricula text default null)
+returns table (matricula text, minutos integer)
+language sql
+stable
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+  with pago as materialized (
+    select l.matricula, l.competencia, sum(l.minutos) as minutos from fechamento_folha.lancamentos l
+     where l.minutos > 0 and l.competencia < p_competencia and (p_matricula is null or l.matricula = p_matricula) group by l.matricula, l.competencia
+  ),
+  quem as (select distinct p.matricula from pago p),
+  mes as (                                            -- a baixa de cada mês vale até o fim do seguinte; a do último, até o dia do saldo
+    select c.competencia, c.fim, lead(c.fim, 1, fechamento_folha.dia_do_saldo(p_competencia)) over (order by c.competencia) as ate
+      from fechamento_folha.competencias c where c.competencia >= '2027-01' and c.competencia < p_competencia
+  ),
+  feriado as (
+    select h.matricula, h.data_feriado as data, substring(h.horas from '^([0-9]+)h')::integer * 60 + coalesce(substring(h.horas from 'h([0-9]+)m')::integer, 0) as minutos
+      from dp_rh.feriados_horas h join quem q on q.matricula = h.matricula where h.decisao = 'Pagamento'
+  ),
+  feriados as (                                       -- um só ou vários seguidos, baixados de uma vez
+    select a.matricula, z.data, (select sum(x.minutos) from feriado x where x.matricula = a.matricula and x.data between a.data and z.data) as minutos
+      from feriado a join feriado z on z.matricula = a.matricula and z.data between a.data and a.data + 62
+  ),
+  baixa as (                                          -- vez: cada feriado explica uma baixa só
+    select d.matricula, d.data, -d.bh_ajustado_min as minutos, row_number() over (partition by d.matricula, d.bh_ajustado_min order by d.data) as vez
+      from dp_rh.ponto_dia d join quem q on q.matricula = d.matricula where d.bh_ajustado_min < 0
+  ),
+  banco as (
+    select b.* from baixa b where b.vez > (select count(*) from feriados f where f.matricula = b.matricula and f.minutos = b.minutos and f.data <= b.data)
+  ),
+  conta as (
+    select q.matricula, m.competencia, coalesce(p.minutos, 0) - coalesce((select sum(b.minutos) from banco b where b.matricula = q.matricula and b.data > m.fim and b.data <= m.ate), 0) as falta
+      from quem q cross join mes m left join pago p on p.matricula = q.matricula and p.competencia = m.competencia
+  )
+  select s.matricula, (sum(s.falta) - least(0, min(s.corrido)))::integer
+    from (select c.*, sum(c.falta) over (partition by c.matricula order by c.competencia) as corrido from conta c) s
+   group by s.matricula;
+$$;
+
+-- Banco de horas de cada pessoa no mês, em minutos.
+-- saldo: o do RHID no dia do saldo, menos o que já foi enviado neste mês e o que a página pagou antes e ainda não teve baixa. Nunca negativo.
+-- pagar: escolhido e ainda não enviado; não sai do saldo. demissao: só de quem saiu até o fim do período, com saldo zero (sai na rescisão).
+-- valor_hora: com os 50%, sem arredondar; nulo quando falta o salário do cargo ou a jornada.
+create or replace function fechamento_folha.banco_horas_mes(p_competencia text, p_matricula text default null)
+returns table (matricula text, nome text, saldo integer, pagar integer, enviado integer, salario numeric, horas_mes integer, valor_hora numeric, demissao date)
+language sql
+stable
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+  with mes as (select c.fim, fechamento_folha.dia_do_saldo(c.competencia) as dia from fechamento_folha.competencias c where c.competencia = p_competencia),
+  pessoa as (
+    select distinct on (e.matricula) e.matricula, e.nome, e.salario, case when e.demissao <= mes.fim then e.demissao end as demissao
+      from mes cross join fechamento_folha.equipe_mes(p_competencia) e where p_matricula is null or e.matricula = p_matricula order by e.matricula, e.inicio desc
+  ),
+  lancado as (
+    select l.matricula, sum(l.minutos) filter (where l.envio is null) as pagar, sum(l.minutos) filter (where l.envio is not null) as enviado
+      from fechamento_folha.lancamentos l where l.competencia = p_competencia and l.minutos > 0 group by l.matricula
+  )
+  select p.matricula, p.nome, case when p.demissao is null then greatest(0, coalesce(r.bh_final_min, 0) - coalesce(l.enviado, 0) - coalesce(a.minutos, 0)) else 0 end::integer,
+         coalesce(l.pagar, 0)::integer, coalesce(l.enviado, 0)::integer, p.salario, h.horas_mes, case when p.salario > 0 then p.salario * 1.5 / h.horas_mes end, p.demissao
+    from pessoa p
+    cross join mes
+    cross join lateral (select fechamento_folha.horas_contrato(p.matricula, mes.dia) as horas_mes) h
+    left join lateral (select d.bh_final_min from dp_rh.ponto_dia d where d.matricula = p.matricula and d.data <= mes.dia order by d.data desc limit 1) r on true
+    left join lancado l on l.matricula = p.matricula
+    left join fechamento_folha.horas_sem_baixa(p_competencia, p_matricula) a on a.matricula = p.matricula;
+$$;
+
+-- Os lançamentos do mês, com o tipo. O valor das horas ainda não enviadas segue o salário e o contrato de hoje; no envio, fica gravado.
+create or replace function fechamento_folha.lancamentos_mes(p_competencia text)
+returns table (id bigint, matricula text, tipo_id text, nome text, grupo text, sentido integer, em_horas boolean, entra_bch boolean, tem_encargo boolean,
+               minutos integer, horas_mes integer, valor numeric, obs text, envio integer, texto text)
+language sql
+stable
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+  with dia as materialized (select fechamento_folha.dia_do_saldo(p_competencia) as dia),
+  salario as (select distinct on (e.matricula) e.matricula, e.salario from fechamento_folha.equipe_mes(p_competencia) e order by e.matricula, e.inicio desc)
+  select l.id, l.matricula, l.tipo_id, t.nome, t.grupo, t.sentido, t.em_horas, t.entra_bch, t.tem_encargo, l.minutos, coalesce(h.horas_mes, l.horas_mes),
+         coalesce(nullif(fechamento_folha.valor_horas(s.salario, h.horas_mes, l.minutos), 0), l.valor), l.obs, l.envio, l.texto
+    from fechamento_folha.lancamentos l
+    join fechamento_folha.lancamento_tipos t on t.id = l.tipo_id
+    cross join dia
+    left join salario s on s.matricula = l.matricula
+    left join lateral (select fechamento_folha.horas_contrato(l.matricula, dia.dia) as horas_mes) h on l.minutos > 0 and l.envio is null
+   where l.competencia = p_competencia;
+$$;
+
+-- ───────────── 3) Prêmio + Gorjeta com os lançamentos ─────────────
 -- Uma linha por pessoa e unidade: quem tem pontos de gorjeta ou de prêmio, banco de horas ou bonificação. Mês gravado: a foto, com nulo no
 -- que ainda não foi importado. Mês aberto: as mesmas contas das outras abas. Banco de horas e bonificação de quem trocou de unidade são
 -- divididos pelos dias em cada uma.
@@ -200,9 +339,8 @@ as $$
       from fechamento_folha.competencias c where c.competencia = p_competencia
   ),
   lancado as (
-    select l.matricula, coalesce(sum(l.valor) filter (where t.tem_encargo), 0) as banco, coalesce(sum(l.valor) filter (where not t.tem_encargo), 0) as bonus
-      from fechamento_folha.lancamentos l join fechamento_folha.lancamento_tipos t on t.id = l.tipo_id and t.entra_bch
-     where l.competencia = p_competencia group by l.matricula
+    select l.matricula, coalesce(sum(l.valor) filter (where l.tem_encargo), 0) as banco, coalesce(sum(l.valor) filter (where not l.tem_encargo), 0) as bonus
+      from mes cross join lateral fechamento_folha.lancamentos_mes(mes.competencia) l where not mes.gravado and l.entra_bch group by l.matricula
   ),
   equipe as (
     select distinct on (x.matricula, x.unidade) x.*, sum(x.fim - x.inicio + 1) over (partition by x.matricula, x.unidade) as aqui
@@ -230,7 +368,54 @@ as $$
     left join fechamento_folha.dias_pessoa(p_competencia) d on d.matricula = q.matricula and d.unidade = q.unidade;
 $$;
 
--- ───────────── 3) O que cada pessoa recebe ─────────────
+-- A de antes, com o banco de horas a pagar.
+create or replace function tata_plus.folha_premio_gorjeta(p_competencia text default null, p_meses integer default 13)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'fechamento_folha', 'tata_plus', 'public'
+as $$
+declare
+  v_todas boolean := coalesce(dp_rh.ferias_eh_rh(tata_plus.minha_matricula()), false);   -- admin e RH veem todas as pessoas; os demais, a própria equipe
+  v_sub   text[]  := coalesce(tata_plus.minha_subarvore(), '{}');
+  v_valor boolean := coalesce(tata_plus.pode_ver_valores('folha'), false);
+  c       fechamento_folha.competencias%rowtype;
+begin
+  if tata_plus.gov_tenho_acesso('governanca-kpis-rh-folha') is not true then
+    raise exception 'sem acesso a esta página' using errcode = '42501';
+  end if;
+  select * into c from fechamento_folha.competencias k where k.competencia = coalesce(p_competencia, fechamento_folha.mes_padrao());
+  if not found then raise exception 'Mês não encontrado.'; end if;
+
+  return jsonb_build_object(
+    'competencia', c.competencia, 've_valores', v_valor,
+    'total_meses', (select count(*) from fechamento_folha.competencias k where k.competencia <= c.competencia),
+    -- completo falso: mês importado que ainda só tem a gorjeta
+    'meses', (select jsonb_agg(jsonb_build_object('competencia', k.competencia, 'inicio', k.inicio, 'fim', k.fim, 'fechada', k.fechada, 'fgts', e.fgts, 'inss', e.inss,
+                                                  'completo', not exists (select 1 from fechamento_folha.resultado_mes r where r.competencia = k.competencia and r.premio is null)) order by k.competencia)
+                from fechamento_folha.competencias k
+                left join lateral (select x.fgts, x.inss from fechamento_folha.encargos x where x.vigente_desde <= k.fim order by x.vigente_desde desc limit 1) e on true),
+    'linhas', (select coalesce(jsonb_agg(jsonb_build_object('competencia', m.competencia, 'matricula', v.matricula, 'nome', v.nome, 'unidade', v.unidade, 'departamento', v.departamento, 'cargo', v.cargo,
+                                                            'admissao', v.admissao, 'demissao', v.demissao, 'pontos', v.pontos, 'dias', v.dias, 'dias_periodo', v.dias_periodo,
+                                                            'gorjeta', case when v_valor then v.gorjeta end, 'premio', case when v_valor then v.premio end, 'banco_horas', case when v_valor then v.banco_horas end,
+                                                            'bonificacao', case when v_valor then v.bonificacao end, 'total', case when v_valor then v.total end) order by m.competencia, v.nome, v.matricula, v.unidade), '[]')
+                 from (select k.competencia from fechamento_folha.competencias k where k.competencia <= c.competencia order by k.competencia desc limit greatest(1, coalesce(p_meses, 13))) m
+                 cross join lateral fechamento_folha.variavel_pessoa(m.competencia) v
+                where v_todas or v.matricula = any(v_sub)),
+    'transferencias', (select coalesce(jsonb_agg(jsonb_build_object('matricula', t.matricula, 'data', t.desde, 'de', t.antes, 'para', t.unidade) order by t.desde, t.matricula), '[]')
+                         from (select l.*, lag(l.unidade) over (partition by l.matricula order by l.desde) as antes from fechamento_folha.lotacoes l) t
+                        where t.antes <> t.unidade and t.desde <= c.fim and (v_todas or t.matricula = any(v_sub))),
+    -- só no mês aberto, de janeiro/2027 em diante: quem tem horas para pagar, escolhidas ou enviadas
+    'banco_horas', case when not c.fechada and c.competencia >= '2027-01' then jsonb_build_object(
+      'editar', fechamento_folha.etapa_aberta(c.competencia, 'lancamentos') and coalesce(tata_plus.pode_botao('governanca-kpis-rh-folha::novo-lancamento'), false),
+      'saldo_em', fechamento_folha.dia_do_saldo(c.competencia),
+      'pessoas', (select coalesce(jsonb_agg(jsonb_build_object('matricula', b.matricula, 'saldo', b.saldo, 'pagar', b.pagar, 'enviado', b.enviado, 'horas_mes', b.horas_mes,
+                                                               'salario', case when v_valor and b.salario > 0 then b.salario end, 'valor_hora', case when v_valor then b.valor_hora end) order by b.matricula), '[]')
+                    from fechamento_folha.banco_horas_mes(c.competencia) b where b.demissao is null and b.saldo + b.pagar + b.enviado > 0 and (v_todas or b.matricula = any(v_sub)))) end);
+end $$;
+
+-- ───────────── 4) O que cada pessoa recebe ─────────────
 -- Uma linha por pessoa, na unidade em que terminou o mês. partes: uma por unidade, com o que explica a gorjeta e o prêmio.
 -- Total = fixo + gorjeta + prêmio + extras − descontos − adiantamentos, antes de INSS e IRRF.
 -- dias: os da pessoa na empresa, para o fixo. partes[].dias: os que contam para o prêmio, sem INSS, suspensão de contrato e licença-maternidade.
@@ -262,9 +447,8 @@ as $$
      group by q.matricula
   ),
   lancado as (
-    select l.matricula, sum(l.valor) filter (where t.grupo = 'extras') as extras, sum(l.valor) filter (where t.grupo = 'descontos') as descontos, sum(l.valor) filter (where t.grupo = 'adiantamentos') as adiantamentos
-      from fechamento_folha.lancamentos l join fechamento_folha.lancamento_tipos t on t.id = l.tipo_id
-     where l.competencia = p_competencia group by l.matricula
+    select l.matricula, sum(l.valor) filter (where l.grupo = 'extras') as extras, sum(l.valor) filter (where l.grupo = 'descontos') as descontos, sum(l.valor) filter (where l.grupo = 'adiantamentos') as adiantamentos
+      from fechamento_folha.lancamentos_mes(p_competencia) l group by l.matricula
   )
   select p.matricula, p.nome, p.unidade, p.departamento, p.cargo, p.admissao, p.demissao, p.na_empresa::integer, mes.dias, p.salario,
          v.fixo, q.gorjeta, q.premio, v.extras, v.descontos, v.adiantamentos, v.fixo + q.gorjeta + q.premio + v.extras - v.descontos - v.adiantamentos, q.partes
@@ -275,20 +459,7 @@ as $$
     cross join lateral (select round(coalesce(p.fixo, 0) / mes.dias, 2) as fixo, coalesce(l.extras, 0) as extras, coalesce(l.descontos, 0) as descontos, coalesce(l.adiantamentos, 0) as adiantamentos) v;
 $$;
 
--- Banco de horas que ainda dá para lançar: o saldo de hoje menos o que já foi lançado no mês.
-create or replace function fechamento_folha.saldo_horas(p_competencia text)
-returns table (matricula text, minutos integer)
-language sql
-stable
-security definer
-set search_path to 'fechamento_folha', 'pg_temp'
-as $$
-  select s.matricula, greatest(0, round(s.saldo * 60) - coalesce(l.minutos, 0))::integer
-    from tata_plus.banco_horas_saldo s
-    left join (select x.matricula, sum(x.minutos) as minutos from fechamento_folha.lancamentos x where x.competencia = p_competencia group by x.matricula) l on l.matricula = s.matricula;
-$$;
-
--- ───────────── 4) Os recados ─────────────
+-- ───────────── 5) Os recados ─────────────
 -- 2750 vira 2.750,00. Para quem não pode ver os valores: •••
 create or replace function fechamento_folha.reais(p_valor numeric, p_mostra boolean)
 returns text
@@ -309,10 +480,9 @@ as $$
   with mes as (select c.* from fechamento_folha.competencias c where c.competencia = p_competencia),
   recado as (
     select l.matricula, l.envio, l.texto as enviado,
-           case when t.em_horas then 'Pagamento banco de horas 50% ' || l.minutos / 60 || ':' || lpad((l.minutos % 60)::text, 2, '0') else t.nome || ' ' || fechamento_folha.reais(l.valor, p_valores) end
-             || coalesce(' (' || l.obs || ')', '') as texto,
-           jsonb_build_object('origem', 'lancamento', 'aba', 'Lançamentos', 'id', l.id, 'tipo', l.tipo_id, 'nome', t.nome, 'sentido', t.sentido, 'minutos', l.minutos, 'valor', case when p_valores then l.valor end, 'obs', l.obs) as item
-      from fechamento_folha.lancamentos l join fechamento_folha.lancamento_tipos t on t.id = l.tipo_id where l.competencia = p_competencia
+           case when l.em_horas then 'Pagamento banco de horas 50% ' || fechamento_folha.horas(l.minutos) else l.nome || ' ' || fechamento_folha.reais(l.valor, p_valores) end || coalesce(' (' || l.obs || ')', '') as texto,
+           jsonb_build_object('origem', 'lancamento', 'aba', 'Lançamentos', 'id', l.id, 'tipo', l.tipo_id, 'nome', l.nome, 'sentido', l.sentido, 'minutos', l.minutos, 'horas_mes', l.horas_mes, 'valor', case when p_valores then l.valor end, 'obs', l.obs) as item
+      from fechamento_folha.lancamentos_mes(p_competencia) l
     union all
     select c.matricula, c.envio, c.texto,
            case c.campo when 'outro' then c.obs
@@ -383,7 +553,7 @@ as $$
     from conta c left join fechamento_folha.etapas e on e.competencia = p_competencia and e.etapa = c.etapa;
 $$;
 
--- ───────────── 5) Leitura da página ─────────────
+-- ───────────── 6) Leitura da página ─────────────
 create or replace function tata_plus.folha_fechamento(p_competencia text default null)
 returns jsonb
 language plpgsql
@@ -405,7 +575,8 @@ begin
   if not found then raise exception 'Mês não encontrado.'; end if;
 
   return (
-    with gente as materialized (select * from fechamento_folha.pagamento_pessoa(c.competencia) p where v_todas or p.matricula = any(v_sub))
+    with gente as materialized (select * from fechamento_folha.pagamento_pessoa(c.competencia) p where v_todas or p.matricula = any(v_sub)),
+    banco as materialized (select * from fechamento_folha.banco_horas_mes(c.competencia))
     select jsonb_build_object(
       'competencia', c.competencia, 've_valores', v_valor,
       'editar', fechamento_folha.etapa_aberta(c.competencia, 'lancamentos') and coalesce(tata_plus.pode_botao('governanca-kpis-rh-folha::novo-lancamento'), false),
@@ -416,11 +587,11 @@ begin
       'tipos', (select jsonb_agg(jsonb_build_object('id', t.id, 'nome', t.nome, 'sentido', t.sentido, 'em_horas', t.em_horas) order by t.ordem) from fechamento_folha.lancamento_tipos t where t.ativo),
       'envios', (select coalesce(jsonb_agg(jsonb_build_object('numero', e.numero, 'enviado_em', (e.atualizado_em at time zone 'America/Sao_Paulo')::date) order by e.numero), '[]')
                    from fechamento_folha.envios e where e.competencia = c.competencia),
-      'pessoas', (select coalesce(jsonb_agg(to_jsonb(g) || jsonb_build_object('saldo_minutos', coalesce(s.minutos, 0), 'conferencia', 'pendente') || case when v_valor then '{}' else jsonb_build_object(
-                           'salario', null, 'fixo', null, 'gorjeta', null, 'premio', null, 'extras', null, 'descontos', null, 'adiantamentos', null, 'total', null,
+      'pessoas', (select coalesce(jsonb_agg(to_jsonb(g) || jsonb_build_object('saldo_minutos', greatest(0, b.saldo - b.pagar), 'horas_mes', b.horas_mes, 'valor_hora', b.valor_hora, 'conferencia', 'pendente')
+                          || case when v_valor then '{}' else jsonb_build_object('valor_hora', null, 'salario', null, 'fixo', null, 'gorjeta', null, 'premio', null, 'extras', null, 'descontos', null, 'adiantamentos', null, 'total', null,
                            'partes', (select jsonb_agg(x || '{"gorjeta": null, "premio": null, "valor_ponto": null, "premio_descontos": null, "premio_bonus": null}' order by n) from jsonb_array_elements(g.partes) with ordinality k(x, n))) end
                          order by g.nome, g.matricula), '[]')
-                    from gente g left join fechamento_folha.saldo_horas(c.competencia) s on s.matricula = g.matricula),
+                    from gente g join banco b on b.matricula = g.matricula),   -- saldo_minutos: o que ainda dá para lançar
       -- primeiro o que falta enviar
       'itens', (select coalesce(jsonb_agg(i.item order by coalesce(i.envio, 0), i.item ->> 'aba', i.item ->> 'colaborador', i.matricula, i.item ->> 'origem', (i.item ->> 'id')::bigint), '[]')
                   from fechamento_folha.itens_mes(c.competencia, v_valor) i where v_todas or i.matricula = any(v_sub)),
@@ -429,12 +600,16 @@ begin
                             union all
                             select k.competencia, p.unidade, p.departamento, sum(p.total) from fechamento_folha.competencias k cross join lateral fechamento_folha.pagamento_pessoa(k.competencia) p
                              where k.competencia >= '2027-01' and k.competencia <> c.competencia and (v_todas or p.matricula = any(v_sub)) group by k.competencia, p.unidade, p.departamento) h),
-      'pendencias', (select coalesce(jsonb_agg(jsonb_build_object('tipo', 'Sem salário', 'unidade', g.unidade, 'nome', g.nome, 'texto', 'O cargo ' || coalesce(g.cargo, '(vazio)') || ', em ' || coalesce(g.departamento, '(vazio)')
-                                                                    || ', está sem salário em Cargos e Salários. Até lá, o fixo sai zero e não dá para pagar banco de horas.') order by g.nome), '[]')
-                       from gente g where not c.fechada and coalesce(g.salario, 0) = 0)));
+      'pendencias', (select coalesce(jsonb_agg(jsonb_build_object('tipo', x.tipo, 'unidade', g.unidade, 'nome', g.nome, 'texto', x.texto) order by x.tipo, g.nome), '[]')
+                       from gente g join banco b on b.matricula = g.matricula
+                       cross join lateral (values
+                         (coalesce(g.salario, 0) = 0, 'Sem salário', 'O cargo ' || coalesce(g.cargo, '(vazio)') || ', em ' || coalesce(g.departamento, '(vazio)') || ', está sem salário em Cargos e Salários. Até lá, o fixo sai zero e não dá para pagar banco de horas.'),
+                         (b.pagar > b.saldo, 'Banco de horas', case when b.demissao is null then 'Tem ' || fechamento_folha.horas(b.pagar) || ' a pagar, e o saldo caiu para ' || fechamento_folha.horas(b.saldo) || '. Mude em Prêmio + Gorjeta antes de gerar o arquivo.'
+                            else 'Saiu em ' || to_char(b.demissao, 'DD/MM/YYYY') || ' e tem ' || fechamento_folha.horas(b.pagar) || ' a pagar. O saldo é pago na rescisão: exclua o lançamento.' end)) x(vale, tipo, texto)
+                      where x.vale and not c.fechada)));
 end $$;
 
--- ───────────── 6) Gravações ─────────────
+-- ───────────── 7) Gravações ─────────────
 -- Lançar para alguém: a pessoa é da equipe de quem lança e está no mês. Segura a base dela até o fim, para dois lançamentos ao mesmo tempo
 -- não passarem do saldo nem repetirem a correção.
 create or replace function fechamento_folha.exigir_pessoa(p_competencia text, p_matricula text)
@@ -451,13 +626,58 @@ begin
   if not found then raise exception 'Esta pessoa não está neste mês.'; end if;
 end $$;
 
+-- Um lançamento em horas. O limite é o saldo sem o que já está escolhido; para a contabilidade vão só as horas.
+create or replace function fechamento_folha.lancar_horas(p_competencia text, p_matricula text, p_tipo text, p_minutos integer, p_obs text)
+returns void
+language plpgsql
+security definer
+set search_path to 'fechamento_folha', 'pg_temp'
+as $$
+declare b record; v_valor numeric;
+begin
+  if (p_minutos > 0) is not true then raise exception 'Informe as horas (00:00).'; end if;
+  select x.nome, x.salario, x.horas_mes, x.demissao, greatest(0, x.saldo - x.pagar) as livre into b from fechamento_folha.banco_horas_mes(p_competencia, p_matricula) x;
+  if b.demissao is not null then raise exception '% saiu no período: o banco de horas é pago na rescisão.', b.nome; end if;
+  if p_minutos > b.livre then raise exception 'Maior que o saldo de %, que é de %.', b.nome, fechamento_folha.horas(b.livre); end if;
+  if b.salario > 0 and b.horas_mes is null then raise exception 'Falta a jornada de % no RHID: sem ela, não dá para calcular o valor da hora.', b.nome; end if;
+  v_valor := fechamento_folha.valor_horas(b.salario, b.horas_mes, p_minutos);
+  if (v_valor > 0) is not true then raise exception 'O cargo de % está sem salário em Cargos e Salários.', b.nome; end if;
+  insert into fechamento_folha.lancamentos (competencia, matricula, tipo_id, minutos, horas_mes, valor, obs) values (p_competencia, p_matricula, p_tipo, p_minutos, b.horas_mes, v_valor, p_obs);
+end $$;
+
+-- As horas a pagar, da coluna BCH de Prêmio + Gorjeta. Troca o que estava escolhido e não enviado; 0 retira. Grava todos ou nenhum.
+create or replace function tata_plus.folha_banco_horas_salvar(p_competencia text, p_itens jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'fechamento_folha', 'tata_plus', 'public'
+as $$
+declare i record;
+begin
+  if tata_plus.pode_botao('governanca-kpis-rh-folha::novo-lancamento') is not true then
+    raise exception 'Você não tem permissão para lançar.' using errcode = '42501';
+  end if;
+  perform fechamento_folha.exigir_etapa_aberta(p_competencia, 'lancamentos');
+  if jsonb_typeof(p_itens) is distinct from 'array' or p_itens = '[]' then raise exception 'Informe as horas (00:00).'; end if;
+  if (select count(*) > count(distinct coalesce(x ->> 'matricula', '')) from jsonb_array_elements(p_itens) x) then raise exception 'A mesma pessoa veio duas vezes.'; end if;
+
+  for i in select x.matricula, x.minutos from jsonb_to_recordset(p_itens) x(matricula text, minutos integer) order by x.matricula loop   -- sempre na mesma ordem: duas gravações juntas não se travam
+    perform fechamento_folha.exigir_pessoa(p_competencia, i.matricula);
+    if (i.minutos >= 0) is not true then raise exception 'Informe as horas (00:00).'; end if;
+    delete from fechamento_folha.lancamentos l where l.competencia = p_competencia and l.matricula = i.matricula and l.tipo_id = 'banco' and l.envio is null;
+    if i.minutos > 0 then perform fechamento_folha.lancar_horas(p_competencia, i.matricula, 'banco', i.minutos, null); end if;
+  end loop;
+  return jsonb_build_object('ok', true);
+exception when data_exception then raise exception 'Informe as horas (00:00).';
+end $$;
+
 create or replace function tata_plus.folha_lancamento_salvar(p_competencia text, p_matricula text, p_tipo text, p_valor numeric, p_minutos integer, p_obs text)
 returns jsonb
 language plpgsql
 security definer
 set search_path to 'fechamento_folha', 'tata_plus', 'public'
 as $$
-declare v_valor numeric; v_livre integer; t fechamento_folha.lancamento_tipos%rowtype;
+declare v_valor numeric; t fechamento_folha.lancamento_tipos%rowtype;
 begin
   if tata_plus.pode_botao('governanca-kpis-rh-folha::novo-lancamento') is not true then
     raise exception 'Você não tem permissão para lançar.' using errcode = '42501';
@@ -467,18 +687,13 @@ begin
   select * into t from fechamento_folha.lancamento_tipos x where x.id = p_tipo and x.ativo;
   if not found then raise exception 'Escolha o que lançar.'; end if;
 
-  if t.em_horas then                                  -- salário ÷ 220 × 1,5 × horas; para a contabilidade vão só as horas
-    if (p_minutos > 0) is not true then raise exception 'Informe as horas (00:00).'; end if;
-    v_livre := coalesce((select s.minutos from fechamento_folha.saldo_horas(p_competencia) s where s.matricula = p_matricula), 0);
-    if p_minutos > v_livre then raise exception 'Maior que o saldo, que é de % horas.', v_livre / 60 || ':' || lpad((v_livre % 60)::text, 2, '0'); end if;
-    select round(e.salario * 1.5 * p_minutos / (220 * 60), 2) into v_valor from fechamento_folha.equipe_mes(p_competencia) e where e.matricula = p_matricula order by e.inicio desc limit 1;
-    if (v_valor > 0) is not true then raise exception 'O cargo desta pessoa está sem salário em Cargos e Salários.'; end if;
+  if t.em_horas then
+    perform fechamento_folha.lancar_horas(p_competencia, p_matricula, t.id, p_minutos, nullif(btrim(p_obs), ''));
   else
     v_valor := round(p_valor, 2);
     if (v_valor between 0.01 and 999999999) is not true then raise exception 'Informe o valor.'; end if;
+    insert into fechamento_folha.lancamentos (competencia, matricula, tipo_id, valor, obs) values (p_competencia, p_matricula, t.id, v_valor, nullif(btrim(p_obs), ''));
   end if;
-  insert into fechamento_folha.lancamentos (competencia, matricula, tipo_id, minutos, valor, obs)
-  values (p_competencia, p_matricula, t.id, case when t.em_horas then p_minutos end, v_valor, nullif(btrim(p_obs), ''));
   return jsonb_build_object('ok', true);
 end $$;
 
@@ -585,7 +800,7 @@ language plpgsql
 security definer
 set search_path to 'fechamento_folha', 'tata_plus', 'public'
 as $$
-declare v_fechada boolean; v_num integer; v_itens jsonb; v_premios jsonb;
+declare v_fechada boolean; v_num integer; v_itens jsonb; v_premios jsonb; v_quem text;
 begin
   if tata_plus.pode_botao('governanca-kpis-rh-folha::exportar-csv') is not true then
     raise exception 'Você não tem permissão para gerar o arquivo.' using errcode = '42501';
@@ -600,6 +815,10 @@ begin
   select c.fechada into v_fechada from fechamento_folha.competencias c where c.competencia = p_competencia for update;   -- ninguém lança enquanto o arquivo é gerado
   if v_fechada is not false then raise exception 'Este mês está fechado ou ainda não começou.'; end if;
 
+  -- o que foi enviado não volta: nada de horas acima do saldo nem de quem já saiu
+  select string_agg(b.nome || case when b.demissao is null then '' else ' (desligamento)' end, ', ' order by b.nome) into v_quem from fechamento_folha.banco_horas_mes(p_competencia) b where b.pagar > b.saldo;
+  if v_quem is not null then raise exception 'Banco de horas acima do saldo: %. Corrija antes de gerar o arquivo.', v_quem; end if;
+
   -- os recados e o prêmio de cada pessoa saem da mesma leitura
   select (select jsonb_agg(i.item order by i.item ->> 'aba', i.item ->> 'colaborador', i.matricula, i.item ->> 'origem', (i.item ->> 'id')::bigint) from fechamento_folha.itens_mes(p_competencia, true) i where i.envio is null),
          (select jsonb_object_agg(q.matricula, q.valor) from (select p.matricula, sum(p.premio) as valor from fechamento_folha.premio_pessoa(p_competencia) p group by p.matricula) q)
@@ -608,8 +827,8 @@ begin
   insert into fechamento_folha.envios (competencia, numero)
   select p_competencia, coalesce(max(e.numero), 0) + 1 from fechamento_folha.envios e where e.competencia = p_competencia returning numero into v_num;
 
-  update fechamento_folha.lancamentos l set envio = v_num, texto = i.texto
-    from jsonb_to_recordset(v_itens) i(origem text, id bigint, texto text) where i.origem = 'lancamento' and l.id = i.id;
+  update fechamento_folha.lancamentos l set envio = v_num, texto = i.texto, valor = i.valor, horas_mes = i.horas_mes
+    from jsonb_to_recordset(v_itens) i(origem text, id bigint, texto text, valor numeric, horas_mes integer) where i.origem = 'lancamento' and l.id = i.id;
   update fechamento_folha.correcoes c set envio = v_num, texto = i.texto
     from jsonb_to_recordset(v_itens) i(origem text, id bigint, texto text) where i.origem = 'correcao' and c.id = i.id;
   insert into fechamento_folha.admissao_descontos (competencia, matricula, assistencial, vale_refeicao, vale_transporte, envio, texto)
@@ -628,7 +847,7 @@ begin
   return jsonb_build_object('numero', v_num, 'itens', (select jsonb_agg(x || jsonb_build_object('envio', v_num) order by n) from jsonb_array_elements(v_itens) with ordinality k(x, n)));
 end $$;
 
--- ───────────── 7) Acesso ─────────────
+-- ───────────── 8) Acesso ─────────────
 revoke all on all tables    in schema fechamento_folha from public, anon, authenticated;
 revoke all on all sequences in schema fechamento_folha from public, anon, authenticated;
 revoke all on all functions in schema fechamento_folha from public, anon, authenticated;
@@ -636,20 +855,20 @@ do $$
 declare v_f text;
 begin
   for v_f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'tata_plus'::regnamespace
-              and p.proname in ('folha_fechamento', 'folha_lancamento_salvar', 'folha_lancamento_excluir', 'folha_correcao_salvar', 'folha_correcao_excluir', 'folha_admissao_salvar', 'folha_envio_gerar') loop
+              and p.proname in ('folha_fechamento', 'folha_banco_horas_salvar', 'folha_lancamento_salvar', 'folha_lancamento_excluir', 'folha_correcao_salvar', 'folha_correcao_excluir', 'folha_admissao_salvar', 'folha_envio_gerar') loop
     execute format('revoke all on function %s from public, anon', v_f);
     execute format('grant execute on function %s to authenticated', v_f);
   end loop;
 end $$;
 
--- ───────────── 8) Conferência ─────────────
+-- ───────────── 9) Conferência ─────────────
 -- Se algo não bater, nada desta migration fica.
 do $$
-declare v_lido jsonb; v_n integer;
+declare v_lido jsonb; v_bh jsonb; v_n integer;
 begin
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', (
             select p.email from tata_plus.profiles p where p.perfil = 'admin' and p.status = 'Ativo' and p.email is not null order by p.matricula limit 1))::text, true);
-  if exists (select 1 from folha_antes a where a.premiacao is distinct from tata_plus.folha_premiacao() or a.variavel is distinct from tata_plus.folha_premio_gorjeta(null, 1000)
+  if exists (select 1 from folha_antes a where a.premiacao is distinct from tata_plus.folha_premiacao() or a.variavel is distinct from tata_plus.folha_premio_gorjeta(null, 1000) - 'banco_horas'
                 or a.dezembro is distinct from tata_plus.folha_gorjeta('2026-12') or a.janeiro is distinct from tata_plus.folha_gorjeta('2027-01')) then
     raise exception 'As abas Gorjeta, Premiação ou Prêmio + Gorjeta mudaram.';
   end if;
@@ -673,6 +892,18 @@ begin
   select count(distinct b.matricula) into v_n from fechamento_folha.pessoa_mes b join tata_plus.profiles p on p.matricula = b.matricula where b.competencia = '2027-01' and p.data_admissao between '2026-12-16' and '2027-01-15';
   if jsonb_array_length(v_lido -> 'itens') <> v_n or jsonb_array_length(v_lido -> 'tipos') <> 10 or jsonb_array_length(v_lido -> 'etapas') <> 3 then
     raise exception 'Recados, tipos ou etapas não batem.';
+  end if;
+
+  -- banco de horas: sem nada lançado, o saldo é o do RHID no último dia; negativo e quem já saiu ficam de fora
+  v_bh := tata_plus.folha_premio_gorjeta('2027-01', 1) -> 'banco_horas';
+  select count(*) into v_n
+    from (select distinct on (d.matricula) d.matricula, d.bh_final_min as saldo from dp_rh.ponto_dia d join fechamento_folha.pessoa_mes m on m.matricula = d.matricula and m.competencia = '2027-01' where d.data <= '2027-01-15' order by d.matricula, d.data desc) r
+    join tata_plus.profiles p on p.matricula = r.matricula and not (p.status = 'Inativo' and coalesce(p.data_demissao <= '2027-01-15', false)) and r.saldo > 0
+    full join jsonb_to_recordset(v_bh -> 'pessoas') as b(matricula text, saldo integer, pagar integer, enviado integer) on b.matricula = r.matricula
+   where r.saldo is distinct from b.saldo or b.pagar + b.enviado <> 0;
+  if v_n > 0 then raise exception 'O saldo do banco de horas de % pessoa(s) não é o do RHID.', v_n; end if;
+  if (v_bh ->> 'saldo_em')::date is distinct from (select least('2027-01-15', max(d.data)) from dp_rh.ponto_dia d) or tata_plus.folha_premio_gorjeta('2026-12', 1) -> 'banco_horas' <> 'null' then
+    raise exception 'Banco de horas com o dia ou o mês errado.';
   end if;
 
   if exists (select 1 from pg_proc p where p.pronamespace = 'tata_plus'::regnamespace and p.proname like 'folha%' and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute')))
