@@ -3001,7 +3001,7 @@ function pintarVariavel(){
   _pgVista = vista;
 }
 /* ── Premiação: dados do banco (folha_premiacao), um mês por vez. A conta do prêmio é do servidor: a página só mostra. Os meses do filtro são os que o banco devolve:
-   de janeiro/2027 em diante, com regra, metas e marcações; antes disso é histórico, só com o prêmio pago a cada pessoa ── */
+   de janeiro/2027 em diante, com regra, metas e marcações; antes disso é histórico, só consulta: o prêmio pago e, se o mês tiver sido gravado com ele, o detalhe das metas ── */
 var PRE_INI = '2027-01', PREB = { estado: {}, dados: {}, espera: {}, meses: [], comp: null };   // estado por mês: carregando, ok, erro
 function carregarPre(c){
   var k = c || 'ultimo'; if (PREB.estado[k]) return PREB.espera[k] || Promise.resolve();   // com erro, só tenta de novo pelo botão
@@ -3021,19 +3021,21 @@ function filtroUniPre(novo){                           // a unidade escolhida co
   if (aqui) { opcoes('f-unidade', us); $('f-unidade').value = un; } else UNI.premiacao = un;
 }
 function uniPre(){ var M = PREB.dados[PREB.comp], us = unisPre(); return us.filter(function(u){ return M && M.pessoas.some(function(p){ return p.unidade === u; }); })[0] || us[0]; }   // unidade de partida: quem vê só a própria equipe abre na unidade dela
-function lerPre(x){                                    // resposta do banco no formato da aba. regra: a do mês, por unidade e departamento (no histórico não há); orc: orçamento de pedidos por mês e unidade
-  var pago = x.calculado === false || x.competencia < PRE_INI;   // histórico: só o valor pago
+function lerPre(x){                                    // resposta do banco no formato da aba. regra: a do mês, por unidade e departamento (no histórico, só as metas); orc: orçamento de pedidos por mês e unidade
+  var pago = x.calculado === false || x.competencia < PRE_INI;   // histórico: só consulta, com o que foi gravado
   var m = x.meses.filter(function(q){ return q.competencia === x.competencia; })[0], L = x.limites || {}, metas = {}, ordem = function(u){ return (UNIDADES.indexOf(u.unidade) + 100) % 100; };
   var M = { inicio: m.inicio, fim: m.fim, fechada: !!m.fechada, pago: pago, ve: !!x.ve_valores, editar: !!x.editar, editarRegra: !!x.editar_regra, metas: metas, orc: {}, pend: x.pendencias || [],
     regra: { faltasZera: L.faltas_zera, atestDesc: L.atestados_desconta, atestZera: L.atestados_zera, unidades: {} } };
-  (pago ? [] : x.unidades || []).slice().sort(function(a, b){ return ordem(a) - ordem(b); }).forEach(function(u){
+  (x.unidades || []).slice().sort(function(a, b){ return ordem(a) - ordem(b); }).forEach(function(u){
     var U = M.regra.unidades[u.unidade] = { ponto: u.valor_ponto, pctMin: u.pct_min, pctMax: u.pct_max, deptos: {} };
-    u.departamentos.forEach(function(d){ U.deptos[d.departamento] = d.metas.map(function(k){ return (metas[k.id] = { id: k.id, nome: k.nome, desc: k.descricao || '', nivel: k.nivel, tipo: k.tipo, valor: k.valor, auto: k.automatica || '' }); }); }); });
+    (u.departamentos || []).forEach(function(d){ U.deptos[d.departamento] = (d.metas || []).map(function(k){ return (metas[k.id] = { id: k.id, nome: k.nome, desc: k.descricao || '', nivel: k.nivel, tipo: k.tipo, valor: k.valor, auto: k.automatica || '' }); }); }); });
   (x.orcamento || []).forEach(function(q){ var o = (M.orc[q.competencia] = M.orc[q.competencia] || {})[q.unidade] = { orc: q.orcado }; if (q.minimo != null) o.min = q.minimo; if (q.maximo != null) o.max = q.maximo; });
   M.pessoas = x.pessoas.map(function(p){
     return { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, ptP: Number(p.pontos) || 0, admissao: p.admissao, saida: p.demissao, dias: p.dias, nPer: p.dias_periodo,
       cheio: p.cheio, desc: p.descontos, bonus: p.bonus, premio: p.premio, zeraPor: p.zerado_por || '', falta: !!p.falta_apurar, outras: x.pessoas.filter(function(q){ return q.matricula === p.matricula && q.unidade !== p.unidade; }),
       metas: (p.metas || []).map(function(k){ return { k: metas[k.meta_id], res: k.resultado, manual: k.manual, txt: k.detalhe, valor: k.valor }; }) }; });
+  var tem = function(f){ return !pago || M.pessoas.some(f); }, conta = tem(function(p){ return p.cheio != null || p.metas.length > 0; });   // colunas da conta: no histórico, só as que vieram gravadas
+  M.col = { conta: conta, bonus: conta && tem(function(p){ return p.bonus; }), dias: conta && tem(function(p){ return p.dias < p.nPer; }) };
   return M;
 }
 function pintarPremiacao(){
@@ -3055,18 +3057,18 @@ function listaMeta(id, k, x, rotulo, todos){           // lista transparente por
 }
 function pintarPremio(M, pessoas){                     // blocos por departamento, como na Gorjeta. Meta de departamento marcada em uma pessoa vale para todas dele
   var rola = document.querySelector('#pre-apur .tbl-scroll'), x0 = rola ? rola.scrollLeft : 0, n2$ = function(v){ return M.ve ? n2(v) : '•••'; }, z = function(v){ return M.ve && !v ? '—' : n2$(v); };   // ••• = sem permissão para ver valores
-  var conta = function(h){ return M.pago ? '' : h; };   // colunas da conta do prêmio: no histórico não existem
+  var C = M.col, so = function(tem, h){ return tem ? h : ''; }, zc = M.pago ? z : n2$;   // no histórico, quem não tem o detalhe gravado fica com traço
   // cada departamento traz o nome das suas metas na própria faixa, na ordem da regra; as colunas de metas vão até o departamento que tem mais
-  var U = M.regra.unidades[$('f-unidade').value], regraDe = function(dep){ return U && U.deptos[dep] || []; }, abc = function(a, b){ return a.localeCompare(b, 'pt-BR'); };
+  var U = M.regra.unidades[$('f-unidade').value], regraDe = function(dep){ return C.conta && U && U.deptos[dep] || []; }, abc = function(a, b){ return a.localeCompare(b, 'pt-BR'); };
   var deptos = pessoas.map(function(r){ return r.depto; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).sort(abc);
   var max = Math.max.apply(null, deptos.map(function(x){ return regraDe(x).length; }).concat(0)), vazias = function(n){ return n > 0 ? '<td colspan="' + n + '"></td>' : ''; };
   var faixa = function(dep){ var ks = regraDe(dep);     // o peso fica na dica e no quadro da regra
-    return '<tr class="fat-gr"><th scope="rowgroup">' + escH(dep) + '</th><td colspan="' + (M.pago ? 2 : 3) + '"></td>' + ks.map(function(k){
-      return '<td class="pm-meta"><span tabindex="0" data-dica="' + escH(k.nome + (k.desc ? '\n' + k.desc : '') + '\n' + valorMeta(k)) + '">' + escH(k.nome) + '</span></td>'; }).join('') +
-      (max && !ks.length ? '<td class="pm-meta pm-sem" colspan="' + max + '">Sem metas</td>' : vazias(max - ks.length)) + conta('<td colspan="3"></td>') + '<td class="total-dir"></td></tr>'; };
+    return '<tr class="fat-gr"><th scope="rowgroup">' + escH(dep) + '</th><td colspan="' + (C.conta ? 3 : 2) + '"></td>' + ks.map(function(k){
+      return '<td class="pm-meta"><span tabindex="0" data-dica="' + escH([k.nome, k.desc, M.pago && k.valor == null ? '' : valorMeta(k)].filter(Boolean).join('\n')) + '">' + escH(k.nome) + '</span></td>'; }).join('') +
+      (max && !ks.length ? '<td class="pm-meta pm-sem" colspan="' + max + '">Sem metas</td>' : vazias(max - ks.length)) + vazias(C.conta + C.bonus + C.dias) + '<td class="total-dir"></td></tr>'; };
   var cel = function(r, x){                            // o texto sai do resultado; a dica diz de onde ele veio. Pedidos são da unidade inteira: não se marcam
-    var k = x.k, bonus = k.tipo === 'bonus', nao = x.res === 'nao', v = !x.res ? ['pm-falta', '?'] : x.res === 'zera' ? ['pm-zera', 'Perde tudo'] : bonus ? (nao ? ['', '—'] : ['pm-bonus', '+' + n2$(x.valor)]) : nao ? ['gp-red', '−' + n2$(x.valor)] : ['', 'OK'];
-    var mao = k.auto && x.manual, dica = x.txt || (x.res ? '' : 'Falta apurar');
+    var k = x.k, bonus = k.tipo === 'bonus', nao = x.res === 'nao', v = !x.res ? (M.pago ? ['', '—'] : ['pm-falta', '?']) : x.res === 'zera' ? ['pm-zera', 'Perde tudo'] : bonus ? (nao ? ['', '—'] : ['pm-bonus', '+' + n2$(x.valor)]) : nao ? ['gp-red', '−' + n2$(x.valor)] : ['', 'OK'];
+    var mao = k.auto && x.manual, dica = x.txt || (x.res || M.pago ? '' : 'Falta apurar');
     return '<td class="dia ' + v[0] + (mao ? ' gp-manual' : '') + '" data-m="' + k.id + '"' + (dica ? ' data-dica="' + escH(k.nome + '\n' + dica + (mao ? '\nCorrigido à mão' : '')) + '"' : '') + '>' + v[1] +
       (!M.editar || /^ped/.test(k.auto) ? '' : k.nivel === 'Individual' ? listaMeta('pi-' + escH(r.id) + '-' + k.id, k, x, r.nome + ', ' + k.nome) :
         listaMeta('pi-' + escH(r.id) + '-' + k.id, k, x, r.depto + ' (todo o departamento), ' + k.nome, ' · todo o departamento')) + '</td>'; };
@@ -3076,13 +3078,13 @@ function pintarPremio(M, pessoas){                     // blocos por departament
       r.outras.map(function(q){ return '\nTransferência: ' + (M.pago ? 'também em ' + q.unidade + ' neste mês' : q.dias + ' dia(s) em ' + q.unidade); }).join('') + (r.zeraPor ? '\nPerde tudo: ' + r.zeraPor : ''); };
   var S = function(k){ return soma(pessoas, function(r){ return r[k] || 0; }); };
   var linha = function(r){ var ks = regraDe(r.depto);
-    return '<tr class="fat-sub' + mov(r) + '" data-r="' + escH(r.id) + '"><th scope="row"><span class="gp-nome" tabindex="0" data-dica="' + escH(dicaNome(r)) + '">' + escH(r.nome) + '</span></th><td class="gp-cargo">' + escH(r.cargo) + '</td><td class="c">' + (M.pago && !r.ptP ? '—' : n0(r.ptP)) + '</td>' + conta('<td>' + n2$(r.cheio) + '</td>' +
-      ks.map(function(k){ var x = r.metas.filter(function(q){ return q.k === k; })[0]; return x ? cel(r, x) : '<td></td>'; }).join('') + vazias(max - ks.length) +
-      '<td>' + z(r.desc) + '</td><td>' + z(r.bonus) + '</td><td>' + Math.round(r.dias / r.nPer * 100) + '%</td>') + '<td class="total-dir' + (r.zeraPor ? ' pm-zera' : r.falta ? ' pm-falta' : '') + '">' + (M.pago ? z : n2$)(r.premio) + '</td></tr>'; };
+    return '<tr class="fat-sub' + mov(r) + '" data-r="' + escH(r.id) + '"><th scope="row"><span class="gp-nome" tabindex="0" data-dica="' + escH(dicaNome(r)) + '">' + escH(r.nome) + '</span></th><td class="gp-cargo">' + escH(r.cargo) + '</td><td class="c">' + (M.pago && !r.ptP ? '—' : n0(r.ptP)) + '</td>' + so(C.conta, '<td>' + zc(r.cheio) + '</td>') +
+      ks.map(function(k){ var x = r.metas.filter(function(q){ return q.k === k; })[0]; return x ? cel(r, x) : M.pago && !r.metas.length ? '<td class="dia">—</td>' : '<td></td>'; }).join('') + vazias(max - ks.length) +
+      so(C.conta, '<td>' + z(r.desc) + '</td>') + so(C.bonus, '<td>' + z(r.bonus) + '</td>') + so(C.dias, '<td>' + Math.round(r.dias / r.nPer * 100) + '%</td>') + '<td class="total-dir' + (r.zeraPor ? ' pm-zera" data-dica="Perde tudo: ' + escH(r.zeraPor) : r.falta ? ' pm-falta' : '') + '">' + (C.conta ? n2$ : z)(r.premio) + '</td></tr>'; };
   var linhas = deptos.map(function(dep){ return faixa(dep) + pessoas.filter(function(r){ return r.depto === dep; }).sort(function(a, b){ return abc(a.nome, b.nome); }).map(linha).join(''); }).join('');
-  $('pre-apur').innerHTML = '<div class="chart-card">' + btnInfo(M.pago ? 'prePago' : 'preApur') + '<div class="chart-title">' + (M.pago ? 'Prêmio pago' : 'Apuração do prêmio') + '</div>' + (!pessoas.length ? '<div class="status-empty">Ninguém neste filtro</div>' :
-    '<div class="tbl-scroll"><table class="fat-comp' + (M.pago ? ' pm-pago' : '') + '"><thead><tr><th>Colaborador</th><th class="gp-cargo">Cargo</th><th class="c">Pontos</th>' + conta('<th>Prêmio cheio</th>' + (max ? '<th class="pm-meta" colspan="' + max + '">Metas</th>' : '') + '<th class="enc">Descontos</th><th class="enc">Bônus</th><th class="enc">% dias</th>') + '<th class="total-dir enc">Total</th></tr></thead><tbody>' + linhas +
-    '<tr class="fat-sub gp-total"><th scope="row">Total</th><td class="gp-cargo"></td><td class="c">' + n0(pessoas.reduce(function(a, r){ return a + r.ptP; }, 0)) + '</td>' + conta('<td>' + n2$(S('cheio')) + '</td>' + vazias(max) + '<td>' + z(S('desc')) + '</td><td>' + z(S('bonus')) + '</td><td></td>') + '<td class="total-dir">' + n2$(S('premio')) + '</td></tr></tbody></table></div>') + '</div>';
+  $('pre-apur').innerHTML = '<div class="chart-card">' + btnInfo(!M.pago ? 'preApur' : C.conta ? 'preHist' : 'prePago') + '<div class="chart-title">' + (C.conta ? 'Apuração do prêmio' : 'Prêmio pago') + '</div>' + (!pessoas.length ? '<div class="status-empty">Ninguém neste filtro</div>' :
+    '<div class="tbl-scroll"><table class="fat-comp' + (C.conta ? '' : ' pm-pago') + '"><thead><tr><th>Colaborador</th><th class="gp-cargo">Cargo</th><th class="c">Pontos</th>' + so(C.conta, '<th>Prêmio cheio</th>') + so(max, '<th class="pm-meta" colspan="' + max + '">Metas</th>') + so(C.conta, '<th class="enc">Descontos</th>') + so(C.bonus, '<th class="enc">Bônus</th>') + so(C.dias, '<th class="enc">% dias</th>') + '<th class="total-dir enc">Total</th></tr></thead><tbody>' + linhas +
+    '<tr class="fat-sub gp-total"><th scope="row">Total</th><td class="gp-cargo"></td><td class="c">' + n0(pessoas.reduce(function(a, r){ return a + r.ptP; }, 0)) + '</td>' + so(C.conta, '<td>' + zc(S('cheio')) + '</td>') + vazias(max) + so(C.conta, '<td>' + z(S('desc')) + '</td>') + so(C.bonus, '<td>' + z(S('bonus')) + '</td>') + so(C.dias, '<td></td>') + '<td class="total-dir">' + n2$(S('premio')) + '</td></tr></tbody></table></div>') + '</div>';
   var e = document.querySelector('#pre-apur .tbl-scroll'); if (e) e.scrollLeft = x0;
 }
 /* Dica sobre o nome: aparece ao passar o mouse, ao focar pelo teclado ou ao tocar (celular) */
@@ -3135,7 +3137,10 @@ var INFO = {
      ['gray', '% dias', 'Dias na unidade ÷ dias do período. INSS e licença-maternidade não contam'], ['gray', 'Faltas', 'Faltas, suspensões e atestados vêm do absenteísmo, com os ajustes da Apuração da Gorjeta, e contam no mês inteiro. Os atestados somam o período anterior'],
      ['gray', 'Pedidos', 'Vêm do Faturamento e são comparados com o orçamento, que fica na edição da regra'], ['gray', 'Departamento', 'Meta de departamento marcada em uma pessoa vale para todos'], ['gray', 'Perde tudo', 'Zera o prêmio do mês, inclusive o bônus'],
      ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão: perde o prêmio todo'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
-  prePago: ['Prêmio pago', 'Valores em reais, como foram pagos. Até dezembro de 2026 o prêmio não era calculado aqui: só existe o total de cada pessoa, sem metas, descontos nem regra.',
+  preHist: ['Apuração do prêmio', 'Valores em reais. Mês histórico, só para consulta: os pontos, as metas, os descontos e o total são os da planilha do mês, sem conta feita aqui.',
+    [['gray', 'OK', 'Cumpriu a meta'], ['gray', '−50,00', 'Não cumpriu: o valor descontado'], ['gray', 'Traço', 'Nada a descontar, bônus não pago ou sem registro na planilha'], ['gray', 'Faixa cinza', 'O departamento e as metas dele. Sem metas, pagou o prêmio cheio'], ['gray', 'Vazio', 'A meta não vale para a pessoa'], ['gray', 'Perde tudo', 'Zerou o prêmio do mês. O motivo está na dica do total em vermelho'],
+     ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão no período'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
+  prePago: ['Prêmio pago', 'Valores em reais, como foram pagos. Até dezembro de 2026 o prêmio não era calculado aqui. Neste mês só existe o total de cada pessoa, sem metas nem descontos.',
     [['gray', 'Traço', 'Sem pontos ou sem prêmio no mês'], ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão no período'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   lanc: ['Lançamentos', 'Recados para a contabilidade, com os que faltam enviar primeiro. Entram sozinhos: os descontos de quem foi admitido no período (use Editar para tirar algum) e o prêmio que mudar depois de enviado. Correção de cadastro é só recado, não altera o cadastro. No banco de horas (salário ÷ horas mensais do contrato, mais 50%) vão só as horas. O que já foi enviado não muda: para corrigir, faça um novo lançamento.'],
   fecEtapas: ['Etapas do mês', 'Valem para todas as unidades. Etapa concluída trava a edição do módulo. O mês só fecha com as três etapas concluídas, todos os colaboradores conferidos e nada a enviar à contabilidade. Em vermelho, o que falta para concluir a etapa.'],
@@ -3295,7 +3300,7 @@ var AUTOS = {
 function deptosRegra(U){ return Object.keys(U.deptos); }   // o banco manda todos os que têm gente com ponto de prêmio, mesmo sem meta
 function secRg(id, t, corpo, aberta, chama){ return '<div class="rg-sec' + (aberta ? '' : ' fechada') + '" id="' + id + '"><div class="rg-sec-cab"><button class="rg-seta" onclick="' + chama + '" title="Abrir ou recolher" aria-label="Abrir ou recolher ' + escH(t) + '" aria-expanded="' + !!aberta + '">' + SETA + '</button><h4>' + escH(t) + '</h4></div><div class="rg-sec-corpo">' + corpo + '</div></div>'; }
 function pintarRegra(){                                  // página: só leitura
-  var c = PREB.comp, M = PREB.dados[c], un = $('f-unidade').value, R = M.regra, U = R.unidades[un]; if (!U) { $('regra-premio').innerHTML = ''; return; }
+  var c = PREB.comp, M = PREB.dados[c], un = $('f-unidade').value, R = M.regra, U = R.unidades[un]; if (!U || M.pago) { $('regra-premio').innerHTML = ''; return; }
   var fx = faixaPed((M.orc[c] || {})[un], U), deps = deptosRegra(U), total = 0, ponto = U.ponto == null ? '•••' : rs(U.ponto), falta = function(t){ return '<span class="rg-falta">' + t + '</span>'; };
   var tab = function(cab, linhas){ return '<div class="tbl-scroll"><table class="fat-comp rg-tb"><thead><tr>' + cab.map(function(x){ return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + linhas.map(function(l){ return '<tr class="fat-sub"><th scope="row">' + l[0] + '</th>' + l.slice(1).map(function(x){ return '<td>' + x + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>'; };
   var h = secRg('rgs-geral', 'Valor do ponto e limites', tab(['Item', 'Regra'], [['Valor do ponto', ponto]].concat(LOJAS_FAT.indexOf(un) < 0 ? [] : !fx ? [['Pedidos do mês', falta('Falta lançar o orçamento de pedidos')]] :
@@ -3315,7 +3320,7 @@ function secRegra(id){ RP.sec[id] = !RP.sec[id]; pintarRegra(); }
 function editarRegra(){                                // de qualquer aba; edita o mês que está escolhido na Premiação
   var c = PREB.comp, M = PREB.dados[c];
   if (!c || PREB.estado[c] !== 'ok') { tentarPre().then(function(){ if (PREB.comp && PREB.estado[PREB.comp] === 'ok') editarRegra(); else avisar('Não foi possível carregar a regra do prêmio. Tente de novo.'); }); return; }
-  if (!M.editarRegra) { avisar(!M.ve ? 'Você não tem permissão para ver os valores da folha.' : M.pago ? mesNome(c) + ' é histórico: só tem o valor pago, sem regra. Escolha na Premiação um mês de 2027 em diante.' : M.fechada ? 'Este mês está fechado.' : 'A etapa Premiação deste mês está concluída. Reabra em Fechamento › Etapas para editar.'); return; }
+  if (!M.editarRegra) { avisar(!M.ve ? 'Você não tem permissão para ver os valores da folha.' : M.pago ? mesNome(c) + ' é histórico, só para consulta. Para editar a regra, escolha na Premiação um mês de 2027 em diante.' : M.fechada ? 'Este mês está fechado.' : 'A etapa Premiação deste mês está concluída. Reabra em Fechamento › Etapas para editar.'); return; }
   RP.c = c; RP.orig = JSON.stringify(M.regra); RP.r = JSON.parse(RP.orig); RP.secEd = { geral: true, orc: true };
   OR = { ano: +c.slice(0, 4), d: JSON.parse(JSON.stringify(M.orc)) };
   var us = unisPre(), u = ABA === 'premiacao' ? $('f-unidade').value : UNI.premiacao; RP.un = us.indexOf(u) < 0 ? us[0] : u;
