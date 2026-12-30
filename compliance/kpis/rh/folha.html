@@ -855,6 +855,7 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .pill-amber { background: #FFF4DC; color: #7A4A00; }
  .pill-red { background: #FDEAEA; color: #7A1A1A; }
 .pill-gray { background: var(--bg); color: var(--mid); }
+.pill-adm { background: #CFE6D5; color: var(--green-tx); } .pill-dem { background: #F3B9B9; color: var(--red-tx); } .pill-tro { background: #FFE9A3; color: var(--amber-tx); }
 .num { font-weight: 800; font-variant-numeric: tabular-nums; }
 table.mini td.r { text-align: right; }
  table.mini td.c { text-align: center; }
@@ -867,7 +868,7 @@ table.mini td .btn-icon + .btn-icon { margin-left: 6px; }
 /* ── Visibilidade por aba ── */
 .dash-view { display: none; }
  .dash-view.active { display: block; }
-body[data-view="sobre"] .so-dados, body[data-view="faturamento"] .demo-aviso, body[data-view="gorjeta"] .demo-aviso, body[data-view="premiacao"] .demo-aviso { display: none; }
+body[data-view="sobre"] .so-dados, body[data-view="faturamento"] .demo-aviso, body[data-view="gorjeta"] .demo-aviso, body[data-view="premiacao"] .demo-aviso, body[data-view="premio-gorjeta"] .demo-aviso { display: none; }
 .sub-view { display: none; }
  .sub-view.active { display: block; }
 .confirm-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 400; align-items: center; justify-content: center; padding: 20px; }
@@ -2498,30 +2499,6 @@ var DB = {};
                etapas: { gorjeta: fechada, premiacao: fechada, lancamentos: fechada } };
 });
 ['2026-11', '2026-12'].forEach(function(c){ [3, 22, 24].forEach(function(p){ DB[c].admissao[p] = DB['2027-01'].admissao[p]; }); });   // quem entrou em janeiro não aparece antes
-// Faturamento dos meses anteriores ao primeiro fechamento feito aqui (nov/2025 a out/2026)
-var FAT_ANTES = {};
-for (var _i = 0; _i < 12; _i++) (function(i){
-  var a = new Date(2025, 10 + i, 1), c = iso(a).slice(0, 7), onda = [0, 14, 6, -8, -3, 2, 5, 3, -4, 1, 4, 7][i] / 100; FAT_ANTES[c] = {};
-  LOJAS_GORJETA.forEach(function(l, j){
-    var b = Math.round((j ? 172000 : 286000) * (1 + onda + (j ? i * 0.004 : 0))), s = Math.round(b * 0.8), v = Math.round(s * 0.072);
-    FAT_ANTES[c][l] = { bruto: b, liquido: Math.round(b * 0.95), salao: s, servico: v, repique: 0, retencao: 30, total: Math.round(v * 0.7), pedidos: Math.round((j ? 520 : 880) * (1 + onda)) };
-  });
-  var bp = Math.round(88000 * (1 + onda / 2 + i * 0.003));
-  FAT_ANTES[c]['Poke - Pinheiros'] = { bruto: bp, liquido: Math.round(bp * 0.95), salao: Math.round(bp * 0.34), pedidos: Math.round(bp / 80) };
-})(_i);
-// Prêmio + Gorjeta dos meses anteriores ao primeiro fechamento feito aqui: uma "foto" por competência, com a unidade, os pontos e os valores daquele mês
-var VAR_ANTES = {};
-Object.keys(FAT_ANTES).map(function(c){ return (+c.slice(0, 4) - 1) + c.slice(4); }).concat(Object.keys(FAT_ANTES)).forEach(function(c, i){   // 24 meses; o ano mais antigo repete o seguinte, um pouco menor
-  var ano2 = (+c.slice(0, 4) + 1) + c.slice(4), adm = DB['2026-11'].admissao, datas = periodo(c), fim = datas[datas.length - 1], c2 = function(v){ return Math.round(v * 100) / 100; };
-  var l = VAR_ANTES[c] = PESSOAS.filter(function(p){ return adm[p.id] <= fim && !(DESLIGADOS[p.id] < datas[0]); }).map(function(p){
-    var sai = DESLIGADOS[p.id] <= fim ? DESLIGADOS[p.id] : undefined, prop = datas.filter(function(d){ return d >= adm[p.id] && (!sai || d <= sai); }).length / datas.length;
-    var r = { id: p.id, nome: p.nome, cargo: p.cargo, depto: p.depto, unidade: unidadeEm(p, fim), ptG: p.ptG, ptP: p.ptP, prop: prop, admissao: adm[p.id], saida: sai, gorjeta: 0 };
-    r.premio = sai ? 0 : c2(p.ptP * [100, 90, 110, 70, 80][(p.id + i) % 5] * prop); r.bh = p.id === 2 ? 70 + i * 2 : 0; r.bonif = p.id === 4 ? 280 : 0; return r; });
-  LOJAS_GORJETA.forEach(function(u){
-    var t = l.filter(function(r){ return r.unidade === u && r.ptG; }), pts = t.reduce(function(a, r){ return a + r.ptG * r.prop; }, 0);
-    t.forEach(function(r){ r.gorjeta = c2((FAT_ANTES[c] ? FAT_ANTES[c][u].total : FAT_ANTES[ano2][u].total * 0.93) * r.ptG * r.prop / pts); }); });
-  l.forEach(function(r){ r.bhx = c2(r.bh + r.bonif); r.variavel = c2(r.gorjeta + r.premio + r.bhx); });
-});
 // Orçamento de pedidos do delivery, por competência e unidade. min e max só existem quando alguém fixa a faixa daquele mês à mão
 var ORCAMENTO = {};
 for (var _o = 0; _o < 14; _o++) (function(i){
@@ -2647,9 +2624,6 @@ function apurarPremio(r, d, c){
   r.falta = !r.zeraPor && r.metas.some(function(x){ return !x.res; });
   r.premio = r.zeraPor ? 0 : cent(Math.max(0, r.cheio - r.desc + r.bonus) * r.prop);
   r.apur = !r.participa ? 'fora' : r.zeraPor ? 'zerado' : r.falta ? 'falta' : 'ok';
-}
-function trocaTxt(id, c){                             // transferências até o fim do período, para a dica do nome
-  var p = periodo(c); return TROCAS.filter(function(t){ return t.pessoa === id && t.data <= p[p.length - 1]; }).map(function(t){ return '\nTransferência: ' + dataBR(t.data) + ', de ' + t.de + ' para ' + t.para; }).join('');
 }
 function filtradas(linhas){
   var u = $('f-unidade').value, dp = $('f-depto').value, b = $('f-busca').value.trim().toLowerCase();
@@ -2830,6 +2804,7 @@ function pintarSubs(){
 function kpis(l){ $('kpis').innerHTML = l.map(function(k){ return '<div class="kpi-card"><span class="kpi-label">' + k[0] + '</span><span class="kpi-number">' + k[1] + '</span><span class="kpi-sub">' + k[2] + '</span></div>'; }).join(''); }
 function st(n){ return '<strong>' + n + '</strong>'; }
 function render(){
+  if (ABA === 'premio-gorjeta') { pintarVariavel(); return; }
   if (ABA === 'faturamento') { pintarFaturamento(); return; }
   if (ABA === 'gorjeta') { pintarGorjeta(); return; }
   if (ABA === 'premiacao') { pintarPremiacao(); return; }
@@ -2840,7 +2815,6 @@ function render(){
   var conf = L.filter(function(r){ return r.status === 'conferido'; }).length;
   $('n-result').textContent = L.length;
 
-  if (ABA === 'premio-gorjeta') pintarVariavel(c);
   if (ABA === 'lancamentos') pintarLancamentos(L);
   TAB.fecPessoa.dados(L); TAB.fecEtapas.dados(etapasDoMes(calc));
   pintarSubs();
@@ -2863,14 +2837,18 @@ function carregarFat(){
 }
 function tentarFat(){ FATB.estado = ''; return carregarFat(); }
 function rpcFolha(nome, args){ return new Promise(function(ok, falha){ comSupa(function(supa){ supa.schema('tata_plus').rpc(nome, args || {}).then(function(x){ if (x.error) falha(x.error); else ok(x.data); }, falha); }); }); }
+function semErro(B){ Object.keys(B.estado).forEach(function(k){ if (B.estado[k] === 'erro') delete B.estado[k]; }); return B.comp; }   // "Tentar de novo"
+function mudouConta(){ GORB.estado = {}; PREB.estado = {}; PGB.estado = {}; }   // gorjeta, presença, faturamento, regra ou meta gravada: as três abas leem de novo quando forem abertas
+function erroCarga(oque, acao){ return '<div class="chart-card"><div class="status-empty">Não foi possível carregar ' + oque + '</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="' + acao + '">Tentar de novo</button></div>'; }
+function perTxt(m){ return dataBR(m.inicio).slice(0, 5) + ' a ' + dataBR(m.fim).slice(0, 5); }
 var COMP_EX = null;                                    // competência escolhida nas abas que ainda usam dados de exemplo
-function doBanco(t){ t = t || ABA; return t === 'faturamento' ? FATB : t === 'gorjeta' ? GORB : t === 'premiacao' ? PREB : null; }   // abas já ligadas ao banco
+function doBanco(t){ t = t || ABA; return t === 'faturamento' ? FATB : t === 'gorjeta' ? GORB : t === 'premiacao' ? PREB : t === 'premio-gorjeta' ? PGB : null; }   // abas já ligadas ao banco
 function filtroComp(){                                 // abas do banco: todos os meses; as outras, os meses de exemplo
-  var B = doBanco(); if (B) { opcoes('f-comp', (B.meses || FATB.meses).slice().reverse().map(function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + dataBR(m.inicio).slice(0, 5) + ' a ' + dataBR(m.fim).slice(0, 5) + ')']; })); if (B.comp) $('f-comp').value = B.comp; }
+  var B = doBanco(); if (B) { opcoes('f-comp', (B.meses || FATB.meses).slice().reverse().map(function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + perTxt(m) + ')']; })); if (B.comp) $('f-comp').value = B.comp; }
   else { opcoes('f-comp', Object.keys(DB).reverse().map(function(c){ return [c, mesNome(c) + ' (' + periodoTxt(c) + ')']; })); if (COMP_EX) $('f-comp').value = COMP_EX; }
 }
 function mudaComp(){ var B = doBanco(); if (B) B.comp = $('f-comp').value; else COMP_EX = $('f-comp').value; render(); }
-function periodoFat(c){ var m = FATB.meses.filter(function(x){ return x.competencia === c; })[0]; return m ? dataBR(m.inicio).slice(0, 5) + ' a ' + dataBR(m.fim).slice(0, 5) : ''; }
+function periodoFat(c){ var m = FATB.meses.filter(function(x){ return x.competencia === c; })[0]; return m ? perTxt(m) : ''; }
 function mesAntes(c){ var p = c.split('-'); return iso(new Date(+p[0], +p[1] - 2, 1)).slice(0, 7); }
 function fatDe(c, loja){ return (FATB.num[c] || {})[loja] || null; }   // números de uma unidade em um mês
 var pctTxt = function(v){ return n0(v) + '%'; };
@@ -2881,7 +2859,7 @@ var FAT_IND = [['bruto', 'Bruto', inteiro], ['liquido', 'Líquido', inteiro], ['
 function corVar(v){ if (v == null) return '<span class="var-nada">—</span>'; var t = Math.round(v * 10) / 10; return '<span class="' + (t > 0 ? 'var-pos' : t < 0 ? 'var-neg' : 'var-nada') + '">' + (t > 0 ? '+' : '') + n0(t) + '%</span>'; }
 function pintarFaturamento(){
   if (FATB.estado !== 'ok') {
-    $('fat-painel').innerHTML = ''; $('sub-fat-comp').innerHTML = FATB.estado === 'erro' ? '<div class="chart-card"><div class="status-empty">Não foi possível carregar o faturamento</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="tentarFat()">Tentar de novo</button></div>' : '';
+    $('fat-painel').innerHTML = ''; $('sub-fat-comp').innerHTML = FATB.estado === 'erro' ? erroCarga('o faturamento', 'tentarFat()') : '';
     carregarFat(); return;
   }
   var c = FATB.comp, ant = mesAntes(c), lojas = LOJAS_FAT, dinheiro = { bruto: 1, liquido: 1, salao: 1, servico: 1, repique: 1, servRep: 1, total: 1 };
@@ -2950,7 +2928,7 @@ function carregarGor(c){
     GORB.dados[x.competencia] = apurarGor(x); GORB.estado[k] = GORB.estado[x.competencia] = 'ok'; if (!GORB.comp) GORB.comp = x.competencia;
   }).catch(function(e){ console.error(e); GORB.estado[k] = 'erro'; }).then(function(){ if (ABA === 'gorjeta') { filtroComp(); filtroDepto(); render(); } });
 }
-function tentarGor(){ var e = GORB.estado; Object.keys(e).forEach(function(k){ if (e[k] === 'erro') delete e[k]; }); return carregarGor(GORB.comp); }
+function tentarGor(){ return carregarGor(semErro(GORB)); }
 function apurarGor(x){                                 // monta unidades e pessoas do mês
   var m = x.meses.filter(function(q){ return q.competencia === x.competencia; })[0], datas = [], lojas = {}, exc = {};
   datas = diasEntre(m.inicio, m.fim);
@@ -2963,23 +2941,23 @@ function apurarGor(x){                                 // monta unidades e pesso
   });
   x.excecoes.forEach(function(e){ exc[e.matricula + '|' + e.unidade + '|' + e.data] = e; });
   var pessoas = x.pessoas.map(function(p){
-    var r = { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, ptG: Number(p.pontos), gorjeta: Number(p.gorjeta) || 0, admissao: p.admissao, saida: p.demissao, prov: Number(p.provisao) || 0, sit: {}, pts: {}, orig: {}, mot: {}, porDia: {} }, L = lojas[p.unidade];
+    var r = { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, ptG: Number(p.pontos), gorjeta: 0, admissao: p.admissao, saida: p.demissao, prov: Number(p.provisao) || 0, sit: {}, pts: {}, orig: {}, mot: {}, porDia: {} }, L = lojas[p.unidade];
     r.outra = x.pessoas.filter(function(q){ return q.matricula === p.matricula && q.unidade !== p.unidade; }).map(function(q){ return q.unidade; })[0];
     datas.forEach(function(dt){ var e = exc[p.matricula + '|' + p.unidade + '|' + dt], dia = L.porDia[dt];
       r.sit[dt] = !e ? 'P' : /^(ADM|DEM|TRO)$/.test(e.codigo) ? e.codigo.toLowerCase() : e.codigo; r.pts[dt] = e ? Number(e.pontos) : r.ptG; r.orig[dt] = e ? e.origem : ''; r.mot[dt] = e ? e.motivo : '';
       if (dia && r.pts[dt] && L.ret != null) r.porDia[dt] = r.pts[dt] * (dia.valorPonto + L.repPonto); });
     r.somaDias = datas.reduce(function(a, dt){ return a + (r.porDia[dt] || 0); }, 0);
     r.conta = r.somaDias + r.prov;                       // provisão = parte da gorjeta adiantada na mudança de período: não é de nenhum dia (o desconto já vem do banco dentro dos dias)
-    if (x.calculado) r.gorjeta = cent(r.conta);           // mês aberto: ainda não foi pago, vale a conta
+    r.gorjeta = p.gorjeta != null ? Number(p.gorjeta) : x.calculado ? cent(r.conta) : 0;   // o total vem do banco, com a sobra de centavos: é o mesmo em todas as abas
     return r; });
   pessoas.forEach(function(r){                         // a provisão é dividida pelos pontos do último dia do período: o valor do ponto sai da parte de qualquer pessoa
     var v = lojas[r.unidade].prov, pt = r.pts[m.fim]; if (v && r.prov && pt) { v.valorPonto = r.prov / pt; v.pontos = v.liquido / v.valorPonto; } });
   var pend = (x.pendencias || []).filter(function(p){ return p.tipo !== 'Escala e absenteísmo diferentes'; });   // o absenteísmo vale mais que a escala e já é o que conta: não há o que acertar
   return { datas: datas, lojas: lojas, pessoas: pessoas, calculado: !!x.calculado, editar: !!x.editar_presenca, pend: pend };
 }
-function filtroDepto(){                                // departamentos de quem aparece na aba; na Premiação, só os da unidade escolhida
-  var B = ABA === 'gorjeta' ? GORB : ABA === 'premiacao' ? PREB : null, l = B ? (B.dados[B.comp] || {}).pessoas || [] : PESSOAS, v = $('f-depto').value, u = $('f-unidade').value;
-  if (B === PREB) l = l.filter(function(p){ return p.unidade === u; });
+function filtroDepto(){                                // departamentos de quem aparece na aba; na Premiação e em Prêmio + Gorjeta, só os da unidade escolhida
+  var B = doBanco(), M = B && B.dados ? B.dados[B.comp] || {} : null, l = !M ? PESSOAS : (B === PGB ? (M.por || {})[B.comp] : M.pessoas) || [], v = $('f-depto').value, u = $('f-unidade').value;
+  if (B === PREB || B === PGB) l = l.filter(function(p){ return u === 'Todas' || p.unidade === u; });
   opcoes('f-depto', ['Todos'].concat(l.map(function(p){ return p.depto; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).sort())); $('f-depto').value = v; if (!$('f-depto').value) $('f-depto').value = 'Todos';
 }
 var ORIGENS = { ausencias: 'Absenteísmo', sancoes: 'Sanções', escala: 'Escala', ferias: 'Férias', manual: 'Ajuste manual', importado: 'Planilha' };
@@ -3065,7 +3043,7 @@ function pintarGorjeta(){
   var dec = function(x){ return String(Math.round(x * 1000) / 10).replace('.', ',') + '%'; }, ENC = [['dec', '13º', '1/12'], ['ferias', '1/3 férias', '1/36'], ['fgts', 'FGTS', dec(ENCARGOS.fgts)], ['inss', 'INSS', dec(ENCARGOS.inss)], ['total', 'Total', 'com encargos']], enc = {};
   pessoas.forEach(function(r){ enc[r.id] = encargos(r.gorjeta); });
   var fim = function(v){ return '<td class="total-dir"><span class="num">' + n2$(v('gorjeta')) + '</span></td>' + ENC.map(function(e){ return '<td>' + n2$(v(e[0])) + '</td>'; }).join(''); };
-  var dif = pessoas.filter(function(r){ return Math.abs(r.gorjeta - r.conta) > 0.05; }), comProv = pessoas.some(function(r){ return r.prov; }), pago = function(r){ return r.gorjeta; }, conta = function(r){ return r.conta; };
+  var dif = M.calculado ? [] : pessoas.filter(function(r){ return Math.abs(r.gorjeta - r.conta) > 0.05; }), comProv = pessoas.some(function(r){ return r.prov; }), pago = function(r){ return r.gorjeta; }, conta = function(r){ return r.conta; };
   var loja = M.pessoas.filter(function(r){ return r.unidade === u; }), fecha = Math.abs(soma(loja, pago) - soma(loja, conta)) < 1;   // o total da unidade bate e só a parte de cada um muda (ex.: rescisão redistribuída)
   var nota = !GORB.ve || !dif.length ? '' : (fecha ? 'O total pago é igual à soma dos dias' + (comProv ? ' com a provisão' : '') + ', mas a parte de ' + dif.length + ' pessoa(s) é diferente. ' :
     'O valor pago é diferente da soma dos dias' + (comProv ? ' com a provisão' : '') + ' em ' + dif.length + ' pessoa(s): pago ' + n2(soma(dif, pago)) + ', soma ' + n2(soma(dif, conta)) + '. ') + 'A coluna Total mostra o que foi pago.';
@@ -3076,32 +3054,61 @@ function pintarGorjeta(){
       datas.map(function(dt){ var v = pessoas.reduce(function(a, r){ return a + (r.porDia[dt] || 0); }, 0); return '<td class="col-dia">' + (pessoas.some(function(r){ return r.porDia[dt] != null; }) ? n2$(v) : '—') + '</td>'; }).join('') + (comProv ? '<td>' + n2$(soma(pessoas, function(r){ return r.prov; })) + '</td>' : '') +
       fim(function(k){ return soma(pessoas, function(r){ return enc[r.id][k]; }); }) + '</tr>', !M.pessoas.length ? 'A equipe deste mês ainda não está no banco' : !pessoas.length ? 'Ninguém neste filtro' : falta, (comProv ? '<th>Provisão<small>líquida</small></th>' : '') + '<th class="total-dir enc">Total</th>' + ENC.map(function(e){ return '<th class="enc">' + e[1] + '<small>' + e[2] + '</small></th>'; }).join(''), nota);
 }
-/* ── Prêmio + Gorjeta: um quadro por unidade, uma faixa de colunas por competência e a comparação dos dois últimos meses ── */
+/* ── Prêmio + Gorjeta: dados do banco (folha_premio_gorjeta). Um quadro por unidade, uma faixa de colunas por competência e a comparação dos dois últimos meses ── */
+var PGB = { estado: {}, dados: {}, meses: [], comp: null };   // estado por mês: carregando, ok, erro
 var PG_COLS = [['gorjeta', 'Gorjeta'], ['premio', 'Prêmio'], ['bhx', 'BCH'], ['variavel', 'Total recebido']], PG_CMP = ['gorjeta', 'premio', 'variavel'], _pgVista = '', PG_MESES = 3, PG_MAIS = 0, PG_ABERTO = {};   // meses à vista ao abrir; quantos a mais foram abertos (de 12 em 12); grupos de quem saiu abertos
-function pgMais(n, i){ PG_MAIS = n ? PG_MAIS + n : 0; pintarVariavel(comp()); var b = $('pg-mais' + i) || $('pg-menos' + i); if (b) b.focus({ preventScroll: true }); }
-function pgAbrir(b){ PG_ABERTO[b.dataset.g] = !PG_ABERTO[b.dataset.g]; var id = b.id; pintarVariavel(comp()); $(id).focus(); }
-function pintarVariavel(c){
-  var todos = Object.keys(VAR_ANTES).concat(Object.keys(DB)).filter(function(m){ return m <= c; }), ms = todos.slice(-PG_MESES - PG_MAIS), por = {}, gente = {}, atual = {}, datas = periodo(c);
-  var ult = ms[ms.length - 1], pen = ms[ms.length - 2], ant = todos.slice(-13, -1), mais = Math.min(12, todos.length - ms.length);   // ant = até 12 competências antes da atual
+function carregarPg(c){
+  var k = c || 'ultimo', tudo = PG_MESES + PG_MAIS > 13; if (PGB.estado[k]) return Promise.resolve();   // com erro, só tenta de novo pelo botão
+  PGB.estado[k] = 'carregando';                         // 13 = o mês e os 12 da média; "Ver mais" traz o histórico inteiro de uma vez
+  return comLoading(rpcFolha('folha_premio_gorjeta', Object.assign({ p_meses: tudo ? 999 : 13 }, c ? { p_competencia: c } : {}))).then(function(x){
+    PGB.meses = x.meses; PGB.dados[x.competencia] = lerPg(x, tudo); PGB.estado[k] = PGB.estado[x.competencia] = 'ok'; if (!PGB.comp) PGB.comp = x.competencia;
+  }).catch(function(e){ console.error(e); PGB.estado[k] = 'erro'; }).then(function(){ if (ABA === 'premio-gorjeta') { filtroComp(); render(); } });
+}
+function tentarPg(){ return carregarPg(semErro(PGB)); }
+function lerPg(x, tudo){                               // linhas por mês, com os encargos e as transferências. Mês com completo falso só tem a gorjeta no banco
+  var M = { ve: !!x.ve_valores, tudo: tudo, mes: {}, por: {}, trocas: x.transferencias || [] };
+  x.meses.forEach(function(m){ if (m.competencia <= x.competencia) { M.mes[m.competencia] = m; M.por[m.competencia] = []; } });
+  x.linhas.forEach(function(l){ var v = function(k){ return Number(l[k]) || 0; };
+    M.por[l.competencia].push({ id: l.matricula, nome: l.nome, unidade: l.unidade, depto: l.departamento, cargo: l.cargo, admissao: l.admissao, saida: l.demissao, ptP: v('pontos'), prop: l.dias / l.dias_periodo || 0,
+      gorjeta: v('gorjeta'), premio: v('premio'), bh: v('banco_horas'), bhx: cent(v('banco_horas') + v('bonificacao')), variavel: v('total') }); });
+  return M;
+}
+function pgMais(n, i){
+  var c = PGB.comp, foco = function(){ var b = $('pg-mais' + i) || $('pg-menos' + i); if (b) b.focus({ preventScroll: true }); };
+  PG_MAIS = n ? PG_MAIS + n : 0; if (PG_MESES + PG_MAIS <= 13 || PGB.dados[c].tudo) { pintarVariavel(); foco(); return; }
+  delete PGB.estado[c]; carregarPg(c).then(foco);
+}
+function pgAbrir(b){ PG_ABERTO[b.dataset.g] = !PG_ABERTO[b.dataset.g]; var id = b.id; pintarVariavel(); $(id).focus(); }
+function pintarVariavel(){
+  var c = PGB.comp, M = PGB.dados[c], est = PGB.estado[c || 'ultimo'];
+  if (est !== 'ok') { _pgVista = ''; $('n-result').textContent = 0; $('pg-tab').innerHTML = est === 'erro' ? erroCarga('o prêmio e a gorjeta', 'tentarPg()') : ''; carregarPg(c); return; }
+  filtroDepto();
+  var todos = Object.keys(M.mes).sort(), ms = todos.slice(-PG_MESES - PG_MAIS), por = {}, lin = {}, gente = {}, atual = {}, tem = {}, ini = M.mes[c].inicio, fim = M.mes[c].fim;
+  var pen = ms[ms.length - 2], mais = Math.min(12, todos.length - ms.length), so = function(m){ return !M.mes[m].completo; }, ant = todos.slice(-13, -1).filter(function(m){ return !so(m); });   // so = só a gorjeta está no banco; ant = até 12 competências completas antes da atual
   todos.slice(-Math.max(13, ms.length)).forEach(function(m){                // chave = pessoa + unidade: cada mês fica na unidade em que a pessoa estava
-    var l = DB[m] ? calcular(m).partes : VAR_ANTES[m]; por[m] = {};
-    if (m === c) l.forEach(function(r){ atual[r.id] = 1; });
-    filtradas(l).forEach(function(r){ var k = r.id + '|' + r.unidade; por[m][k] = r; if (ms.indexOf(m) >= 0) gente[k] = r; }); });   // fica o cadastro do mês mais recente
-  var lista = Object.keys(gente).map(function(k){ return gente[k]; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }), z = function(v){ return v ? n2(v) : '—'; };
-  var pct = function(a, b, fim){ var v = variacao(a || 0, b || 0); return '<td class="pg-pct' + (fim ? ' pg-fim' : '') + '">' + (v == null ? '—' : n0(Math.round(v) || 0) + '%') + '</td>'; };
+    por[m] = {}; lin[m] = {};
+    filtradas(M.por[m]).forEach(function(r){ var k = r.id + '|' + r.unidade; por[m][k] = r; (lin[m][r.unidade] = lin[m][r.unidade] || []).push(r); if (ms.indexOf(m) >= 0) gente[k] = r; }); });   // fica o cadastro do mês mais recente
+  M.por[c].forEach(function(r){ atual[r.id] = 1; PG_CMP.forEach(function(k){ if (r[k]) tem[r.unidade + '|' + k] = tem['|' + k] = 1; }); });   // tem: a unidade já tem valor nesta coluna no mês
+  $('n-result').textContent = Object.keys(por[c]).map(function(k){ return por[c][k].id; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).length;
+  var lista = Object.keys(gente).map(function(k){ return gente[k]; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }), z = function(v){ return !M.ve ? '•••' : v ? n2(v) : '—'; };   // ••• = sem permissão para ver valores
+  var pct = function(a, b, fim){ var v = a == null ? null : variacao(a, b || 0); return '<td class="pg-pct' + (fim ? ' pg-fim' : '') + '">' + (!M.ve ? '•••' : v == null ? '—' : n0(Math.round(v) || 0) + '%') + '</td>'; };
   var media = function(val){                           // média mensal do total nos meses anteriores em que há valor
     var v = ant.map(function(m){ return val(m, 'variavel'); }).filter(function(x){ return x != null; });
     return v.length ? v.reduce(function(a, x){ return a + x; }, 0) / v.length : 0; };
-  var cels = function(val){                            // val(mês, coluna) = número ou null
-    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel'; return '<td class="' + (t ? 'pg-tot pg-fim' : '') + '">' + (v == null ? '' : z(v)) + '</td>'; }).join(''); }).join('') +
-      (pen && val(ult, 'variavel') == null ? naoEsta : pen ? PG_CMP.map(function(k){ return pct(val(ult, k), val(pen, k), k === 'variavel'); }).join('') + pct(val(ult, 'variavel'), media(val)) : ''); };
   var naoEsta = '<td class="pg-pct">—</td><td class="pg-pct">—</td><td class="pg-pct pg-fim">—</td><td class="pg-pct">—</td>';
-  var noMes = function(dt){ return dt && dt >= datas[0] && dt <= datas[datas.length - 1]; };
+  var cels = function(un, f){                          // f(mês, coluna) = número, ou null se a pessoa não estava na unidade. O que ainda não está no banco fica em branco; sem nada lançado no mês, não há comparação
+    var val = function(m, k){ return so(m) && k !== 'gorjeta' ? null : f(m, k); }, hoje = function(k){ return tem[un + '|' + k] ? val(c, k) : null; };
+    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel'; return '<td class="' + (t ? 'pg-tot pg-fim' : '') + '">' + (v == null ? '' : z(v)) + '</td>'; }).join(''); }).join('') +
+      (!pen ? '' : f(c, 'gorjeta') == null ? naoEsta : PG_CMP.map(function(k){ return pct(hoje(k), val(pen, k), k === 'variavel'); }).join('') + pct(hoje('variavel'), media(val))); };
+  var noMes = function(dt){ return dt && dt >= ini && dt <= fim; };
   var pessoa = function(r){
-    var ch = r.id + '|' + r.unidade, a = por[c][ch], dica = r.nome + '\n' + r.cargo + ' · ' + r.depto + (r.admissao ? '\nAdmissão: ' + dataBR(r.admissao) : '') + (r.saida ? '\nDemissão: ' + dataBR(r.saida) : '') + trocaTxt(r.id, c);
-    var mov = r.saida && r.saida <= datas[datas.length - 1] ? 'dem' : noMes(r.admissao) ? 'adm' : TROCAS.some(function(t){ return t.pessoa === r.id && noMes(t.data); }) ? 'tro' : '';   // demissão = vermelho, admissão = verde, transferência = amarelo, no nome, nos pontos e no %
+    var ch = r.id + '|' + r.unidade, a = por[c][ch], tr = M.trocas.filter(function(t){ return t.matricula === r.id && t.data <= fim; }), trocou = tr.some(function(t){ return noMes(t.data); });
+    var outra = a && !trocou ? M.por[c].filter(function(q){ return q.id === r.id && q.unidade !== r.unidade; }) : [];   // duas unidades no mês, sem a data da troca no banco
+    var dica = r.nome + '\n' + r.cargo + ' · ' + r.depto + (r.admissao ? '\nAdmissão: ' + dataBR(r.admissao) : '') + (r.saida ? '\nDemissão: ' + dataBR(r.saida) : '') +
+      tr.map(function(t){ return '\nTransferência: ' + dataBR(t.data) + ', de ' + t.de + ' para ' + t.para; }).join('') + outra.map(function(q){ return '\nTransferência: também em ' + q.unidade + ' neste mês'; }).join('');
+    var mov = r.saida && r.saida <= fim ? 'dem' : noMes(r.admissao) ? 'adm' : trocou || outra.length ? 'tro' : '';   // demissão = vermelho, admissão = verde, transferência = amarelo, no nome, nos pontos e no %
     return '<tr class="fat-sub' + (a ? '' : ' pg-fora') + (mov ? ' pg-' + mov : '') + '"><th scope="row"><span class="gp-nome' + (mov ? ' tx-' + mov : '') + '" tabindex="0" data-dica="' + escH(dica) + '">' + escH(r.nome) + '</span></th>' +
-      '<td class="c">' + (a ? n0(a.ptP) : '') + '</td><td class="c pg-fim">' + (a ? n0(Math.round(a.prop * 100)) + '%' : '') + '</td>' + cels(function(m, k){ var x = por[m][ch]; return x ? x[k] : null; }) + '</tr>'; };
+      '<td class="c">' + (a && !so(c) ? n0(a.ptP) : '') + '</td><td class="c pg-fim">' + (a ? Math.round(a.prop * 100) + '%' : '') + '</td>' + cels(r.unidade, function(m, k){ var x = por[m][ch]; return x ? x[k] : null; }) + '</tr>'; };
   var larg = 136 + 50 + 44 + ms.length * 316 + (pen ? 230 : 0);
   var botoes = function(i){                            // no cabeçalho do primeiro mês, à esquerda: abre mais 12 meses; à direita: volta aos 3 últimos
     return (mais > 0 ? '<button class="btn btn--primary btn--sm pg-mais" id="pg-mais' + i + '" onclick="pgMais(12,' + i + ')">Ver mais</button>' : '') +
@@ -3109,30 +3116,31 @@ function pintarVariavel(c){
   var junta = window.innerWidth > 767;                // sem pontos e %, o título ocupa as três colunas (no celular só o nome fica fixo)
   var cab = function(enc, i, nome){ return '<colgroup><col style="width:136px"><col style="width:50px"><col style="width:44px">' + ms.map(function(){ return '<col style="width:72px"><col style="width:70px"><col style="width:74px"><col style="width:100px">'; }).join('') + (pen ? '<col style="width:55px"><col style="width:57px"><col style="width:57px"><col style="width:61px">' : '') + '</colgroup>' +
     '<thead><tr' + (enc && !junta ? ' class="pg-vazia"' : '') + '><th class="pg-nome" rowspan="2"' + (enc && junta ? ' colspan="3"' : '') + '>' + (nome != null ? nome : enc ? 'Encargos' : 'Colaborador') + '</th>' + (enc && junta ? '' : '<th class="c" rowspan="2">' + (enc ? '' : 'Pontos') + '</th><th class="c pg-fim" rowspan="2">' + (enc ? '' : '%') + '</th>') +
-      ms.map(function(m, j){ return '<th class="pg-mes pg-fim" colspan="4">' + (j || enc ? '' : botoes(i)) + mesNome(m) + '<small>' + periodoTxt(m) + '</small></th>'; }).join('') + (pen ? '<th class="pg-mes pg-comp" colspan="4">Comparativo<div><span tabindex="0" data-dica="' + escH(mesNome(ult) + ' × ' + mesNome(pen)) + '">Mês anterior</span><span tabindex="0" data-dica="' + escH('Total de ' + mesNome(ult) + ' × média mensal dos últimos 12 meses\nMeses com dados: ' + ant.map(mesCurto).join(', ')) + '">12 meses</span></div></th>' : '') + '</tr><tr>' +
+      ms.map(function(m, j){ return '<th class="pg-mes pg-fim" colspan="4">' + (j || enc ? '' : botoes(i)) + mesNome(m) + '<small>' + perTxt(M.mes[m]) + (so(m) ? ' · só gorjeta' : '') + '</small></th>'; }).join('') + (pen ? '<th class="pg-mes pg-comp" colspan="4">Comparativo<div><span tabindex="0" data-dica="' + escH(mesNome(c) + ' × ' + mesNome(pen)) + '">Mês anterior</span><span tabindex="0" data-dica="' + escH('Total de ' + mesNome(c) + ' × média mensal dos últimos 12 meses\n' + (ant.length ? 'Meses com dados: ' + ant.map(mesCurto).join(', ') : 'Ainda não há mês anterior com o total')) + '">12 meses</span></div></th>' : '') + '</tr><tr>' +
       ms.map(function(){ return PG_COLS.map(function(k){ return '<th class="' + (k[0] === 'variavel' ? 'enc pg-tot pg-fim' : '') + '">' + (enc && k[0] === 'variavel' ? 'Total' : k[1]) + '</th>'; }).join(''); }).join('') + (pen ? '<th class="pg-pct">Gorjeta</th><th class="pg-pct">Prêmio</th><th class="enc pg-fim">Total</th><th class="enc">Total</th>' : '') + '</tr></thead>'; };
   var quadro = function(titulo, enc, corpo, i, nome){ return '<div class="chart-card">' + btnInfo('pgTab') + '<div class="chart-title' + (enc && nome == null ? ' pg-leve' : '') + '">' + escH(titulo) + '</div><div class="tbl-scroll"><table class="fat-comp" style="min-width:' + larg + 'px">' + cab(enc, i, nome) + '<tbody>' + corpo + '</tbody></table></div></div>'; };
   var geral = [];                                      // totais de cada unidade, para o total geral
-  var linha = function(t, val, cls, meio){ return '<tr class="fat-sub ' + (cls || '') + (meio || cls === 'pg-grupo' ? '' : ' pg-vazia') + '"><th scope="row">' + t + '</th><td class="c">' + (meio || '') + '</td><td class="c pg-fim"></td>' + cels(val) + '</tr>'; };
-  var quadros = UNIDADES.map(function(un){                // cada unidade são dois quadros: pessoas e encargos; as colunas têm a mesma largura em todos
+  var linha = function(un, t, f, cls, meio){ return '<tr class="fat-sub ' + (cls || '') + (meio || cls === 'pg-grupo' ? '' : ' pg-vazia') + '"><th scope="row">' + t + '</th><td class="c">' + (meio || '') + '</td><td class="c pg-fim"></td>' + cels(un, f) + '</tr>'; };
+  var unis = UNIDADES.concat(lista.map(function(r){ return r.unidade; }).filter(function(u, i, a){ return UNIDADES.indexOf(u) < 0 && a.indexOf(u) === i; }));
+  var quadros = unis.map(function(un, iu){               // cada unidade são dois quadros: pessoas e encargos; as colunas têm a mesma largura em todos
     var g = lista.filter(function(r){ return r.unidade === un; }); if (!g.length) return '';
-    var doMes = function(m){ return Object.keys(por[m]).map(function(k){ return por[m][k]; }).filter(function(r){ return r.unidade === un; }); };   // total do mês = todos que estavam na unidade naquele mês
-    var S = function(m, k){ return soma(doMes(m), function(r){ return r[k]; }); }, pts = function(m){ return doMes(m).reduce(function(a, r){ return a + r.ptP; }, 0); };
-    var grupo = function(nome, l){                       // quem não está mais na unidade: uma linha com a soma, que abre a lista de nomes
-      if (!l.length) return ''; var id = 'pg-' + nome.charAt(0) + UNIDADES.indexOf(un), ab = PG_ABERTO[id];
-      return linha('<button class="btn-link" id="' + id + '" data-g="' + id + '" aria-expanded="' + !!ab + '" onclick="pgAbrir(this)">' + (ab ? '−' : '+') + ' ' + nome + ' (' + l.length + ')</button>', function(m, k){
+    var aqui = g.filter(function(r){ return por[c][r.id + '|' + un]; }), fora = g.filter(function(r){ return aqui.indexOf(r) < 0; });
+    var motivo = function(r){ return atual[r.id] ? 'Transferidos' : r.saida && r.saida <= fim ? 'Desligados' : 'Fora do mês'; };   // fora do mês = segue na empresa, mas sem conta neste mês
+    var S = function(m, k){ return soma(lin[m][un] || [], function(r){ return r[k]; }); }, pts = function(m){ return (lin[m][un] || []).reduce(function(a, r){ return a + r.ptP; }, 0); };   // total do mês = todos que estavam na unidade naquele mês
+    var grupo = function(nome){                          // quem não está mais na unidade: uma linha com a soma, que abre a lista de nomes
+      var l = fora.filter(function(r){ return motivo(r) === nome; }); if (!l.length) return ''; var id = 'pg-' + nome.charAt(0) + iu, ab = PG_ABERTO[id];
+      return linha(un, '<button class="btn-link" id="' + id + '" data-g="' + id + '" aria-expanded="' + !!ab + '" onclick="pgAbrir(this)">' + (ab ? '−' : '+') + ' ' + nome + ' (' + l.length + ')</button>', function(m, k){
         var x = l.map(function(r){ return por[m][r.id + '|' + un]; }).filter(Boolean); return x.length ? soma(x, function(r){ return r[k]; }) : null; }, 'pg-grupo') + (ab ? l.map(pessoa).join('') : ''); };
-    var aqui = g.filter(function(r){ return por[c][r.id + '|' + un]; }), sairam = g.filter(function(r){ return aqui.indexOf(r) < 0; });
-    var enc = function(q){ return function f(m, k){       // FGTS e INSS (alíquotas da aba Gorjeta) só sobre gorjeta e banco de horas: prêmio e bonificação não têm
-      return k === 'premio' ? 0 : k === 'variavel' ? cent(f(m, 'gorjeta') + f(m, 'bhx')) : cent(S(m, k === 'bhx' ? 'bh' : k) * q); }; };
-    var fgts = enc(ENCARGOS.fgts), inss = enc(ENCARGOS.inss), comEnc = function(m, k){ return cent(S(m, k) + fgts(m, k) + inss(m, k)); };
+    var enc = function(q){ return function f(m, k){       // FGTS e INSS vigentes no mês, só sobre gorjeta e banco de horas: prêmio e bonificação não têm
+      return k === 'premio' ? 0 : k === 'variavel' ? cent(f(m, 'gorjeta') + f(m, 'bhx')) : cent(S(m, k === 'bhx' ? 'bh' : k) * (M.mes[m][q] || 0) / 100); }; };
+    var fgts = enc('fgts'), inss = enc('inss'), comEnc = function(m, k){ return cent(S(m, k) + fgts(m, k) + inss(m, k)); };
     geral.push({ S: S, comEnc: comEnc });
-    return quadro(un, false, aqui.map(pessoa).join('') + grupo('Transferidos', sairam.filter(function(r){ return atual[r.id]; })) + grupo('Desligados', sairam.filter(function(r){ return !atual[r.id]; })) + linha('Total', S, 'pg-soma', n0(pts(c))) +
-        linha('Média por ponto', function(m, k){ var p = pts(m); return k === 'bhx' ? null : p ? cent(S(m, k) / p) : 0; }), UNIDADES.indexOf(un)) +
-      quadro('Encargos', true, linha('FGTS', fgts) + linha('INSS', inss) +
-        linha('Total com encargos', comEnc, 'pg-forte')); }).join('');
+    return quadro(un, false, aqui.map(pessoa).join('') + grupo('Transferidos') + grupo('Fora do mês') + grupo('Desligados') + linha(un, 'Total', S, 'pg-soma', so(c) ? '' : n0(pts(c))) +
+        linha(un, 'Média por ponto', function(m, k){ var p = pts(m); return k === 'bhx' ? null : p ? cent(S(m, k) / p) : 0; }), iu) +
+      quadro('Encargos', true, linha(un, 'FGTS', fgts) + linha(un, 'INSS', inss) +
+        linha(un, 'Total com encargos', comEnc, 'pg-forte')); }).join('');
   var somaUn = function(q){ return function(m, k){ return soma(geral, function(u){ return u[q](m, k); }); }; };
-  if (geral.length > 1) quadros += quadro('Geral das unidades', true, linha('Total', somaUn('S'), 'pg-soma') + linha('Total com encargos', somaUn('comEnc'), 'pg-forte'), null, '');   // com uma unidade só, repetiria o quadro dela
+  if (geral.length > 1) quadros += quadro('Geral das unidades', true, linha('', 'Total', somaUn('S'), 'pg-soma') + linha('', 'Total com encargos', somaUn('comEnc'), 'pg-forte'), null, '');   // com uma unidade só, repetiria o quadro dela
   var e = document.querySelector('#pg-tab .tbl-scroll'), x0 = e ? e.scrollLeft : 0, vista = c + '|' + window.innerWidth + '|' + ms.length;
   $('pg-tab').innerHTML = quadros ? quadros : '<div class="chart-card"><div class="status-empty">Ninguém neste filtro</div></div>';
   var rol = [].slice.call(document.querySelectorAll('#pg-tab .tbl-scroll'));
@@ -3152,7 +3160,7 @@ function carregarPre(c){
     if (ABA === 'premiacao') { opcoes('f-unidade', us); $('f-unidade').value = un; } else UNI.premiacao = un;
   }).catch(function(e){ console.error(e); PREB.estado[k] = 'erro'; }).then(function(){ delete PREB.espera[k]; if (ABA === 'premiacao') { filtroComp(); render(); } }));
 }
-function tentarPre(){ var e = PREB.estado; Object.keys(e).forEach(function(k){ if (e[k] === 'erro') delete e[k]; }); return carregarPre(PREB.comp); }
+function tentarPre(){ return carregarPre(semErro(PREB)); }
 function unisPre(){ var M = PREB.dados[PREB.comp]; return M ? Object.keys(M.regra.unidades) : UNIDADES; }
 function uniPre(){ var M = PREB.dados[PREB.comp], us = unisPre(); return us.filter(function(u){ return M && M.pessoas.some(function(p){ return p.unidade === u; }); })[0] || us[0]; }   // unidade de partida: quem vê só a própria equipe abre na unidade dela
 function lerPre(x){                                    // resposta do banco no formato da aba. regra: a do mês, por unidade e departamento; orc: orçamento de pedidos por mês e unidade
@@ -3173,7 +3181,7 @@ function pintarPremiacao(){
   var c = PREB.comp, M = PREB.dados[c], est = PREB.estado[c || 'ultimo'];
   if (est !== 'ok') {
     $('regra-premio').innerHTML = $('pre-pend').innerHTML = ''; $('n-result').textContent = 0;
-    $('pre-apur').innerHTML = est === 'erro' ? '<div class="chart-card"><div class="status-empty">Não foi possível carregar a premiação</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="tentarPre()">Tentar de novo</button></div>' : '';
+    $('pre-apur').innerHTML = est === 'erro' ? erroCarga('a premiação', 'tentarPre()') : '';
     carregarPre(c); return;
   }
   filtroDepto(); var u = $('f-unidade').value, P = filtradas(M.pessoas); $('n-result').textContent = P.length;
@@ -3256,8 +3264,16 @@ var INFO = {
   gorPend: ['Pendências', 'O que falta acertar no cadastro para o valor do mês sair certo. Cada item some sozinho depois de corrigido na página de origem.'],
   gorApur: ['Apuração da gorjeta', 'Cada dia mostra os pontos com que a pessoa entra na divisão. A inicial aparece só em quem está fora da divisão no dia: F = falta, S = suspensão, A = atestado, AF = afastamento, L = licença, FO = folga, AD = antes da admissão, D = depois da demissão, T = em outra unidade, por transferência. Folga, férias, banco de horas e as licenças que não são maternidade continuam na divisão, com os pontos. Se a escala e o absenteísmo forem diferentes, vale o absenteísmo. Verde = admissão no período; vermelho = demissão; amarelo = transferência. Sublinhado = ajuste manual. Em mês aberto, toque no dia para mudar. Passe o mouse ou toque na inicial para ver o motivo e no nome para ver as datas.'],
   gorValores: ['Valores distribuídos', 'Valores em reais. Nome em verde = admissão no período; em vermelho = demissão; em amarelo = transferência. Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. Provisão = a parte da pessoa na gorjeta adiantada na mudança de período; quando há desconto, ele já saiu dos dias. Total = gorjeta paga no mês ou, em mês aberto, a soma dos dias até agora com a provisão. Em mês pago, a parte da pessoa pode diferir da soma, por exemplo quando a rescisão de quem saiu foi redistribuída; o aviso aparece acima da tabela. 13º = total ÷ 12. 1/3 férias = total ÷ 36. FGTS (8%) e INSS (26,8%) incidem sobre total + 13º + 1/3 férias. Total com encargos = soma de tudo.'],
-  pgTab: ['Prêmio + Gorjeta', 'Valores em reais, nas 3 últimas competências até a escolhida no filtro; "Ver mais" (no primeiro mês, à esquerda) abre o histórico de 12 em 12. Quem saiu da empresa ou da unidade em meses anteriores fica somado em Desligados ou Transferidos, que abrem a lista de nomes. Quem trocou de unidade no meio do período aparece nas duas, com o valor dos dias em cada uma. Pontos e % são do mês escolhido: pontos do prêmio e quanto do prêmio a pessoa recebe pelos dias no período (admissão e demissão). BCH = banco de horas e bonificação, lançados em Lançamentos. Os dois últimos meses são comparados no fim; a última coluna compara o total do mês com a média mensal dos 12 meses anteriores (ou dos que existirem), sem contar meses em que a pessoa não estava. Traço = sem valor para comparar. Média por ponto = total ÷ soma dos pontos do mês. FGTS (8%) e INSS (26,8%) só sobre gorjeta e banco de horas; prêmio e bonificação não têm. Quem é demitido no período perde o prêmio. O último quadro soma todas as unidades que aparecem no filtro. Verde = admissão no período; vermelho = demissão; amarelo = transferência. Passe o mouse ou toque no nome para ver o cargo e as datas.'],
-  preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total = (prêmio cheio − descontos + bônus) × % dias. % dias = dias na unidade ÷ dias do período; os dias de INSS e de licença-maternidade não contam. Quem é demitido no período perde o prêmio todo. Cada meta é tudo ou nada. Célula cinza = a meta não faz parte do departamento da pessoa; departamento sem meta recebe o prêmio cheio. OK = cumpriu; ? = falta apurar (não desconta até ter o resultado). Faltas, suspensões e atestados vêm do absenteísmo, com os ajustes feitos na Apuração da Gorjeta, e contam no mês inteiro; os atestados somam o período anterior. Podem ser corrigidos na própria célula: o que foi corrigido à mão fica sublinhado. Meta de departamento marcada em uma pessoa vale para o departamento todo. Os pedidos vêm do Faturamento e são comparados com as faixas do orçamento de pedidos, que fica na edição da regra. "Perde tudo" zera o prêmio do mês, inclusive o bônus. Verde = admissão no período; vermelho = demissão; amarelo = transferência. Passe o mouse ou toque no nome para ver o departamento, as datas e os dias.'],
+  pgTab: ['Prêmio + Gorjeta', 'Valores em reais, nas 3 últimas competências até a escolhida no filtro; "Ver mais", no primeiro mês, abre o histórico. O comparativo usa os dois últimos meses e, na última coluna, a média mensal dos 12 anteriores.',
+    [['gray', 'Pontos e %', 'Pontos do prêmio e parte do mês em que a pessoa participou'], ['gray', 'Só gorjeta', 'O prêmio e o banco de horas daquele mês ainda não estão no banco de dados: ficam em branco e fora do comparativo'],
+     ['gray', 'BCH', 'Banco de horas e bonificação'], ['gray', 'Encargos', 'FGTS e INSS do mês, só sobre gorjeta e banco de horas'], ['gray', 'Transferidos', 'Estão em outra unidade. Quem trocou no meio do período aparece nas duas, com os dias de cada uma'],
+     ['gray', 'Fora do mês', 'Seguem na empresa, mas não entraram na conta, como em afastamento ou cargo sem pontos'], ['gray', 'Traço', 'Sem valor ou sem mês para comparar'],
+     ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão: perde o prêmio do mês'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
+  preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total = (prêmio cheio − descontos + bônus) × % dias. Cada meta é tudo ou nada.',
+    [['gray', 'OK', 'Cumpriu a meta'], ['gray', '?', 'Falta apurar: não desconta até ter o resultado'], ['gray', 'Célula cinza', 'A meta não é do departamento da pessoa. Departamento sem meta recebe o prêmio cheio'], ['gray', 'Sublinhado', 'Corrigido à mão, na própria célula'],
+     ['gray', '% dias', 'Dias na unidade ÷ dias do período. INSS e licença-maternidade não contam'], ['gray', 'Faltas', 'Faltas, suspensões e atestados vêm do absenteísmo, com os ajustes da Apuração da Gorjeta, e contam no mês inteiro. Os atestados somam o período anterior'],
+     ['gray', 'Pedidos', 'Vêm do Faturamento e são comparados com o orçamento, que fica na edição da regra'], ['gray', 'Departamento', 'Meta de departamento marcada em uma pessoa vale para todos'], ['gray', 'Perde tudo', 'Zera o prêmio do mês, inclusive o bônus'],
+     ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão: perde o prêmio todo'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   lanc: ['Lançamentos', 'Recados para a contabilidade, com os que faltam enviar primeiro. Entram sozinhos: os descontos de quem foi admitido no período (use Editar para tirar algum) e o prêmio que mudou depois do primeiro envio. Correção de cadastro é só recado, não altera o cadastro. No banco de horas (salário ÷ 220, mais 50%) vão só as horas. O que já foi enviado não muda: para corrigir, faça um novo lançamento.'],
   fecEtapas: ['Etapas do mês', 'Etapa concluída trava a edição do módulo. O mês só fecha com as três etapas concluídas e todos os colaboradores conferidos.'],
   'g-comp': ['Composição do mês', 'Quanto cada parte representa. Descontos e adiantamentos saem do total.'],
@@ -3268,7 +3284,7 @@ var INFO = {
 };
 function abrirInfo(k){
   var i = INFO[k]; $('info-titulo').textContent = i[0];
-  $('info-body').innerHTML = '<div class="info-note">' + escH(i[1]) + '</div>' + (i[2] ? '<table class="info-table"><thead><tr><th>#</th><th>Status</th><th>Significado</th></tr></thead><tbody>' + i[2].map(function(l, n){ return '<tr><td>' + (n + 1) + '</td><td>' + pill(l[0], l[1]) + '</td><td>' + l[2] + '</td></tr>'; }).join('') + '</tbody></table>' : '');
+  $('info-body').innerHTML = '<div class="info-note">' + escH(i[1]) + '</div>' + (i[2] ? '<table class="info-table"><thead><tr><th>#</th><th>' + (i[3] || 'Status') + '</th><th>Significado</th></tr></thead><tbody>' + i[2].map(function(l, n){ return '<tr><td>' + (n + 1) + '</td><td>' + pill(l[0], l[1]) + '</td><td>' + l[2] + '</td></tr>'; }).join('') + '</tbody></table>' : '');
   openModal('info-overlay');
 }
 function opcoes(id, l){ $(id).innerHTML = l.map(function(o){ return Array.isArray(o) ? '<option value="' + escH(o[0]) + '">' + escH(o[1]) + '</option>' : '<option>' + escH(o) + '</option>'; }).join(''); }
@@ -3349,7 +3365,7 @@ function gravarDias(l){                                // o banco grava um dia p
   showModalError('g-erro', ''); setBtnLoading(b, true, 'Salvando…'); corpo.inert = true;
   Promise.all([um(), um(), um(), um(), um()]).then(function(){
     if (!feitos) return;                               // recarrega o mês; o serviço do dia também muda o Faturamento
-    l.forEach(function(x){ delete GORB.estado[x.comp]; }); delete GORB.estado.ultimo; FATB.estado = ''; GORB.comp = $('g-comp').value;
+    mudouConta(); FATB.estado = ''; GORB.comp = $('g-comp').value;
     if (ABA === 'gorjeta') $('f-unidade').value = $('g-loja').value; else UNI.gorjeta = $('g-loja').value;   // mostra a unidade que acabou de mudar
     return carregarGor(GORB.comp);
   }).then(function(){
@@ -3394,14 +3410,14 @@ function salvarFat(b){                                 // grava só o que mudou;
   showModalError('ft-erro', ''); setBtnLoading(b, true, 'Salvando…');
   comSupa(function(supa){ supa.schema('tata_plus').rpc('folha_faturamento_salvar', { p_competencia: c, p_unidade: loja, p_dados: d }).then(function(x){ if (x.error) throw x.error;
     setBtnLoading(b, false); if (modalVivo('ov-fat', ger)) closeModal('ov-fat');
-    PREB.estado = {}; FATB.comp = c; return tentarFat();   // os pedidos do mês mudam o prêmio
+    mudouConta(); FATB.comp = c; return tentarFat();
   }).catch(function(e){ console.error(e); setBtnLoading(b, false); if (modalVivo('ov-fat', ger)) showModalError('ft-erro', 'Não foi possível salvar. ' + (e && e.message || 'Tente de novo.')); }); });
 }
 /* Apuração direto no dia: a lista da célula lança ausência, admissão ou demissão naquela data */
 function apurarDia(id, dt, v){                         // ajuste manual do dia; 'auto' volta ao que veio do cadastro
   var c = GORB.comp, u = $('f-unidade').value, foco = 'ap-' + id + '-' + dt;
   comLoading(new Promise(function(ok, falha){ comSupa(function(supa){ supa.schema('tata_plus').rpc('folha_presenca_salvar', { p_matricula: id, p_unidade: u, p_data: dt, p_codigo: v === 'auto' ? null : v }).then(function(x){ if (x.error) falha(x.error); else ok(x.data); }, falha); }); })).then(function(){
-    PREB.estado = {}; delete GORB.estado[c]; return carregarGor(c);   // a falta corrigida aqui também muda o prêmio
+    mudouConta(); return carregarGor(c);
   }).then(function(){
     listasDaLinha([].filter.call(document.querySelectorAll('#gor-apur tr[data-r]'), function(tr){ return tr.dataset.r === id; })[0]);
     if ($(foco)) $(foco).focus({ preventScroll: true });
@@ -3552,7 +3568,7 @@ function salvarRegra(b){                               // o banco aplica no mês
   var ger = modalGer('ov-regra'), corpo = $('rp-corpo').parentNode; erroRegra(''); setBtnLoading(b, true, 'Salvando…'); corpo.inert = true;
   rpcFolha('folha_regra_salvar', { p_competencia: RP.c, p_dados: d }).then(function(){
     setBtnLoading(b, false); corpo.inert = false; if (modalVivo('ov-regra', ger)) sairRegra();
-    PREB.estado = {}; return carregarPre(PREB.comp);
+    mudouConta(); return carregarPre(PREB.comp);
   }, function(e){ console.error(e); setBtnLoading(b, false); corpo.inert = false; if (modalVivo('ov-regra', ger)) erroRegra('Não foi possível salvar. ' + (e && e.message || 'Tente de novo.')); });
 }
 
@@ -3600,7 +3616,7 @@ function colarOrc(ev){                                   // cola uma linha do Ex
 function marcarMeta(e){
   var c = PREB.comp, k = PREB.dados[c].metas[e.parentNode.dataset.m], foco = e.id;
   comLoading(rpcFolha('folha_premio_marcar', { p_competencia: c, p_meta_id: k.id, p_matricula: k.nivel === 'Individual' ? e.closest('tr').dataset.r : null, p_resultado: e.value || null })).then(function(){
-    delete PREB.estado[c]; return carregarPre(c);
+    mudouConta(); return carregarPre(c);
   }).then(function(){ if ($(foco)) $(foco).focus({ preventScroll: true }); }).catch(function(x){ console.error(x); render(); avisar('Não foi possível salvar. ' + (x && x.message || 'Tente de novo.')); });
 }
 /* ── Lançamentos: o que vai para a contabilidade ── */
