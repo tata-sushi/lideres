@@ -5,7 +5,7 @@
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
 > **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`); e o acréscimo no prêmio, lançado à mão (`20270204_folha_premio_acrescimo.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
-> **Criados em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`) e quem recebe prêmio pela aba Direitos (`20270209_folha_premio_por_direitos.sql`).
+> **Criados em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`), quem recebe prêmio pela aba Direitos (`20270209_folha_premio_por_direitos.sql`) e as tabelas da aba Evolução (`20270211_folha_evolucao.sql`).
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -307,6 +307,19 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 
 ### Etapa 8: ligar a página
 Trocar os dados de exemplo pelas funções, uma aba por vez, na ordem da tabela acima. Manter o layout aprovado. Tirar a faixa "Rascunho" só quando a última aba estiver ligada.
+
+### Etapa 9: aba Evolução ✔ criada em 31/12/2026 (`20270211_folha_evolucao.sql`)
+A folha de cada pessoa, mês a mês, tirada dos Extratos Mensais. É um histórico: organiza o que a folha trouxe, sem regra de cálculo. Os extratos e as liberações entram direto no banco, nunca em arquivo.
+- **`folha_extrato_arquivos`**: uma linha por folha importada. `competencia`, `folha` (`Mensal`, `Adiantamento`, `13º 1ª parcela`, `13º 2ª parcela`), `arquivo`, `emissao`, os totais impressos e `pessoas`. PK própria e uma só por `competencia + folha`. É ela que vai para o registro geral: qual folha, quando e quantas pessoas. As linhas dos extratos não são copiadas para lá.
+- **`folha_extrato_pessoas`**: uma linha por pessoa em cada folha, com o cabeçalho e os totais do extrato. **Não há chave única:** quem muda de filial no mês tem duas linhas, e a leitura soma todas. `unidade` sai sozinha do número da `filial`: quem carrega não preenche.
+- **`folha_extrato_verbas`**: as verbas de cada linha de pessoa, na `ordem` do extrato. `valor` é sempre positivo; o sinal vem do `tipo` (`Provento`, `Desconto`, `Informativa`).
+- **`folha_verbas`**: o que cada verba faz na aba. `codigo`, `tipo`, `folha` (vazia = todas), `nome`, `grupo`, `ordem` e `ferias` (marca o mês como de férias). Mudar aqui muda a aba, sem mexer na função. Verbas com o mesmo nome viram uma linha só. Verba sem cadastro entra no grupo do tipo dela, com o nome da folha.
+  - Grupos: `bruto`; `descontos`; `já pago` (adiantamento do mês e de férias: sai dos descontos e, assim, soma no líquido); `abate 13º` (a 1ª parcela descontada na 2ª: diminui o 13º no bruto, e o líquido não muda); `fora` (não aparece; é o único que aceita informativa).
+- **`folha_evolucao_leitores`**: quem pode ler, por matrícula. **Sem atalho de administrador** (pedido do usuário, 31/12/2026): `pode_ver_valores` não serve aqui, porque qualquer administrador libera qualquer pessoa nele.
+- **`tata_plus.folha_evolucao(p_matricula default null)`**, só leitura. Sem matrícula: a lista de pessoas. Com matrícula: as colunas (meses e anos), as linhas com valores, variações e cores, e as movimentações, tudo pronto. Quem não está liberado recebe `ve_valores` falso e a lista vazia.
+  - Mês só com adiantamento é "sem folha". O ano compara só os meses que existem nos dois. As mudanças de filial de maio/2025 (3 e 5 para 1) não são transferência.
+  - Conferência de cada mês: o líquido da tela = soma dos líquidos impressos de todas as folhas do mês + o que está em `já pago`.
+- **O que outras abas podem ler daqui em vez de guardar de novo** (só apontado: nada mudou nelas): o feriado e o FGTS que a folha pagou, o salário e as horas de cada mês e o custo total por mês e unidade. Gorjeta e prêmio continuam vindo das planilhas: a folha serve para conferir. Ler daqui em outra aba mostra os números a quem abre aquela aba.
 
 ## 4. Regras de cálculo
 
