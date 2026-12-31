@@ -5,6 +5,7 @@
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
 > **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`); e o acréscimo no prêmio, lançado à mão (`20270204_folha_premio_acrescimo.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
+> **Criado em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`).
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -163,6 +164,7 @@ Os lançamentos são os recados que o RH envia à contabilidade, de janeiro/2027
 ### Etapa 6: resultado, fechamento e histórico (fechamento ✔ criado em 30/12/2026, `20270203_folha_fechar_mes.sql`)
 - **`fechamento_folha.resultado_mes`** (a "foto") ✔ criada (`20270123_folha_resultado_mes.sql`): `competencia`, `matricula`, `unidade`, `nome`, `departamento`, `cargo`, `ponto_gorjeta`, `gorjeta`, `admissao`, `demissao`, `origem` (`calculado` ou `importado`). PK em `competencia + matricula + unidade`.
   - Colunas da `20270129`: `ponto_premio`, `dias`, `dias_periodo`, `premio`, `banco_horas`, `bonificacao`. Entram as seis juntas. Só podem faltar nos meses importados, até a planilha do prêmio chegar.
+  - Colunas da `20270208`: `feriado` (valor pago) e `feriado_minutos` (horas pagas, em minutos). Nascem vazias. Até dezembro/2026 vêm da folha; de janeiro/2027 em diante ainda não há regra.
   - FGTS e INSS não são guardados: saem de `encargos`, pela vigência.
   - Mês aberto: calcula na hora. Ao fechar: grava a foto. Mês fechado: lê só a foto.
   - Quem trocou de unidade tem uma linha em cada.
@@ -267,6 +269,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `linhas[]`: uma por pessoa, unidade e mês. Entra quem tem pontos de gorjeta ou de prêmio, de todas as unidades, e as extras (`99999`). `pontos` são os do prêmio.
 - Mês importado que ainda só tem a gorjeta: `meses[].completo` falso e `pontos`, `premio`, `banco_horas` e `bonificacao` nulos. A média dos meses anteriores sai menor até o histórico do prêmio entrar.
 - Banco de horas e bonificação do mês aberto vêm dos lançamentos. Quem não tem pontos entra na lista quando recebe um dos dois.
+- `linhas[].feriado` e `linhas[].feriado_minutos`: o feriado pago à pessoa no mês, separado do banco de horas e fora do `total` e dos encargos. Nulos quando não há nada gravado e para quem não vê valores.
 - `banco_horas`: só no mês aberto, de janeiro/2027 em diante (senão, nulo). Traz `editar`, `saldo_em` (dia do saldo) e `pessoas[]`, com `matricula`, `saldo`, `saldo_real`, `pagar` e `enviado` em minutos, `horas_mes`, `demissao`, `salario` e `valor_hora` (já com os 50%, sem arredondar).
   - Traz todos do mês, mesmo sem horas a pagar: a célula BCH abre sempre a mesma janela.
   - `saldo` é o limite do que dá para pagar; vem sem o `enviado` e ainda com o `pagar`. `saldo_real` é o que se mostra: pode ser negativo, e nulo quando o RHID não tem banco de horas da pessoa.
