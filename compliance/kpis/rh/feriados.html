@@ -281,6 +281,7 @@ body:not([data-view="kpis"]) #kpis-strip-kpis { display: none; }
 .form-textarea { resize: vertical; min-height: 72px; }
 .form-select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L6 7L11 1' stroke='%23555' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; padding-right: 32px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.s-manual { background: #E8F0FA; color: #1A3A5C; }
 .form-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
 .form-error { font-size: 11px; color: var(--red, #7A1A1A); display: none; }
 .form-group.is-invalid .form-input, .form-group.is-invalid .form-select, .form-group.is-invalid .form-textarea { border-color: var(--red, #7A1A1A); }
@@ -525,6 +526,39 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   </div>
 </div>
 
+<!-- MODAL FERIADO MANUAL (inserir / corrigir linha inserida à mão) -->
+<div class="overlay" id="ov-fer-manual" role="dialog" aria-modal="true" aria-labelledby="ov-fm-titulo">
+  <div class="modal">
+    <div class="modal-header">
+      <div><div class="modal-eyebrow" id="ov-fm-eyebrow">Feriado trabalhado</div><div class="modal-title" id="ov-fm-titulo">Inserir feriado trabalhado</div></div>
+      <button class="modal-close" onclick="closeModal('ov-fer-manual')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label" for="fm-colab">Colaborador<span class="form-req">*</span></label>
+        <select class="form-select" id="fm-colab"></select><div class="form-error"></div>
+        <div class="form-hint" id="fm-colab-info"></div></div>
+      <div class="form-group"><label class="form-label" for="fm-feriado">Feriado<span class="form-req">*</span></label>
+        <select class="form-select" id="fm-feriado" onchange="_fmFeriadoMudou()"></select><div class="form-error"></div></div>
+      <div class="form-row" id="fm-outro" style="display:none">
+        <div class="form-group"><label class="form-label" for="fm-data">Data do feriado<span class="form-req">*</span></label><input class="form-input" type="date" id="fm-data"><div class="form-error"></div></div>
+        <div class="form-group"><label class="form-label" for="fm-nome">Nome do feriado</label><input class="form-input" type="text" id="fm-nome" placeholder="Ex.: Natal"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="fm-horas">Horas trabalhadas<span class="form-req">*</span></label>
+          <input class="form-input" type="text" id="fm-horas" inputmode="numeric" placeholder="00:00" oninput="_fmMascara(this)"><div class="form-error"></div></div>
+        <div class="form-group"><label class="form-label" for="fm-decisao">Decisão</label>
+          <select class="form-select" id="fm-decisao" onchange="_fmDecisaoMudou()"><option value="">Pendente</option><option>Pagamento</option><option>Folga</option><option>Não tem direito</option></select></div>
+      </div>
+      <div class="form-group" id="fm-folga-g" style="display:none"><label class="form-label" for="fm-folga">Data da folga<span class="form-req">*</span></label><input class="form-input" type="date" id="fm-folga"><div class="form-error"></div></div>
+      <div class="form-hint">Para quem não tem marcação de ponto. Nome, unidade e departamento vêm do cadastro. A linha fica marcada como manual e a sincronização do RHiD não troca as horas dela.</div>
+    </div>
+    <div class="modal-footer">
+      <div class="modal-error" id="ov-fm-erro"></div>
+      <button class="btn btn--primary btn--block" id="ov-fm-salvar" onclick="salvarFeriadoManual()"><span class="btn-spin"></span><span class="btn-label">Salvar</span></button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL DECISÃO -->
 <div class="overlay" id="modal-decisao-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-decisao-nome">
   <div class="modal" id="modal-decisao-box">
@@ -597,6 +631,10 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
     <div class="drawer-section">
       <div class="drawer-section-label">O que é</div>
       <p class="drawer-about"><strong>Governança de Processos</strong> é a maneira pela qual consolidamos as iniciativas da gestão de processos do TATÁ Sushi, com papéis, diretrizes e mecanismos que orientam como os processos devem ser definidos, executados, monitorados e aprimorados continuamente.</p>
+    </div>
+    <div class="drawer-section">
+      <div class="drawer-section-label">Ações</div>
+      <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-feriados::inserir-feriado" onclick="closeDrawer(); abrirFeriadoManual()">Inserir feriado trabalhado</button>
     </div>
     <div class="drawer-section">
       <div class="drawer-section-label">Números</div>
@@ -763,8 +801,11 @@ function avisar(msg){ setTimeout(function(){ alert(msg); }, 50); } /* sucesso: d
 // ─── FETCH APPS SCRIPT ────────────────────────────────────────────────────────
 function loadData() {
   comSupa(function(supa) {
-    comLoading(supa.schema('tata_plus').rpc('feriado_listar')).then(function(res) {
+    comLoading(Promise.all([supa.schema('tata_plus').rpc('feriado_listar'), supa.schema('tata_plus').rpc('feriado_manuais')])).then(function(rs) {
+      var res = rs[0];
       if (res.error) { showError(res.error.message || 'Erro ao carregar'); return; }
+      var man = {};   // linhas inseridas à mão: matrícula|data -> quem inseriu (sem a função ainda, nada é manual)
+      ((rs[1] && !rs[1].error && rs[1].data) || []).forEach(function(m){ man[String(m.matricula) + '|' + String(m.data_feriado).slice(0,10)] = m.criado_por || ''; });
 
       dados = (res.data || []).map(function(r) {
         var iso    = String(r.data_feriado || '').slice(0,10);
@@ -780,7 +821,10 @@ function loadData() {
           depto:        r.departamento || '',
           saldo:        r.saldo_anterior || '',
           decisao:      r.decisao || '',
-          responsavel:  r.decisao_por || ''
+          responsavel:  r.decisao_por || '',
+          folga:        r.data_folga ? String(r.data_folga).slice(0,10) : '',
+          manual:       man.hasOwnProperty(String(r.matricula || '') + '|' + iso),
+          manualPor:    man[String(r.matricula || '') + '|' + iso] || ''
         };
       });
 
@@ -1008,7 +1052,8 @@ function cardFeriado(d, idx) {
       '<div>' +
         '<div class="candidate-name">' + escH(d.nome) + '</div>' +
       '</div>' +
-      badgeDecisao(d) +
+      '<div style="display:flex;align-items:center;gap:6px">' + (d.manual ? '<span class="status-badge s-manual" title="' + escH('Inserido à mão' + (d.manualPor ? ' por ' + d.manualPor : '')) + '">Manual</span>' : '') + badgeDecisao(d) +
+      (d.manual ? '<button class="btn-icon" data-aba-id="governanca-kpis-rh-feriados::inserir-feriado" title="Corrigir feriado inserido à mão" aria-label="Corrigir feriado inserido à mão" onclick="abrirFeriadoManual(' + idx + ')"><svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>' : '') + '</div>' +
     '</div>' +
     '<div class="card-body">' +
       '<div class="card-field"><span class="field-label">Data</span><span class="field-value">' + escH(d.data) + '</span></div>' +
@@ -1018,6 +1063,79 @@ function cardFeriado(d, idx) {
     '</div>' +
     footer +
   '</div>';
+}
+
+// ─── FERIADO MANUAL (inserir / corrigir) — tata_plus.feriado_manual_salvar ─────────────
+var _fm = null;          // { editar, d }
+var _fmColabs = null;    // cadastro para o seletor de colaborador
+function _fmHorasTxt(t){ var m = /^(\d{1,2}):([0-5]\d)$/.exec(t || ''); if (!m) return null; var h = +m[1], mi = +m[2]; return h + 'h' + (mi ? String(mi).padStart(2, '0') + 'm' : ''); }
+function _fmHorasHM(t){ var m = /^(\d{1,2})h(?:(\d{2})m)?$/.exec(t || ''); return m ? String(m[1]).padStart(2, '0') + ':' + (m[2] || '00') : ''; }
+function _fmMascara(i){ var d = i.value.replace(/\D/g, '').slice(0, 4); i.value = d.length > 2 ? d.slice(0, d.length - 2) + ':' + d.slice(-2) : d; }
+function _fmFeriadoMudou(){ document.getElementById('fm-outro').style.display = document.getElementById('fm-feriado').value === '_outro' ? '' : 'none'; }
+function _fmDecisaoMudou(){ document.getElementById('fm-folga-g').style.display = document.getElementById('fm-decisao').value === 'Folga' ? '' : 'none'; }
+function _fmPreencheColabs(sel){
+  var el = document.getElementById('fm-colab');
+  el.innerHTML = '<option value="">Selecionar…</option>' + (_fmColabs || []).map(function(c){ return '<option value="' + escH(c.matricula) + '"' + (String(c.matricula) === String(sel || '') ? ' selected' : '') + '>' + escH(c.nome) + '</option>'; }).join('');
+  el.onchange = function(){ var c = (_fmColabs || []).filter(function(x){ return String(x.matricula) === el.value; })[0]; document.getElementById('fm-colab-info').textContent = c ? [c.unidade, c.departamento].filter(Boolean).join(' · ') : ''; };
+  el.onchange();
+}
+function abrirFeriadoManual(idx){
+  var d = idx == null ? null : _filteredCache[idx];
+  _fm = { editar: !!d, d: d };
+  openModal('ov-fer-manual');
+  document.getElementById('ov-fm-titulo').textContent = d ? d.nome : 'Inserir feriado trabalhado';
+  document.getElementById('ov-fm-eyebrow').textContent = d ? 'Corrigir feriado inserido à mão' : 'Feriado trabalhado';
+  var fs = document.getElementById('fm-feriado');
+  fs.innerHTML = '<option value="">Selecionar…</option>' + FERIADOS_CONFIG.slice().reverse().map(function(f){ return '<option value="' + escH(f.id) + '"' + (d && d.feriado === f.id ? ' selected' : '') + '>' + escH(f.data + (f.nome ? ' · ' + f.nome : '')) + '</option>'; }).join('') + '<option value="_outro">Outro feriado…</option>';
+  ['fm-data', 'fm-nome', 'fm-folga'].forEach(function(k){ document.getElementById(k).value = ''; });
+  document.getElementById('fm-horas').value = d ? _fmHorasHM(d.horas) : '';
+  document.getElementById('fm-decisao').value = d ? (['Pagamento', 'Folga', 'Não tem direito'].indexOf(d.decisao) >= 0 ? d.decisao : '') : '';
+  if (d && d.folga) document.getElementById('fm-folga').value = d.folga;
+  document.getElementById('fm-colab').disabled = !!d; fs.disabled = !!d;
+  _fmFeriadoMudou(); _fmDecisaoMudou();
+  if (d) { _fmColabs = _fmColabs || []; if (!_fmColabs.some(function(c){ return String(c.matricula) === d.mt; })) _fmColabs.push({ matricula: d.mt, nome: d.nome, unidade: d.unidade, departamento: d.depto }); _fmPreencheColabs(d.mt); return; }
+  if (_fmColabs) { _fmPreencheColabs(); return; }
+  document.getElementById('fm-colab').innerHTML = '<option value="">…</option>';
+  var ger = modalGer('ov-fer-manual');
+  comSupa(function(supa){
+    supa.schema('tata_plus').from('colaboradores_publicos').select('matricula, nome, unidade, departamento').order('nome').then(function(r){
+      _fmColabs = (!r.error && r.data) ? r.data : [];
+      if (modalVivo('ov-fer-manual', ger)) _fmPreencheColabs();
+    });
+  });
+}
+function salvarFeriadoManual(){
+  var x = _fm; if (!x) return;
+  var mat = x.editar ? x.d.mt : document.getElementById('fm-colab').value;
+  var fv = x.editar ? x.d.feriado : document.getElementById('fm-feriado').value;
+  var outro = fv === '_outro', data = outro ? document.getElementById('fm-data').value : fv;
+  var nome = outro ? document.getElementById('fm-nome').value.trim() : ((FERIADOS_CONFIG.filter(function(f){ return f.id === fv; })[0] || {}).nome || '');
+  var horas = _fmHorasTxt(document.getElementById('fm-horas').value);
+  var dec = document.getElementById('fm-decisao').value, folga = document.getElementById('fm-folga').value;
+  var ok = true, m = function(id, msg){ marcarCampo(id, msg); if (msg) ok = false; };
+  if (!x.editar) { m('fm-colab', mat ? '' : 'Selecione o colaborador.'); m('fm-feriado', fv ? '' : 'Selecione o feriado.'); if (outro) m('fm-data', data ? '' : 'Informe a data.'); }
+  m('fm-horas', horas ? '' : 'Informe as horas (00:00).');
+  if (dec === 'Folga') m('fm-folga', folga ? '' : 'Informe a data da folga.');
+  if (!ok) return;
+  if (!x.editar && dados.some(function(d){ return d.mt === String(mat) && d.feriado === data; })) { showModalError('ov-fm-erro', 'Este colaborador já tem linha neste feriado.'); return; }
+  showModalError('ov-fm-erro', '');
+  var ger = modalGer('ov-fer-manual');
+  setBtnLoading('ov-fm-salvar', true, 'Salvando…');
+  comSupa(function(supa){
+    supa.schema('tata_plus').rpc('feriado_manual_salvar', { p_matricula: String(mat), p_data_feriado: data, p_feriado_nome: nome || null, p_horas: horas,
+      p_decisao: dec || null, p_data_folga: dec === 'Folga' ? folga : null, p_editar: x.editar }).then(function(r){
+      if (r.error) throw r.error;
+      if (!r.data || r.data.ok === false) throw new Error((r.data && r.data.erro) || 'não foi possível salvar');
+      loadData();
+      var msg = x.editar ? 'Feriado corrigido.' : 'Feriado inserido.';
+      if (!modalVivo('ov-fer-manual', ger)) { avisar(msg); return; }
+      setBtnLoading('ov-fm-salvar', false, 'Salvar'); closeModal('ov-fer-manual'); avisar(msg);
+    }).catch(function(err){
+      var msg = 'Não foi possível salvar. ' + ((err && err.message) || 'Tente de novo.');
+      if (!modalVivo('ov-fer-manual', ger)) { avisar(msg); return; }
+      setBtnLoading('ov-fm-salvar', false, 'Salvar'); showModalError('ov-fm-erro', msg);
+    });
+  });
 }
 
 // ─── MODAL DECISÃO ────────────────────────────────────────────────────────────
