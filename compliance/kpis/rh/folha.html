@@ -731,6 +731,7 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 body[data-view="evolucao"] :is(#kpis, .fg-comp), body:not([data-view="evolucao"]) :is(.fg-pessoa, .fg-ano) { display: none; }
 body[data-view="evolucao"] .filters-row { grid-template-columns: repeat(6, 1fr); } body[data-view="evolucao"] .filters-row > div { grid-column: span 3; } body[data-view="evolucao"] .filters-row > .fg-pessoa { grid-column: span 4; } body[data-view="evolucao"] .filters-row > .fg-ano { grid-column: span 2; }
 @media (min-width: 768px) { body[data-view="evolucao"] .filters-row { grid-template-columns: repeat(4, 1fr); } body[data-view="evolucao"] .filters-row > div.filter-group { grid-column: auto; } }
+.evo-aviso { align-self: center; margin-bottom: 12px; padding: 4px 12px; border-radius: 4px; background: #FFF1CC; color: #6B4A00; font-size: 12px; text-align: center; }
 #evo-tab .fat-comp :is(th, td) { font-size: 12px; font-weight: 400; padding: 3px 6px; line-height: 1.3; } #evo-tab .fat-comp td { min-width: 70px; } #evo-tab .fat-comp thead th { font-size: 10px; padding: 6px; } #evo-tab .fat-comp thead th.col-val { color: var(--text); }
 #evo-tab .fat-comp thead tr:nth-child(2) th:first-child { position: static; min-width: 0; border-right-color: var(--border); } #evo-tab .fat-comp .evo-topo { border-bottom: 1px solid var(--border); text-align: left; color: var(--text); border-right-color: var(--carbon); } #evo-tab .evo-topo span { position: sticky; left: 196px; }
 #evo-tab .fat-comp tbody th { min-width: 184px; padding-left: 10px; color: var(--text); } #evo-tab .fat-comp .evo-verba th { padding-left: 24px; color: var(--mid); } #evo-tab .fat-comp tbody .btn-link { padding: 0; font: 500 12px 'DM Sans', sans-serif; letter-spacing: 0; text-transform: none; color: inherit; }
@@ -2698,13 +2699,17 @@ function pintarFec(){
 /* ── Evolução: a folha de uma pessoa, mês a mês, no formato de DRE (folha_evolucao). Tudo chega pronto do banco, inclusive os totais e as variações: a tela não faz conta nenhuma, só escolhe a pessoa e o ano, abre as verbas e desenha.
    colunas = { id, ano, nome, marca, total }; linhas = { id, nome, tipo, formato, valores, cores, dicas, verbas }. valores, cores e dicas são por coluna: valor nulo vira traço, e coluna que não vem fica em branco.
    tipo: total (faixa escura) ou info (cinza). formato: valor, pct ou variacao (com o sinal de mais). Linha com verbas abre ── */
-var EVO = { estado: '', gente: [], ve: true, id: '', por: {}, abre: {}, vista: '' };   // por = a folha de cada pessoa já lida ('carregando', 'erro' ou o que veio do banco); abre = linhas abertas
+var EVO = { estado: '', gente: [], ve: true, id: '', por: {}, abre: {}, vista: '', aviso: '', exemplo: null };   // por = a folha de cada pessoa já lida ('carregando', 'erro' ou o que veio do banco); abre = linhas abertas
+function pedirEvo(id){                                 // enquanto a folha_evolucao não existe no banco, vale o arquivo de exemplo: pessoas e valores fictícios, no mesmo formato. Com a função no ar, ele deixa de ser lido sozinho
+  var exemplo = function(){ EVO.exemplo = EVO.exemplo || fetch('folha-evolucao-exemplo.json').then(function(r){ if (!r.ok) throw new Error('sem o arquivo de exemplo'); return r.json(); }); return EVO.exemplo.then(function(x){ return id ? x.folhas[id] : x.lista; }, function(e){ EVO.exemplo = null; throw e; }); };
+  return EVO.exemplo ? exemplo() : rpcFolha('folha_evolucao', id ? { p_matricula: id } : {}).catch(function(e){ if (e && e.code === 'PGRST202') return exemplo(); throw e; });
+}
 function carregarEvo(id){
   if (id) EVO.por[id] = 'carregando'; else EVO.estado = 'carregando';
-  return comLoading(rpcFolha('folha_evolucao', id ? { p_matricula: id } : {})).then(function(x){
-    EVO.ve = !!x.ve_valores; if (id) { EVO.por[id] = x; return; }
+  return comLoading(pedirEvo(id)).then(function(x){
+    EVO.ve = !!x.ve_valores; EVO.aviso = x.aviso || ''; if (id) { EVO.por[id] = x; return; }
     EVO.gente = x.pessoas.map(function(p){ return { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, admissao: p.admissao }; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }); EVO.estado = 'ok';
-  }).catch(function(e){ console.error(e); if (id) EVO.por[id] = 'erro'; else EVO.estado = e && e.code === 'PGRST202' ? 'sem' : 'erro'; }).then(function(){ if (ABA === 'evolucao') render(); });   // sem = a função ainda não existe no banco
+  }).catch(function(e){ console.error(e); if (id) EVO.por[id] = 'erro'; else EVO.estado = 'erro'; }).then(function(){ if (ABA === 'evolucao') render(); });
 }
 function tentarEvo(){ return carregarEvo(EVO.estado === 'erro' ? '' : EVO.id); }
 function filtroEvo(){                                  // unidade, departamento e nome estreitam a lista de colaboradores. Sobrando um só na busca, ele já abre
@@ -2717,8 +2722,8 @@ function filtroEvo(){                                  // unidade, departamento 
 }
 function evoAbre(b){ var g = EVO.por[EVO.id].linhas[b.dataset.l].id; EVO.abre[g] = !EVO.abre[g]; pintarEvolucao(); $(b.id).focus(); }
 function pintarEvolucao(){
-  var aviso = function(t){ EVO.vista = ''; $('evo-tab').innerHTML = t && '<div class="chart-card"><div class="status-empty">' + t + '</div></div>'; };
-  if (EVO.estado !== 'ok') { aviso(EVO.estado === 'sem' ? 'As folhas de pagamento ainda não foram importadas' : ''); $('n-result').textContent = 0; opcoes('f-pessoa', [['', 'Escolha']]); if (EVO.estado === 'erro') $('evo-tab').innerHTML = erroCarga('os colaboradores', 'tentarEvo()'); else if (!EVO.estado) carregarEvo(); return; }
+  var faixa = EVO.aviso ? '<div class="evo-aviso">' + escH(EVO.aviso) + '</div>' : '', aviso = function(t){ EVO.vista = ''; $('evo-tab').innerHTML = t && '<div class="chart-card">' + faixa + '<div class="status-empty">' + t + '</div></div>'; };   // faixa = recado que veio com os dados
+  if (EVO.estado !== 'ok') { aviso(''); $('n-result').textContent = 0; opcoes('f-pessoa', [['', 'Escolha']]); if (!$('f-depto').options.length) opcoes('f-depto', ['Todos']); if (EVO.estado === 'erro') $('evo-tab').innerHTML = erroCarga('os colaboradores', 'tentarEvo()'); else if (!EVO.estado) carregarEvo(); return; }
   filtroEvo(); var id = EVO.id, M = EVO.por[id], q = EVO.gente.filter(function(p){ return p.id === id; })[0];
   if (!EVO.ve) { aviso('Sem permissão para ver os valores'); return; }
   if (!q) { aviso('Escolha um colaborador'); return; }
@@ -2736,7 +2741,7 @@ function pintarEvolucao(){
     return linha(l, nome, l.tipo === 'total' ? 'gp-total' : l.tipo === 'info' ? 'evo-info' : 'evo-grupo') + (tem && ab ? l.verbas.map(function(v){ return linha(v, escH(v.nome), 'evo-verba'); }).join('') : ''); }).join('');
 
   var e = document.querySelector('#evo-tab .tbl-scroll'), vista = id + '|' + a, x0 = e && EVO.vista === vista ? e.scrollLeft : null;   // ao abrir verba, fica onde estava
-  $('evo-tab').innerHTML = '<div class="chart-card">' + btnInfo('evoTab') + '<div class="chart-title"><span tabindex="0" data-dica="' + escH(q.nome + '\nDepartamento: ' + q.depto + (q.admissao ? '\nAdmissão: ' + dataBR(q.admissao) : '')) + '">' + escH([q.nome, q.cargo, q.unidade].filter(Boolean).join(' · ')) + '</span></div><div class="tbl-scroll"><table class="fat-comp"><thead><tr><th rowspan="2">Verba</th>' +
+  $('evo-tab').innerHTML = '<div class="chart-card">' + btnInfo('evoTab') + '<div class="chart-title"><span tabindex="0" data-dica="' + escH(q.nome + '\nDepartamento: ' + q.depto + (q.admissao ? '\nAdmissão: ' + dataBR(q.admissao) : '')) + '">' + escH([q.nome, q.cargo, q.unidade].filter(Boolean).join(' · ')) + '</span></div>' + faixa + '<div class="tbl-scroll"><table class="fat-comp"><thead><tr><th rowspan="2">Verba</th>' +
     anos.map(function(x){ return '<th class="evo-topo" colspan="' + cols.filter(function(c){ return c.ano === x; }).length + '"><span>' + escH(x) + '</span></th>'; }).join('') + '</tr><tr>' +
     cols.map(function(c){ return '<th class="' + (c.total ? 'enc' : 'col-val') + '">' + escH(c.nome) + (marca && !c.total ? '<small>' + (escH(c.marca) || '&nbsp;') + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>' + linhas + '</tbody></table></div></div>';
   e = document.querySelector('#evo-tab .tbl-scroll'); if (x0 == null) { var h = [].slice.call(e.querySelectorAll('thead .col-val')).pop(); x0 = window.innerWidth > 767 || !h ? 1e6 : h.offsetLeft + h.offsetWidth - e.clientWidth; }   // abre nos meses mais novos
