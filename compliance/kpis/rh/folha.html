@@ -2705,7 +2705,7 @@ function carregarEvo(id){
 }
 function tentarEvo(){ return carregarEvo(EVO.estado === 'erro' ? '' : EVO.id); }
 function lerEvo(x){                                    // do primeiro ao último mês com folha. Mês sem folha no meio fica na tabela, com traço
-  var M = { meses: [], tem: {}, base: x.salario_base || {}, bruto: {}, desc: {}, liq: {}, verbas: x.verbas.slice().sort(function(a, b){ return a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'); }) }, l = x.meses.slice().sort(), c = l[0], fim = l[l.length - 1];
+  var M = { meses: [], tem: {}, base: x.salario_base || {}, fgts: x.fgts || {}, bruto: {}, desc: {}, liq: {}, verbas: x.verbas.slice().sort(function(a, b){ return a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'); }) }, l = x.meses.slice().sort(), c = l[0], fim = l[l.length - 1];
   while (c && c <= fim) { M.meses.push(c); var p = c.split('-'), n = +p[1] % 12 + 1; c = (n === 1 ? +p[0] + 1 : p[0]) + '-' + ('0' + n).slice(-2); }
   l.forEach(function(m){ var s = function(t){ return soma(M.verbas, function(v){ return v.tipo === t && Number(v.valores[m]) || 0; }); }; M.tem[m] = 1; M.bruto[m] = s('provento'); M.desc[m] = s('desconto'); M.liq[m] = cent(M.bruto[m] - M.desc[m]); });
   return M;
@@ -2733,7 +2733,7 @@ function pintarEvolucao(){
   var S = function(f, l){ return soma(l, function(m){ return f(m) || 0; }); }, antes = function(m){ return M.meses.slice(0, M.meses.indexOf(m)).filter(function(x){ return M.tem[x]; }).pop(); };
   var ult = anos[anos.length - 1], pen = anos[anos.length - 2], par = function(a, b){ return !b ? [] : M.meses.filter(function(m){ return ano(m) === a && M.tem[m] && M.tem[b + m.slice(4)]; }); }, vs = function(f, a, b){ var l = par(a, b); return l.length ? variacao(S(f, l), S(f, l.map(function(m){ return b + m.slice(4); }))) : null; };   // dois anos: só os meses que existem nos dois
   var pct = function(v){ v = Math.round(v); return (v > 0 ? '+' : v < 0 ? '−' : '') + n0(Math.abs(v)) + '%'; }, cor = function(v, ruim){ v = Math.round(v); return !v ? '' : (v > 0) !== !!ruim ? 'evo-mais' : 'evo-menos'; };
-  var bruto = function(m){ return M.bruto[m]; }, desc = function(m){ return M.desc[m]; }, liq = function(m){ return M.liq[m]; }, base = function(m){ return Number(M.base[m]) || 0; };
+  var bruto = function(m){ return M.bruto[m]; }, desc = function(m){ return M.desc[m]; }, liq = function(m){ return M.liq[m]; }, base = function(m){ return Number(M.base[m]) || 0; }, fgts = function(m){ return Number(M.fgts[m]) || 0; };
   var td = function(txt, cls, dica){ return '<td' + (cls ? ' class="' + cls + '"' : '') + (dica ? ' data-dica="' + escH(dica) + '"' : '') + '>' + txt + '</td>'; };
   var fim = function(v, ruim){ return !pen ? '' : td(v == null ? '—' : pct(v), 'total-dir ' + (v == null ? '' : cor(v, ruim))); };   // última coluna: o ano mais novo × o anterior
   var linha = function(nome, f, cls, sinal, ruim){       // valores de cada mês e a soma de cada ano, com a média do mês na dica
@@ -2748,6 +2748,7 @@ function pintarEvolucao(){
     var n = c.m ? 1 : c.l.length, l = c.m ? [c.m] : c.l, b = S(bruto, l) / n, d = S(desc, l) / n, k = S(liq, l) / n; if (c.m ? !M.tem[c.m] : !EVO.fecha[c.a]) return td('', c.a ? 'evo-ano' : '');
     return td('<div class="evo-bar"><i style="height:' + alt(d) + 'px"></i><b style="height:' + alt(k) + 'px"></b></div>', c.a ? 'evo-ano' : '', (c.m ? mesNome(c.m) : 'Média por mês em ' + c.a) + '\nBruto: ' + n2(b) + '\nDescontos: ' + n2(d) + '\nLíquido: ' + n2(k)); };
   var info = function(nome, f, comp){ return '<tr class="fat-sub evo-info"><th scope="row">' + nome + '</th>' + cols.map(f).join('') + (pen ? comp || td('', 'total-dir') : '') + '</tr>'; };
+  var linhaFgts = !Object.keys(M.fgts).length ? '' : linha('<span tabindex="0" data-dica="Depósito feito pela empresa. Não entra no líquido">FGTS</span>', fgts, 'evo-info');   // só informativo: não sai do que a pessoa recebe
   var linhaBase = !Object.keys(M.base).length ? '' : info('Salário base', function(c){ if (c.a && !EVO.fecha[c.a]) return td('', 'evo-ano'); var m = c.m || c.l[c.l.length - 1], v = m && base(m), s = c.m && subiu(c.m); return td(v ? n2(v) : '—', c.a ? 'evo-ano' : s ? 'evo-sobe' : '', s ? 'Aumento: de ' + n2(base(antes(c.m))) + ' para ' + n2(v) + ' (' + pct(s) + ')' : ''); }, (function(){ var l = par(ult, pen), m = l[l.length - 1]; return fim(m ? variacao(base(m), base(pen + m.slice(4))) : null); })());
   var linhaPeso = info('Descontos sobre o bruto', function(c){ var l = c.m ? [c.m] : c.l, b = S(bruto, l); return td(b ? n0(Math.round(S(desc, l) / b * 100)) + '%' : '—', c.a ? 'evo-ano' : ''); });
   var linhaVar = info('Líquido × mês anterior', function(c){
@@ -2762,7 +2763,7 @@ function pintarEvolucao(){
     (pen ? '<th class="total-dir enc" rowspan="2">' + ult + ' × ' + pen + '<small>mesmos meses</small></th>' : '') + '</tr><tr>' +
     cols.map(function(c){ return c.a ? '<th class="enc">Total</th>' : '<th class="col-val">' + MESES[+c.m.slice(5) - 1].slice(0, 3) + (comMarca ? '<small>' + (marca(c.m) || '&nbsp;') + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
     '<tr class="fat-sub evo-graf"><th scope="row"><span class="evo-leg"><i></i>Descontos</span><span class="evo-leg"><b></b>Líquido</span></th>' + cols.map(barra).join('') + (pen ? td('', 'total-dir') : '') + '</tr>' +
-    grupo('provento', 'Bruto', bruto, '') + grupo('desconto', 'Descontos', desc, 'evo-desc', '−', true) + linha('Líquido', liq, 'gp-total') + linhaBase + linhaPeso + linhaVar + '</tbody></table></div></div>';
+    grupo('provento', 'Bruto', bruto, '') + grupo('desconto', 'Descontos', desc, 'evo-desc', '−', true) + linha('Líquido', liq, 'gp-total') + linhaFgts + linhaBase + linhaPeso + linhaVar + '</tbody></table></div></div>';
   e = document.querySelector('#evo-tab .tbl-scroll'); if (x0 == null) { var h = [].slice.call(e.querySelectorAll('thead .col-val')).pop(); x0 = window.innerWidth > 767 || !h ? 1e6 : h.offsetLeft + h.offsetWidth - e.clientWidth; }   // abre nos meses mais novos
   e.scrollLeft = x0; EVO.vista = id;
 }
@@ -3272,7 +3273,7 @@ var INFO = {
   prePago: ['Prêmio pago', 'Valores em reais, como foram pagos. Até dezembro de 2026 o prêmio não era calculado aqui. Neste mês só existe o total de cada pessoa, sem metas nem descontos.',
     [['gray', 'Traço', 'Sem pontos ou sem prêmio no mês'], ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão no período'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   evoTab: ['Evolução da folha', 'Valores em reais, das folhas importadas. Líquido = bruto − descontos. Toque em Bruto ou em Descontos para ver as verbas, e no ano para recolher os meses.',
-    [['gray', 'Barras', 'A altura é o bruto: descontos em cima e líquido embaixo'], ['gray', 'Total', 'Soma do ano. A média por mês está na dica'], ['gray', 'Ano × ano', 'Os dois últimos anos, só com os meses que existem nos dois'], ['gray', 'Salário base', 'O do contrato em cada folha. Verde: teve aumento'],
+    [['gray', 'Barras', 'A altura é o bruto: descontos em cima e líquido embaixo'], ['gray', 'Total', 'Soma do ano. A média por mês está na dica'], ['gray', 'Ano × ano', 'Os dois últimos anos, só com os meses que existem nos dois'], ['gray', 'FGTS', 'Depósito feito pela empresa. Não entra no líquido'], ['gray', 'Salário base', 'O do contrato em cada folha. Verde: teve aumento'],
      ['gray', 'Líquido × mês anterior', 'Fundo vermelho: o bruto subiu, mas o líquido caiu'], ['gray', 'Traço', 'Sem a verba ou sem folha no mês']], 'Termo'],
   lanc: ['Lançamentos', 'Recados para a contabilidade, com os que faltam enviar primeiro. Entram sozinhos: os descontos de quem foi admitido no período (use Editar para tirar algum) e o prêmio que mudar depois de enviado. Correção de cadastro é só recado, não altera o cadastro. No banco de horas (salário ÷ horas mensais do contrato, mais 50%) vão só as horas. O que já foi enviado não muda: para corrigir, faça um novo lançamento.'],
   fecEtapas: ['Etapas do mês', 'Valem para todas as unidades. Etapa concluída trava a edição do módulo. O mês só fecha com as três etapas concluídas, todos os colaboradores conferidos e nada a enviar à contabilidade. Em vermelho, o que falta para concluir a etapa.'],
