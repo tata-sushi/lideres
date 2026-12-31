@@ -1640,6 +1640,15 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
   <div class="modal-footer"><div class="modal-error" id="ev-erro"></div><button class="btn btn--primary btn--block" id="ev-gerar" onclick="gerarEnvio(this)"><span class="btn-spin"></span><span class="btn-label">Gerar arquivo</span></button></div>
 </div></div>
 
+<!-- EXCEL DO FECHAMENTO -->
+<div class="overlay" id="ov-excel" role="dialog" aria-modal="true" aria-labelledby="ov-excel-t"><div class="modal modal--sm">
+  <div class="modal-header"><div><div class="modal-title" id="ov-excel-t">Excel do Fechamento</div></div><button class="modal-close" onclick="closeModal('ov-excel')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div class="form-group"><label class="form-label" for="ex-mes">Mês</label><select class="form-select" id="ex-mes"></select><div class="form-hint">Todas as unidades, em três abas: Faturamento, Gorjeta e Prêmio + Gorjeta. De janeiro de 2027 em diante, só entra mês fechado.</div></div>
+  </div>
+  <div class="modal-footer"><div class="modal-error" id="ex-erro"></div><button class="btn btn--primary btn--block" id="ex-baixar" onclick="baixarExcel(this)"><span class="btn-spin"></span><span class="btn-label">Baixar</span></button></div>
+</div></div>
+
 <!-- DETALHE DO COLABORADOR -->
 <div class="overlay" id="ov-detalhe" role="dialog" aria-modal="true" aria-labelledby="ov-detalhe-t"><div class="modal modal--sm">
   <div class="modal-header"><div><div class="modal-eyebrow" id="ov-detalhe-s"></div><div class="modal-title" id="ov-detalhe-t"></div></div><button class="modal-close" onclick="closeModal('ov-detalhe')" aria-label="Fechar"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
@@ -1710,6 +1719,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
       <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-folha::novo-lancamento" onclick="closeDrawer(); abrirLancamento()">Novo Lançamento</button>
       <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-folha::exportar-csv" onclick="closeDrawer(); abrirEnvio()">Arquivo da Contabilidade</button>
       <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-folha::exportar-csv" onclick="closeDrawer(); exportarCSV()">Exportar CSV</button>
+      <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-folha::exportar-csv" onclick="closeDrawer(); abrirExcel()">Excel do Fechamento</button>
       <button class="drawer-sam-btn" data-aba-id="governanca-kpis-rh-folha::fechar-mes" onclick="closeDrawer(); fecharMes()">Fechar o Mês</button>
       </div>
     </div>
@@ -3007,7 +3017,7 @@ function pintarGorjeta(){
 }
 /* ── Prêmio + Gorjeta: dados do banco (folha_premio_gorjeta). Um quadro por unidade, uma faixa de colunas por competência e a comparação dos dois últimos meses ── */
 var PGB = { estado: {}, dados: {}, meses: [], comp: null };   // estado por mês: carregando, ok, erro
-var PG_COLS = [['gorjeta', 'Gorjeta'], ['premio', 'Prêmio'], ['bhx', 'BCH'], ['variavel', 'Total recebido']], PG_CMP = ['gorjeta', 'premio', 'variavel'], _pgVista = '', PG_MESES = 3, PG_MAIS = 0, PG_ABERTO = {};   // meses à vista ao abrir; quantos a mais foram abertos (de 12 em 12); grupos de quem saiu abertos
+var PG_COLS = [['gorjeta', 'Gorjeta', 72], ['premio', 'Prêmio', 70], ['bhx', 'BCH', 74], ['feriado', 'Feriado', 62], ['variavel', 'Total recebido', 100]], PG_LARG = PG_COLS.reduce(function(a, k){ return a + k[2]; }, 0), PG_CMP = ['gorjeta', 'premio', 'variavel'], _pgVista = '', PG_MESES = 3, PG_MAIS = 0, PG_ABERTO = {};   // meses à vista ao abrir; quantos a mais foram abertos (de 12 em 12); grupos de quem saiu abertos
 function carregarPg(c){
   var k = c || 'ultimo', tudo = PG_MESES + PG_MAIS > 13; if (PGB.estado[k]) return Promise.resolve();   // com erro, só tenta de novo pelo botão
   PGB.estado[k] = 'carregando';                         // 13 = o mês e os 12 da média; "Ver mais" traz o histórico inteiro de uma vez
@@ -3016,12 +3026,14 @@ function carregarPg(c){
   }).catch(function(e){ console.error(e); PGB.estado[k] = 'erro'; }).then(function(){ if (ABA === 'premio-gorjeta') { filtroComp(); render(); } });
 }
 function tentarPg(){ return carregarPg(semErro(PGB)); }
+function temFeriado(l){ return l.some(function(r){ return r.feriado != null; }); }   // sem nenhum valor do banco, a coluna do mês fica em branco
 function lerPg(x, tudo){                               // linhas por mês, com os encargos e as transferências. Mês com completo falso só tem a gorjeta no banco
   var M = { ve: !!x.ve_valores, tudo: tudo, mes: {}, por: {}, trocas: x.transferencias || [], bh: lerBH(x.banco_horas) };
   x.meses.forEach(function(m){ if (m.competencia <= x.competencia) { M.mes[m.competencia] = m; M.por[m.competencia] = []; } });
   x.linhas.forEach(function(l){ var v = function(k){ return Number(l[k]) || 0; };
     M.por[l.competencia].push({ id: l.matricula, nome: l.nome, unidade: l.unidade, depto: l.departamento, cargo: l.cargo, admissao: l.admissao, saida: l.demissao, ptP: v('pontos'), prop: l.dias / l.dias_periodo || 0,
-      gorjeta: v('gorjeta'), premio: v('premio'), bh: v('banco_horas'), bhx: cent(v('banco_horas') + v('bonificacao')), variavel: v('total') }); });
+      gorjeta: v('gorjeta'), premio: v('premio'), bh: v('banco_horas'), bhx: cent(v('banco_horas') + v('bonificacao')), feriado: l.feriado != null ? Number(l.feriado) : 'feriado' in l && !x.ve_valores ? 0 : null, feriadoMin: Number(l.feriado_minutos) || 0, variavel: v('total') }); });   // feriado = trabalhado e pago na folha; vem fora do total
+  Object.keys(M.por).forEach(function(c){ if (temFeriado(M.por[c])) M.por[c].forEach(function(r){ r.feriado = r.feriado || 0; }); });   // no mês que já tem esse dado, quem não recebeu fica com traço
   return M;
 }
 /* Banco de horas no mês aberto; sem ele (mês fechado, até dezembro/2026) a coluna BCH só mostra o valor. editar = a célula abre a janela. Por pessoa, em minutos:
@@ -3061,9 +3073,10 @@ function pintarVariavel(){
   var celBH = function(r, v){                          // a célula abre a janela do banco de horas. Sublinhado = horas informadas; amarelo = o saldo caiu abaixo delas
     if (!M.bh || !M.bh.editar) return ''; var b = M.bh.por[r.id] || {}, cor = corBH(r);
     return '<button class="btn-link pg-bh' + (b.pagar || b.enviado ? ' tem' : '') + (b.pagar > b.saldo ? ' passou" data-dica="O saldo ficou menor que as horas informadas' : '') + '" id="' + escH('bh-' + r.id + '-' + UNIDADES.indexOf(r.unidade)) + '" data-aba-id="governanca-kpis-rh-folha::novo-lancamento" aria-label="' + escH('Banco de horas de ' + r.nome + ': ' + z(v) + (cor ? ', saldo ' + (cor === 'pg-credito' ? 'positivo' : 'negativo') : '')) + '" onclick="abrirBH(\'' + escH(r.id) + '\', this.id)">' + z(v) + '</button>'; };
+  var horasFer = function(m, r, t){ var x = por[m][r.id + '|' + r.unidade]; return x && x.feriadoMin ? '<span class="rg-dica" tabindex="0" data-dica="' + hm(x.feriadoMin) + ' horas de feriado">' + t + '</span>' : t; };
   var cels = function(un, f, quem){                    // f(mês, coluna) = número, ou null se a pessoa não estava na unidade. O que ainda não está no banco fica em branco; sem nada lançado no mês, não há comparação
     var val = function(m, k){ return so(m) && k !== 'gorjeta' ? null : f(m, k); }, hoje = function(k){ return tem[un + '|' + k] ? val(c, k) : null; };
-    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel', bh = quem && m === c && k[0] === 'bhx' && v != null; return '<td class="' + (t ? 'pg-tot pg-fim' : bh ? corBH(quem) : '') + '">' + (v == null ? '' : bh && celBH(quem, v) || z(v)) + '</td>'; }).join(''); }).join('') +
+    return ms.map(function(m){ return PG_COLS.map(function(k){ var v = val(m, k[0]), t = k[0] === 'variavel', bh = quem && m === c && k[0] === 'bhx' && v != null; return '<td class="' + (t ? 'pg-tot pg-fim' : bh ? corBH(quem) : '') + '">' + (v == null ? '' : bh && celBH(quem, v) || (quem && k[0] === 'feriado' && v && M.ve ? horasFer(m, quem, z(v)) : z(v))) + '</td>'; }).join(''); }).join('') +
       (!pen ? '' : f(c, 'gorjeta') == null ? naoEsta : PG_CMP.map(function(k){ return pct(hoje(k), val(pen, k), k === 'variavel'); }).join('') + pct(hoje('variavel'), media(val))); };
   var noMes = function(dt){ return dt && dt >= ini && dt <= fim; };
   var pessoa = function(r){
@@ -3074,14 +3087,14 @@ function pintarVariavel(){
     var mov = r.saida && r.saida <= fim ? 'dem' : noMes(r.admissao) ? 'adm' : trocou || outra.length ? 'tro' : '';   // demissão = vermelho, admissão = verde, transferência = amarelo, no nome, nos pontos e no %
     return '<tr class="fat-sub' + (a ? '' : ' pg-fora') + (mov ? ' pg-' + mov : '') + '"><th scope="row"><span class="gp-nome' + (mov ? ' tx-' + mov : '') + '" tabindex="0" data-dica="' + escH(dica) + '">' + escH(r.nome) + '</span></th>' +
       '<td class="c">' + (a && !so(c) ? n0(a.ptP) : '') + '</td><td class="c pg-fim">' + (a ? Math.round(a.prop * 100) + '%' : '') + '</td>' + cels(r.unidade, function(m, k){ var x = por[m][ch]; return x ? x[k] : null; }, r) + '</tr>'; };
-  var larg = 136 + 50 + 44 + ms.length * 316 + (pen ? 230 : 0);
+  var larg = 136 + 50 + 44 + ms.length * PG_LARG + (pen ? 230 : 0);
   var botoes = function(i){                            // no cabeçalho do primeiro mês, à esquerda: abre mais 12 meses; à direita: volta aos 3 últimos
     return (mais > 0 ? '<button class="btn btn--primary btn--sm pg-mais" id="pg-mais' + i + '" onclick="pgMais(12,' + i + ')">Ver mais</button>' : '') +
       (PG_MAIS && ms.length > PG_MESES ? '<button class="btn btn--primary btn--sm pg-menos" id="pg-menos' + i + '" onclick="pgMais(0,' + i + ')">Esconder</button>' : ''); };
   var junta = window.innerWidth > 767;                // sem pontos e %, o título ocupa as três colunas (no celular só o nome fica fixo)
-  var cab = function(enc, i, nome){ return '<colgroup><col style="width:136px"><col style="width:50px"><col style="width:44px">' + ms.map(function(){ return '<col style="width:72px"><col style="width:70px"><col style="width:74px"><col style="width:100px">'; }).join('') + (pen ? '<col style="width:55px"><col style="width:57px"><col style="width:57px"><col style="width:61px">' : '') + '</colgroup>' +
+  var cab = function(enc, i, nome){ return '<colgroup><col style="width:136px"><col style="width:50px"><col style="width:44px">' + ms.map(function(){ return PG_COLS.map(function(k){ return '<col style="width:' + k[2] + 'px">'; }).join(''); }).join('') + (pen ? '<col style="width:55px"><col style="width:57px"><col style="width:57px"><col style="width:61px">' : '') + '</colgroup>' +
     '<thead><tr' + (enc && !junta ? ' class="pg-vazia"' : '') + '><th class="pg-nome" rowspan="2"' + (enc && junta ? ' colspan="3"' : '') + '>' + (nome != null ? nome : enc ? 'Encargos' : 'Colaborador') + '</th>' + (enc && junta ? '' : '<th class="c" rowspan="2">' + (enc ? '' : 'Pontos') + '</th><th class="c pg-fim" rowspan="2">' + (enc ? '' : '%') + '</th>') +
-      ms.map(function(m, j){ return '<th class="pg-mes pg-fim" colspan="4">' + (j || enc ? '' : botoes(i)) + mesNome(m) + '<small>' + perTxt(M.mes[m]) + (so(m) ? ' · só gorjeta' : '') + '</small></th>'; }).join('') + (pen ? '<th class="pg-mes pg-comp" colspan="4">Comparativo<div><span tabindex="0" data-dica="' + escH(mesNome(c) + ' × ' + mesNome(pen)) + '">Mês anterior</span><span tabindex="0" data-dica="' + escH('Total de ' + mesNome(c) + ' × média mensal dos últimos 12 meses\n' + (ant.length ? 'Meses com dados: ' + ant.map(mesCurto).join(', ') : 'Ainda não há mês anterior com o total')) + '">12 meses</span></div></th>' : '') + '</tr><tr>' +
+      ms.map(function(m, j){ return '<th class="pg-mes pg-fim" colspan="' + PG_COLS.length + '">' + (j || enc ? '' : botoes(i)) + mesNome(m) + '<small>' + perTxt(M.mes[m]) + (so(m) ? ' · só gorjeta' : '') + '</small></th>'; }).join('') + (pen ? '<th class="pg-mes pg-comp" colspan="4">Comparativo<div><span tabindex="0" data-dica="' + escH(mesNome(c) + ' × ' + mesNome(pen)) + '">Mês anterior</span><span tabindex="0" data-dica="' + escH('Total de ' + mesNome(c) + ' × média mensal dos últimos 12 meses\n' + (ant.length ? 'Meses com dados: ' + ant.map(mesCurto).join(', ') : 'Ainda não há mês anterior com o total')) + '">12 meses</span></div></th>' : '') + '</tr><tr>' +
       ms.map(function(){ return PG_COLS.map(function(k){ return '<th class="' + (k[0] === 'variavel' ? 'enc pg-tot pg-fim' : '') + '">' + (enc && k[0] === 'variavel' ? 'Total' : k[1]) + '</th>'; }).join(''); }).join('') + (pen ? '<th class="pg-pct">Gorjeta</th><th class="pg-pct">Prêmio</th><th class="enc pg-fim">Total</th><th class="enc">Total</th>' : '') + '</tr></thead>'; };
   var quadro = function(titulo, enc, corpo, i, nome){ return '<div class="chart-card">' + btnInfo('pgTab') + '<div class="chart-title' + (enc && nome == null ? ' pg-leve' : '') + '">' + escH(titulo) + '</div><div class="tbl-scroll"><table class="fat-comp" style="min-width:' + larg + 'px">' + cab(enc, i, nome) + '<tbody>' + corpo + '</tbody></table></div></div>'; };
   var geral = [];                                      // totais de cada unidade, para o total geral
@@ -3091,26 +3104,26 @@ function pintarVariavel(){
     var g = lista.filter(function(r){ return r.unidade === un; }); if (!g.length) return '';
     var aqui = g.filter(function(r){ return por[c][r.id + '|' + un]; }), fora = g.filter(function(r){ return aqui.indexOf(r) < 0; });
     var motivo = function(r){ return atual[r.id] ? 'Transferidos' : r.saida && r.saida <= fim ? 'Desligados' : 'Fora do mês'; };   // fora do mês = segue na empresa, mas sem conta neste mês
-    var S = function(m, k){ return soma(lin[m][un] || [], function(r){ return r[k]; }); }, pts = function(m){ return (lin[m][un] || []).reduce(function(a, r){ return a + r.ptP; }, 0); };   // total do mês = todos que estavam na unidade naquele mês
+    var S = function(m, k){ var l = lin[m][un] || []; return k === 'feriado' && !temFeriado(l) ? null : soma(l, function(r){ return r[k]; }); }, pts = function(m){ return (lin[m][un] || []).reduce(function(a, r){ return a + r.ptP; }, 0); };   // total do mês = todos que estavam na unidade naquele mês
     var grupo = function(nome){                          // quem não está mais na unidade: uma linha com a soma, que abre a lista de nomes
       var l = fora.filter(function(r){ return motivo(r) === nome; }); if (!l.length) return ''; var id = 'pg-' + nome.charAt(0) + iu, ab = PG_ABERTO[id];
       return linha(un, '<button class="btn-link" id="' + id + '" data-g="' + id + '" aria-expanded="' + !!ab + '" onclick="pgAbrir(this)">' + (ab ? '−' : '+') + ' ' + nome + ' (' + l.length + ')</button>', function(m, k){
-        var x = l.map(function(r){ return por[m][r.id + '|' + un]; }).filter(Boolean); return x.length ? soma(x, function(r){ return r[k]; }) : null; }, 'pg-grupo') + (ab ? l.map(pessoa).join('') : ''); };
-    var enc = function(q){ return function f(m, k){       // FGTS e INSS vigentes no mês, só sobre gorjeta e banco de horas: prêmio e bonificação não têm
-      return k === 'premio' ? 0 : k === 'variavel' ? cent(f(m, 'gorjeta') + f(m, 'bhx')) : cent(S(m, k === 'bhx' ? 'bh' : k) * (M.mes[m][q] || 0) / 100); }; };
-    var fgts = enc('fgts'), inss = enc('inss'), comEnc = function(m, k){ return cent(S(m, k) + fgts(m, k) + inss(m, k)); };
+        var x = l.map(function(r){ return por[m][r.id + '|' + un]; }).filter(Boolean); return x.length && !(k === 'feriado' && !temFeriado(x)) ? soma(x, function(r){ return r[k]; }) : null; }, 'pg-grupo') + (ab ? l.map(pessoa).join('') : ''); };
+    var enc = function(q){ return function f(m, k){       // FGTS e INSS vigentes no mês, só sobre gorjeta e banco de horas: prêmio e bonificação não têm; o feriado fica em branco, porque está fora do total
+      return k === 'feriado' ? null : k === 'premio' ? 0 : k === 'variavel' ? cent(f(m, 'gorjeta') + f(m, 'bhx')) : cent(S(m, k === 'bhx' ? 'bh' : k) * (M.mes[m][q] || 0) / 100); }; };
+    var fgts = enc('fgts'), inss = enc('inss'), comEnc = function(m, k){ return k === 'feriado' ? null : cent(S(m, k) + fgts(m, k) + inss(m, k)); };
     geral.push({ S: S, comEnc: comEnc });
     return quadro(un, false, aqui.map(pessoa).join('') + grupo('Transferidos') + grupo('Fora do mês') + grupo('Desligados') + linha(un, 'Total', S, 'pg-soma', so(c) ? '' : n0(pts(c))) +
-        linha(un, 'Média por ponto', function(m, k){ var p = pts(m); return k === 'bhx' ? null : p ? cent(S(m, k) / p) : 0; }), iu) +
+        linha(un, 'Média por ponto', function(m, k){ var p = pts(m); return k === 'bhx' || k === 'feriado' ? null : p ? cent(S(m, k) / p) : 0; }), iu) +
       quadro('Encargos', true, linha(un, 'FGTS', fgts) + linha(un, 'INSS', inss) +
         linha(un, 'Total com encargos', comEnc, 'pg-forte')); }).join('');
-  var somaUn = function(q){ return function(m, k){ return soma(geral, function(u){ return u[q](m, k); }); }; };
+  var somaUn = function(q){ return function(m, k){ var l = geral.map(function(u){ return u[q](m, k); }); return l.every(function(v){ return v == null; }) ? null : soma(l, function(v){ return v; }); }; };
   if (geral.length > 1) quadros += quadro('Geral das unidades', true, linha('', 'Total', somaUn('S'), 'pg-soma') + linha('', 'Total com encargos', somaUn('comEnc'), 'pg-forte'), null, '');   // com uma unidade só, repetiria o quadro dela
   var e = document.querySelector('#pg-tab .tbl-scroll'), x0 = e ? e.scrollLeft : 0, vista = c + '|' + window.innerWidth + '|' + ms.length;
   $('pg-tab').innerHTML = quadros ? quadros : '<div class="chart-card"><div class="status-empty">Ninguém neste filtro</div></div>';
   var rol = [].slice.call(document.querySelectorAll('#pg-tab .tbl-scroll'));
   var eram = _pgVista.split('|')[0] === c ? +_pgVista.split('|')[2] : 0;
-  if (rol[0] && vista !== _pgVista) x0 = eram && ms.length > eram ? (ms.length - eram - 1) * 316 + (window.innerWidth > 767 ? 0 : 94) : window.innerWidth > 767 ? rol[0].scrollWidth : 0;   // ao abrir ou trocar de mês, o mais recente à vista; ao expandir, o primeiro mês revelado
+  if (rol[0] && vista !== _pgVista) x0 = eram && ms.length > eram ? (ms.length - eram - 1) * PG_LARG + (window.innerWidth > 767 ? 0 : 94) : window.innerWidth > 767 ? rol[0].scrollWidth : 0;   // ao abrir ou trocar de mês, o mais recente à vista; ao expandir, o primeiro mês revelado
   rol.forEach(function(e){ e.scrollLeft = x0; e.addEventListener('scroll', function(){ rol.forEach(function(o){ if (o !== e && o.scrollLeft !== e.scrollLeft) o.scrollLeft = e.scrollLeft; }); }); });   // os quadros rolam juntos
   _pgVista = vista;
 }
@@ -3267,7 +3280,7 @@ var INFO = {
   gorValores: ['Valores distribuídos', 'Valores em reais. Nome em verde = admissão no período; em vermelho = demissão; em amarelo = transferência. Valor do dia = pontos da pessoa na apuração × valor do ponto do dia. Traço = não recebeu nesse dia. Provisão = a parte da pessoa na gorjeta adiantada na mudança de período; quando há desconto, ele já saiu dos dias. Total recebido = gorjeta paga no mês ou, em mês aberto, a soma dos dias até agora com a provisão. Em mês pago, a parte da pessoa pode diferir da soma, por exemplo quando a rescisão de quem saiu foi redistribuída; o aviso aparece acima da tabela. 13º = total recebido ÷ 12. 1/3 férias = total recebido ÷ 36. FGTS (8%) e INSS (26,8%) incidem sobre total recebido + 13º + 1/3 férias. Total com encargos = soma de tudo.'],
   pgTab: ['Prêmio + Gorjeta', 'Valores em reais, nas 3 últimas competências até a escolhida no filtro; "Ver mais", no primeiro mês, abre o histórico. O comparativo usa os dois últimos meses e, na última coluna, a média mensal dos 12 anteriores.',
     [['gray', 'Pontos e %', 'Pontos do prêmio e parte do mês em que a pessoa participou'], ['gray', 'Gorjeta e Prêmio', 'O total recebido de cada pessoa nas abas Gorjeta e Premiação, no mesmo mês'], ['gray', 'Só gorjeta', 'O prêmio e o banco de horas daquele mês ainda não estão no banco de dados: ficam em branco e fora do comparativo'],
-     ['gray', 'BCH', 'Banco de horas e bonificação', function(){ return !comBH(); }], ['gray', 'BCH', 'Banco de horas e bonificação. Toque na célula para informar quantas horas pagar no mês. O valor fica sublinhado e pode mudar até o envio à contabilidade', comBH], ['gray', 'Cor na BCH', 'Saldo de horas: verde claro é positivo e vermelho claro é negativo', comSaldo], ['gray', 'Encargos', 'FGTS e INSS do mês, só sobre gorjeta e banco de horas'], ['gray', 'Transferidos', 'Estão em outra unidade. Quem trocou no meio do período aparece nas duas, com os dias de cada uma'],
+     ['gray', 'BCH', 'Banco de horas e bonificação', function(){ return !comBH(); }], ['gray', 'BCH', 'Banco de horas e bonificação. Toque na célula para informar quantas horas pagar no mês. O valor fica sublinhado e pode mudar até o envio à contabilidade', comBH], ['gray', 'Cor na BCH', 'Saldo de horas: verde claro é positivo e vermelho claro é negativo', comSaldo], ['gray', 'Feriado', 'Feriado trabalhado e pago na folha. Não soma no Total recebido nem nos encargos. Toque no valor para ver as horas. Em branco no mês que ainda não tem esse dado'], ['gray', 'Encargos', 'FGTS e INSS do mês, só sobre gorjeta e banco de horas'], ['gray', 'Transferidos', 'Estão em outra unidade. Quem trocou no meio do período aparece nas duas, com os dias de cada uma'],
      ['gray', 'Fora do mês', 'Seguem na empresa, mas não entraram na conta, como em afastamento ou cargo sem pontos'], ['gray', 'Traço', 'Sem valor ou sem mês para comparar'],
      ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão: perde o prêmio do mês'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   preApur: ['Apuração do prêmio', 'Valores em reais. Prêmio cheio = pontos × valor do ponto. Total recebido = (prêmio cheio + super meta − total de descontos) × % dias + acréscimo. Cada meta é tudo ou nada.',
@@ -3905,6 +3918,137 @@ function exportarCSV(){
   var csv = '\ufeff' + cols.map(function(c){ return cel(c[1]); }).join(';') + '\r\n' + (doBanco() === FECB ? filtradas(M.pessoas) : M.pessoas).map(function(r){ return cols.map(function(c){ return cel(c[0] === 'status' ? STATUS[r.status][1] : r[c[0]]); }).join(';'); }).join('\r\n');
   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'fechamento-' + FECB.comp + '.csv';
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+}
+
+/* Excel do Fechamento: a foto do mês para baixar. Só lê, e lê de novo na hora: nada do que está na memória entra no arquivo.
+   Até dezembro/2026, todos os meses (é histórico); de janeiro/2027 em diante, só mês fechado */
+var SEM_EXCEL = 'Você não tem permissão para baixar este arquivo. É preciso ver os valores da folha e as abas Faturamento, Gorjeta e Prêmio + Gorjeta.';
+function podeExcel(l){ return ['faturamento', 'gorjeta', 'premio-gorjeta'].every(function(t){ return getComputedStyle($('tab-' + t)).display !== 'none'; }) && l.every(function(x){ return x.ve_valores === true; }); }   // o portal esconde a aba de quem não pode ver
+function mesNoExcel(m){ return m.competencia < PRE_INI || !!m.fechada; }
+function abrirExcel(){
+  if (!podeExcel([])) { avisar(SEM_EXCEL); return; }
+  comLoading(rpcFolha('folha_faturamento')).then(function(x){
+    if (!podeExcel([x])) { avisar(SEM_EXCEL); return; }
+    opcoes('ex-mes', x.meses.filter(mesNoExcel).reverse().map(function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + perTxt(m) + ')']; })); openModal('ov-excel');
+  }).catch(function(e){ console.error(e); avisar('Não foi possível abrir. ' + (e && e.message || 'Tente de novo.')); });
+}
+function carregarExcelJS(){                            // o SheetJS não grava cor nem fonte. A assinatura garante que o arquivo é o oficial
+  return new Promise(function(ok, falha){
+    if (window.ExcelJS) { ok(); return; }
+    var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.crossOrigin = 'anonymous';
+    sc.integrity = 'sha512-dlPw+ytv/6JyepmelABrgeYgHI0O+frEwgfnPdXDTOIZz+eDgfW07QXG02/O8COfivBdGNINy+Vex+lYmJ5rxw==';
+    sc.onload = function(){ ok(); }; sc.onerror = function(){ sc.remove(); falha(new Error('O Excel não carregou. Confira a internet e tente de novo.')); }; document.head.appendChild(sc);
+  });
+}
+function baixarExcel(b){                               // se uma leitura falhar, nada é baixado
+  var c = $('ex-mes').value, ger = modalGer('ov-excel'); showModalError('ex-erro', ''); setBtnLoading(b, true, 'Baixando…');
+  Promise.all([rpcFolha('folha_faturamento'), rpcFolha('folha_gorjeta', { p_competencia: c }), rpcFolha('folha_premio_gorjeta', { p_competencia: c, p_meses: 1 }), carregarExcelJS()]).then(function(r){
+    if (!podeExcel(r.slice(0, 3))) throw new Error(SEM_EXCEL);
+    if (!r[0].meses.some(function(m){ return m.competencia === c && mesNoExcel(m); })) throw new Error(mesNome(c) + ' não está fechado.');
+    return montarExcelFechamento(window.ExcelJS, c, r[0], r[1], r[2]).xlsx.writeBuffer();
+  }).then(function(x){
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([x], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = 'Fechamento ' + c + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+    setBtnLoading(b, false); if (modalVivo('ov-excel', ger)) closeModal('ov-excel');
+  }).catch(function(e){ console.error(e); setBtnLoading(b, false); var t = 'Não foi possível baixar. ' + (e && e.message || 'Tente de novo.'); if (modalVivo('ov-excel', ger)) showModalError('ex-erro', t); else avisar(t); });
+}
+/* Monta o arquivo: 3 abas com a foto de Faturamento, Gorjeta e Prêmio + Gorjeta, com a aparência da planilha de gorjeta do RH (cores, fontes, bordas e formatos são dela). Toda aba começa direto no cabeçalho.
+   Não faz conta nova: usa apurarGor, encargos, lerPg, cent, soma, mesAntes, variacao, UNIDADES, LOJAS_GORJETA, LOJAS_FAT, FAT_LINHAS e AUSENCIAS da própria página Folha.
+   Entrada: as respostas de folha_faturamento, folha_gorjeta (do mês) e folha_premio_gorjeta (do mês, p_meses 1). Saída: um Workbook do ExcelJS. Se uma coluna mudar na tela, mudar aqui também. */
+function montarExcelFechamento(ExcelJS, c, fat, gor, pg){
+  var wb = new ExcelJS.Workbook(), mes = c.slice(5) + '/' + c.slice(0, 4), dm = function(d){ return d.slice(8) + '/' + d.slice(5, 7); };
+  // cores da planilha original
+  var AZUL = 'B7DEE8', AZUL2 = 'DAEEF3', LILAS = 'E4DFEC', AMARELO = 'FFFF00', CREME = 'FFFF99', VERDE = '00B050', MARINHO = '16365C', NOITE = '0F243E', CINZA = 'D9D9D9', AREIA = 'C4BD97', AREIA2 = 'DDD9C4', BRANCO = 'FFFFFF';
+  var MOV = { adm: '11980A', dem: 'CB2B2B', tro: 'FFC000' }, AUS = { A: '0955ED', F: 'E22600', S: 'E22600', L: AMARELO, AF: AMARELO, FO: CINZA }, ESCURO = { '11980A': 1, 'CB2B2B': 1, '0955ED': 1, 'E22600': 1, '16365C': 1, '0F243E': 1 };
+  var DIN = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-', INT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@_-', RS = '[$R$-416] #,##0.00;[Red]\\-[$R$-416] #,##0.00', DATA = 'dd/mm/yyyy';
+  var dt = function(s){ return s ? new Date(s + 'T00:00:00Z') : null; }, M_ = 'medium', T_ = 'thin', H_ = 'hair', alto = function(s){ return String(s == null ? '' : s).toLocaleUpperCase('pt-BR'); };
+  // estilo de uma célula: f = [fonte, tamanho, negrito, cor], bg = fundo, b = bordas [esquerda, direita, cima, baixo], h = alinhamento, n = formato
+  var est = function(cel, o){ var bg = o.bg, f = o.f; cel.font = { name: f[0], size: f[1], bold: !!f[2], color: { argb: 'FF' + (f[3] || (ESCURO[bg] ? BRANCO : '000000')) } };
+    if (bg) cel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + bg } };
+    var b = {}; ['left', 'right', 'top', 'bottom'].forEach(function(k, i){ if (o.b && o.b[i]) b[k] = { style: o.b[i], color: { argb: 'FF000000' } }; }); cel.border = b;
+    cel.alignment = { horizontal: o.h || 'center', vertical: 'middle', wrapText: !!o.w }; if (o.n) cel.numFmt = o.n; };
+  var faixa = function(ws, l1, c1, l2, c2, v, o){ for (var l = l1; l <= l2; l++) for (var k = c1; k <= c2; k++) est(ws.getCell(l, k), o); if (l1 !== l2 || c1 !== c2) ws.mergeCells(l1, c1, l2, c2); ws.getCell(l1, c1).value = v; };
+  var pag = function(ws, nCab, fixas, zoom){ ws.views = [{ state: 'frozen', xSplit: fixas, ySplit: nCab, zoomScale: zoom, showGridLines: false }]; ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:' + nCab }; };
+  var ptN = function(v){ return Number.isInteger(v) ? '#,##0' : '#,##0.0'; };
+  var cabe = function(ws){ [2, 3, 5].forEach(function(k){ var n = 0, col = ws.getColumn(k); col.eachCell(function(x){ n = Math.max(n, String(x.value || '').length); }); if (n + 2 > col.width) col.width = n + 2; }); };   // nome, cargo e departamento compridos: a coluna cresce para não cortar o texto
+
+  // 1. Faturamento: indicadores na ordem do painel; por unidade, o mês, o anterior e a diferença
+  var ws = wb.addWorksheet('Faturamento'), ant = mesAntes(c), A14 = ['Arial', 12], A14B = ['Arial', 12, 1], per = function(m){ var x = fat.meses.filter(function(q){ return q.competencia === m; })[0]; return x ? '\n' + dm(x.inicio) + ' a ' + dm(x.fim) : ''; };
+  var num = function(m, l){ return fat.numeros.filter(function(x){ return x.competencia === m && x.unidade === l; })[0] || {}; }, lojas = LOJAS_FAT.filter(function(l){ return num(c, l).unidade; }), curto = function(m){ return m.slice(5) + '/' + m.slice(0, 4); };
+  faixa(ws, 1, 1, 2, 1, 'INDICADOR', { f: A14B, bg: CINZA, b: [M_, M_, M_, M_] }); ws.getColumn(1).width = 34;
+  lojas.forEach(function(l, i){ var k = 2 + i * 3; faixa(ws, 1, k, 1, k + 2, alto(l), { f: A14B, bg: BRANCO, b: [M_, M_, M_, M_] });
+    [['TOTAL CAIXA ' + curto(c) + per(c), 24], ['MÊS ANTERIOR ' + curto(ant) + per(ant), 28], ['DIF.', 11]].forEach(function(t, j){ ws.getCell(2, k + j).value = t[0]; est(ws.getCell(2, k + j), { f: A14B, bg: CINZA, b: [M_, M_, M_, M_], w: 1 }); ws.getColumn(k + j).width = t[1]; }); });
+  FAT_LINHAS.forEach(function(q, i){ var k = q[0], r = 3 + i, fim = i === FAT_LINHAS.length - 1, am = k === 'total', b = [M_, M_, H_, fim ? M_ : H_], n = k === 'pedidos' ? '#,##0' : RS, pc = function(x){ return Number.isInteger(x) ? '0%' : '0.0#%'; };
+    ws.getCell(r, 1).value = q[1]; est(ws.getCell(r, 1), { f: A14B, bg: am ? AMARELO : CINZA, b: b }); ws.getRow(r).height = am ? 22.5 : 18;
+    lojas.forEach(function(l, j){ var v = [num(c, l)[k], num(ant, l)[k]].map(function(x){ return x == null ? null : Number(x); }), d = k === 'retencao' || v[0] == null || v[1] == null ? null : variacao(v[0], v[1]);
+      [v[0], v[1], d].forEach(function(x, t){ var cel = ws.getCell(r, 2 + j * 3 + t), pct = t === 2 || k === 'retencao'; cel.value = x == null ? null : pct ? x / 100 : x; est(cel, { f: am ? A14B : A14, bg: am ? AMARELO : BRANCO, b: b, n: t === 2 ? '0.0%' : pct ? pc(x) : n }); }); }); });
+  ws.getRow(1).height = 20; ws.getRow(2).height = 34; pag(ws, 2, 1, 100);
+
+  // 2. Gorjeta: uma linha por pessoa, com os pontos e o valor de cada dia; no fim de cada unidade, os totais e o dia a dia (serviço, retenção, a distribuir, valor do ponto)
+  ws = wb.addWorksheet('Gorjeta'); var M = apurarGor(gor), D = M.datas, nD = D.length, comProv = M.pessoas.some(function(r){ return r.prov; }) || LOJAS_GORJETA.some(function(l){ return M.lojas[l].prov; });
+  var G8 = ['Garamond', 8], G9 = ['Garamond', 9], G10 = ['Garamond', 10], G10B = ['Garamond', 10, 1], A10 = ['Arial', 10], A8B = ['Arial', 8, 1], SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  var base = [['COD', 8], ['COLABORADOR', 42], ['CARGO', 29], ['UNIDADE', 12], ['DEPARTAMENTO', 20], ['ADMISSÃO', 13], ['DEMISSÃO', 13], ['BASE PONTOS', 11]], P0 = base.length, V0 = P0 + nD, F0 = V0 + nD + (comProv ? 1 : 0), nC = F0 + 6, CAB = { f: G10B, bg: BRANCO, b: [M_, M_, M_, M_], w: 1 };
+  base.forEach(function(x, i){ faixa(ws, 1, i + 1, 3, i + 1, x[0], CAB); ws.getColumn(i + 1).width = x[1]; });
+  faixa(ws, 1, P0 + 1, 1, V0, 'PONTOS NO DIA', { f: ['Garamond', 11, 1, 'FF0000'], bg: CREME, b: [M_, M_, M_, M_] }); faixa(ws, 1, V0 + 1, 1, V0 + nD, 'VALORES PAGOS POR DIA', { f: ['Garamond', 16, 1], bg: CREME, b: [M_, M_, M_, M_] });
+  D.forEach(function(d, i){ [[P0, ['Garamond', 10, 1, 'FF0000'], CREME, 7.5], [V0, G10B, BRANCO, 10.8]].forEach(function(q){ var k = q[0] + 1 + i, b = [i ? T_ : M_, i === nD - 1 ? M_ : T_, M_, M_]; ws.getColumn(k).width = q[3];
+    ws.getCell(2, k).value = dt(d); est(ws.getCell(2, k), { f: q[1], bg: q[2], b: b, n: '[$-416]d\\-mmm' }); ws.getCell(3, k).value = SEM[dt(d).getUTCDay()]; est(ws.getCell(3, k), { f: A10, bg: BRANCO, b: b }); }); });
+  if (comProv) { faixa(ws, 1, F0, 3, F0, 'PROVISÃO LÍQUIDA', CAB); ws.getColumn(F0).width = 12; }
+  faixa(ws, 1, F0 + 1, 3, F0 + 1, 'TOTAL RECEBIDO', CAB); ws.getColumn(F0 + 1).width = 14;
+  ['13º\n(1/12)', '1/3 FÉRIAS\n(1/36)', 'FGTS\n(8%)', 'INSS\n(26,8%)', 'TOTAL COM\nENCARGOS'].forEach(function(t, i){ faixa(ws, 1, F0 + 2 + i, 3, F0 + 2 + i, t, { f: A8B, bg: MARINHO, b: [M_, M_, M_, M_], w: 1 }); ws.getColumn(F0 + 2 + i).width = 14.5; });
+  ws.getRow(1).height = 24; ws.getRow(2).height = ws.getRow(3).height = 13.5;
+  var noMes = function(d){ return d && d >= D[0] && d <= D[nD - 1]; }, ENC = ['gorjeta', 'dec', 'ferias', 'fgts', 'inss', 'total'], lin = 3;
+  var lado = function(i, n){ return [i ? T_ : M_, i === n - 1 ? M_ : T_]; };
+  LOJAS_GORJETA.forEach(function(l){
+    var L = M.lojas[l], gente = M.pessoas.filter(function(r){ return r.unidade === l; }), deptos = []; gente.forEach(function(r){ if (deptos.indexOf(r.depto) < 0) deptos.push(r.depto); });
+    deptos.forEach(function(x){ gente.filter(function(r){ return r.depto === x; }).sort(function(a, b){ return b.ptG - a.ptG || a.nome.localeCompare(b.nome, 'pt-BR'); }).forEach(function(r, ordem){
+      var trocou = D.some(function(d, i){ var a = r.sit[D[i - 1]], b = r.sit[d]; return i && (a === 'tro') !== (b === 'tro') && !/adm|dem/.test(a + b); }), e = encargos(r.gorjeta), row = ws.getRow(++lin), cima = ordem ? T_ : M_, mov = MOV[noMes(r.saida) ? 'dem' : noMes(r.admissao) ? 'adm' : trocou ? 'tro' : ''];   // traço forte onde muda o departamento
+      row.height = 15.75;
+      [r.id, alto(r.nome), alto(r.cargo), alto(l), alto(x), dt(r.admissao), dt(r.saida), r.ptG].forEach(function(v, i){ var cel = row.getCell(i + 1); cel.value = v;
+        est(cel, { f: i === 7 ? ['Garamond', 12, 1] : i ? G8 : G9, bg: i === 0 ? LILAS : i === 1 && mov || AZUL, b: [i ? T_ : M_, i === 7 ? M_ : T_, cima, T_], n: i === 7 ? ptN(v) : i > 4 ? DATA : null }); });
+      D.forEach(function(d, i){ var s = r.sit[d], fora = { adm: 'AD', dem: 'D', tro: 'T' }[s], aus = !r.pts[d] && AUSENCIAS[s], cel = row.getCell(P0 + 1 + i), b = lado(i, nD).concat([cima, T_]);
+        cel.value = fora || (aus ? s : r.pts[d]); est(cel, { f: G10, bg: fora ? MOV[s] : aus ? AUS[s] : AZUL, b: b, n: fora || aus ? null : ptN(r.pts[d]) });
+        cel = row.getCell(V0 + 1 + i); cel.value = r.porDia[d] != null ? r.porDia[d] : 0; est(cel, { f: G10, bg: BRANCO, b: b, n: INT }); });
+      if (comProv) { row.getCell(F0).value = r.prov || 0; est(row.getCell(F0), { f: G10, bg: BRANCO, b: [M_, M_, cima, T_], n: DIN }); }
+      ENC.forEach(function(k, i){ var cel = row.getCell(F0 + 1 + i); cel.value = e[k]; est(cel, { f: i ? A10 : G10B, bg: BRANCO, b: [M_, M_, cima, T_], n: DIN }); }); }); });
+    if (!gente.length && !Object.keys(L.porDia).length) return;
+    // linha de resumo: rótulo nas colunas fixas, o que houver em cada dia e no fim
+    var resumo = function(t, o, pontos, dias, fim, prov){ var row = ws.getRow(++lin); row.height = 15.75; var ob = function(b, n, h){ return { f: o.f, bg: o.bg, b: b.concat([o.cima, o.baixo]), n: n, h: h }; };
+      for (var i = 1; i <= P0; i++) est(row.getCell(i), ob([i === 1 ? M_ : null, i === P0 ? M_ : null], '#,##0.##'.replace('.##', ''), i === 2 ? 'left' : 'center')); row.getCell(2).value = t; row.getCell(4).value = alto(l);
+      if (pontos) { row.getCell(P0).value = pontos.base; row.getCell(P0).numFmt = ptN(pontos.base); }
+      D.forEach(function(d, i){ var a = row.getCell(P0 + 1 + i), v = row.getCell(V0 + 1 + i); est(a, ob(lado(i, nD), pontos ? ptN(pontos.dia[i]) : null)); if (pontos) a.value = pontos.dia[i]; est(v, ob(lado(i, nD), DIN)); if (dias[i] != null) v.value = dias[i]; });
+      if (comProv) { est(row.getCell(F0), ob([M_, M_], DIN)); if (prov != null) row.getCell(F0).value = prov; }
+      for (i = 0; i < 6; i++) { est(row.getCell(F0 + 1 + i), ob([M_, M_], DIN)); if (fim[i] != null) row.getCell(F0 + 1 + i).value = fim[i]; } };
+    if (gente.length) { var enc = gente.map(function(r){ return encargos(r.gorjeta); });
+      resumo('TOTAL', { f: G10B, bg: BRANCO, cima: M_, baixo: M_ }, { base: gente.reduce(function(a, r){ return a + r.ptG; }, 0), dia: D.map(function(d){ return gente.reduce(function(a, r){ return a + r.pts[d]; }, 0); }) },
+        D.map(function(d){ return gente.some(function(r){ return r.porDia[d] != null; }) ? gente.reduce(function(a, r){ return a + (r.porDia[d] || 0); }, 0) : null; }), ENC.map(function(k){ return soma(enc, function(e){ return e[k]; }); }), comProv ? soma(gente, function(r){ return r.prov; }) : null); }
+    var qs = [['servico', 'VALOR DO SERVIÇO', AZUL], ['retido', 'RETENÇÃO', BRANCO, 'FF0000']].concat(L.repLiq ? [['repique', 'REPIQUE LÍQUIDO', BRANCO]] : [], [['distribuir', 'TOTAL A DISTRIBUIR', BRANCO], ['ponto', 'VALOR DO PONTO', AREIA2]]);
+    qs.forEach(function(q, i){ var v = D.concat(comProv ? ['prov'] : []).map(function(d){ var pv = d === 'prov', x = pv ? L.prov : L.porDia[d]; if (!x) return null; var rep = pv ? 0 : L.repPonto * x.pontos;
+        return { servico: x.bruto, retido: L.ret == null ? null : x.retido, repique: pv ? null : rep, distribuir: L.ret == null ? null : x.liquido + rep, ponto: x.pontos && L.ret != null ? x.valorPonto + (pv ? 0 : L.repPonto) : null }[q[0]]; });
+      resumo(q[1], { f: ['Garamond', 10, 1, q[3]], bg: q[2], cima: T_, baixo: i === qs.length - 1 ? M_ : T_ }, null, v, [v.some(function(x){ return x != null; }) ? v.reduce(function(a, b){ return a + (b || 0); }, 0) : null], v[nD]); }); });
+  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: lin, column: P0 } }; cabe(ws); pag(ws, 3, 2, 85);
+
+  // 3. Prêmio + Gorjeta: uma linha por pessoa; no fim de cada unidade, total, média por ponto e encargos; no fim, o geral
+  ws = wb.addWorksheet('Prêmio + Gorjeta'); var G = lerPg(pg, false), gm = G.mes[c], linhas = G.por[c], fer = temFeriado(linhas), K = ['gorjeta', 'premio', 'bhx'].concat(fer ? 'feriado' : [], 'variavel'), nK = K.length, so = !gm.completo, geral = [K.map(function(){ return 0; }), K.map(function(){ return 0; })], C8 = ['Calibri', 9], C8B = ['Calibri', 9, 1], C8C = ['Calibri', 9, 1, 'F2F2F2'];
+  var fix = [['MT', 8], ['COLABORADOR', 38], ['CARGO', 29], ['UNIDADE', 17], ['DEPARTAMENTO', 15], ['ADMISSÃO', 11], ['DEMISSÃO', 11], ['PONTOS', 9], ['%', 7]], X0 = fix.length, bv = K.map(function(k, i){ return [i ? T_ : M_, i === nK - 1 ? M_ : T_]; }); lin = 3;   // o feriado só vira coluna no mês que tem esse dado
+  fix.forEach(function(x, i){ faixa(ws, 1, i + 1, 3, i + 1, x[0], { f: C8B, bg: VERDE, b: [i ? T_ : M_, i === X0 - 1 ? M_ : T_, M_, M_] }); ws.getColumn(i + 1).width = x[1]; });
+  faixa(ws, 1, X0 + 1, 1, X0 + nK, 'TOTAL ' + mes, { f: C8B, b: [M_, M_, M_, M_] });
+  [[dm(gm.inicio) + ' a ' + dm(gm.fim), 'Gorjeta', BRANCO], ['PRÊMIO ' + c.slice(5) + '/' + c.slice(2, 4), 'Prêmio', AMARELO], ['BCH', null, AMARELO]].concat(fer ? [['FERIADO', null, AMARELO]] : []).forEach(function(x, i){ ws.getCell(2, X0 + 1 + i).value = x[0]; est(ws.getCell(2, X0 + 1 + i), { f: C8B, bg: AZUL2, b: bv[i].concat([M_, M_]) }); ws.getCell(3, X0 + 1 + i).value = x[1]; est(ws.getCell(3, X0 + 1 + i), { f: C8B, bg: x[2], b: bv[i].concat([M_, M_]) }); ws.getColumn(X0 + 1 + i).width = 14; });
+  faixa(ws, 2, X0 + nK, 3, X0 + nK, 'TOTAL RECEBIDO', { f: C8C, bg: NOITE, b: [T_, M_, M_, M_] }); ws.getColumn(X0 + nK).width = 16; ws.getRow(3).height = 18;
+  var poe = function(row, v, o){ K.forEach(function(k, i){ var x = v(k), cel = row.getCell(X0 + 1 + i); est(cel, { f: o.f || (i === nK - 1 ? C8B : C8), bg: o.bg, b: bv[i].concat([o.cima || T_, o.baixo || T_]), n: DIN }); if (x != null && !(so && k !== 'gorjeta')) cel.value = x; }); };
+  var rotulo = function(t, un, o, p){ var row = ws.getRow(++lin); for (var i = 1; i <= X0; i++) est(row.getCell(i), { f: C8B, bg: BRANCO, b: [i === 1 ? M_ : null, i === X0 ? M_ : null, o.cima, o.baixo], h: i === 2 ? 'left' : 'center' }); row.getCell(2).value = t; row.getCell(4).value = alto(un); if (p != null) { row.getCell(8).value = p; row.getCell(8).numFmt = ptN(p); } return row; };
+  UNIDADES.concat(linhas.map(function(r){ return r.unidade; }).filter(function(u, i, a){ return UNIDADES.indexOf(u) < 0 && a.indexOf(u) === i; })).forEach(function(un){
+    var g = linhas.filter(function(r){ return r.unidade === un; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }); if (!g.length) return;
+    g.forEach(function(r){ var row = ws.getRow(++lin), dentro = function(d){ return d && d >= gm.inicio && d <= gm.fim; }, tro = G.trocas.some(function(t){ return t.matricula === r.id && dentro(t.data); }) || linhas.some(function(q){ return q.id === r.id && q.unidade !== un; }), mov = MOV[r.saida && r.saida <= gm.fim ? 'dem' : dentro(r.admissao) ? 'adm' : tro ? 'tro' : ''];
+      [r.id, alto(r.nome), alto(r.cargo), alto(un), alto(r.depto), dt(r.admissao), dt(r.saida), so ? null : r.ptP, Math.round(r.prop * 100) / 100].forEach(function(v, i){ var cel = row.getCell(i + 1); cel.value = v;
+        est(cel, { f: C8, bg: mov, b: [i ? T_ : M_, i === X0 - 1 ? M_ : T_, T_, T_], h: i === 1 || i === 2 ? 'left' : 'center', n: i === 8 ? '0%' : i === 7 ? ptN(v || 0) : i === 5 || i === 6 ? DATA : null }); });
+      poe(row, function(k){ return r[k]; }, {}); });
+    var S = function(k){ return soma(g, function(r){ return r[k]; }); }, pts = g.reduce(function(a, r){ return a + r.ptP; }, 0);
+    var enc = function(q){ return function f(k){ return k === 'feriado' ? null : k === 'premio' ? 0 : k === 'variavel' ? cent(f('gorjeta') + f('bhx')) : cent(S(k === 'bhx' ? 'bh' : k) * (gm[q] || 0) / 100); }; }, fgts = enc('fgts'), inss = enc('inss'), com = function(k){ return k === 'feriado' ? null : cent(S(k) + fgts(k) + inss(k)); };
+    [['TOTAL', S, { f: C8C, bg: NOITE, cima: M_, baixo: T_ }, so ? null : pts], ['MÉDIA POR PONTO', function(k){ return k === 'bhx' || k === 'feriado' ? null : pts ? cent(S(k) / pts) : 0; }, { f: C8B, bg: BRANCO }], ['FGTS', fgts, { f: C8, bg: CINZA }], ['INSS', inss, { f: C8, bg: CINZA }], ['TOTAL COM ENCARGOS', com, { f: C8B, bg: AREIA, baixo: M_ }]].forEach(function(x){ poe(rotulo(x[0], un, { cima: x[2].cima, baixo: x[2].baixo === M_ ? M_ : null }, x[3]), x[1], x[2]); });
+    K.forEach(function(k, i){ geral[0][i] = cent(geral[0][i] + S(k)); geral[1][i] = cent(geral[1][i] + com(k)); }); });
+  ['TOTAL', 'TOTAL COM ENCARGOS'].forEach(function(t, j){ poe(rotulo(t, 'Geral das unidades', { cima: j ? null : M_, baixo: j ? M_ : null }), function(k){ return j && k === 'feriado' ? null : geral[j][K.indexOf(k)]; }, j ? { f: C8B, bg: AREIA, baixo: M_ } : { f: C8C, bg: NOITE, cima: M_ }); });
+  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: lin, column: X0 + nK } }; cabe(ws); pag(ws, 3, 2, 115);
+  return wb;
 }
 
 /* Confirmação no lugar de confirm(): um #ov-confirmar por página, reaproveitado */
