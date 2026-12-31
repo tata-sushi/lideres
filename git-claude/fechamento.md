@@ -163,6 +163,7 @@ Modelo de **pontos** de gorjeta/prêmio já montado no schema `dp_rh`:
   - **PJ fora do Fechamento** (decisão do usuário): quem é PJ na aba Direitos não aparece no Fechamento, nos KPIs nem nos Lançamentos. Nas outras abas nada muda.
   - Na aba Gorjeta, os departamentos vêm sempre em ordem alfabética.
 - [x] **30/12** — **Acréscimo no prêmio** com o "cria" do usuário (`20270204_folha_premio_acrescimo.sql`): valor e motivo lançados à mão, por pessoa, unidade e mês. Entra inteiro no total, mesmo para quem perdeu o prêmio, e vale igual em todas as abas e no arquivo da contabilidade.
+- [x] **31/12** — **Quem recebe prêmio vem da aba Direitos** (diretriz do usuário, `20270209_folha_premio_por_direitos.sql`): Direitos diz quem recebe, e o cargo, quantos pontos. De janeiro/2027 em diante. Quem entra em cargo com ponto é registrado sozinho. Falta a aba Direitos mostrar e mudar o prêmio na tela.
 - [ ] A definir com o usuário: em que meses saem as parcelas que faltam da provisão (2 no Itaim e 4 em Pinheiros); onde lançar a gorjeta paga na rescisão; e se quem está no INSS ou em licença-maternidade fica com o fixo cheio, como hoje.
 - [ ] A planilha também tem, para etapas futuras: 13º e 1/3 de férias sobre gorjeta, encargos, conferências de faltas, VT e plano de saúde, e a folha processada.
 

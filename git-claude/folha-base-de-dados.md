@@ -5,7 +5,7 @@
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
 > **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`); e o acréscimo no prêmio, lançado à mão (`20270204_folha_premio_acrescimo.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
-> **Criado em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`).
+> **Criados em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`) e quem recebe prêmio pela aba Direitos (`20270209_folha_premio_por_direitos.sql`).
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -45,6 +45,7 @@ Regras:
 | Folgas | `dp_rh.escala_dias` | `folga = true`; `Curso` é trabalho |
 | Banco de horas | `dp_rh.ponto_dia` | `bh_final_min` = saldo no fim do dia; `bh_ajustado_min` negativo = baixa. A carga é diária e só relê os últimos 7 dias |
 | Horas do contrato | `dp_rh.colaborador_direitos` | É a aba Direitos do Headcount (`direito = 'contrato'`): 210 ou 150 horas por mês, com data de início e fim. PJ não tem horas |
+| Quem recebe prêmio | `dp_rh.colaborador_direitos` | `direito = 'premio'`, com `detalhes.recebe` verdadeiro ou falso, data de início e fim. O cargo diz só quantos pontos |
 | Feriado trabalhado e pago | `dp_rh.feriados_horas` | `decisao = 'Pagamento'`. O RHID baixa essas horas do mesmo saldo do banco de horas |
 | Acessos | `tata_plus.governanca_abas` | Abas e botões da página já cadastrados |
 
@@ -135,6 +136,11 @@ Começa em **janeiro/2027**. Até dezembro/2026 é histórico, sem regra. Cada m
 - **`fechamento_folha.premio_acrescimos`** ✔ (`20270204`): acréscimo no prêmio, lançado à mão: `competencia`, `matricula`, `unidade`, `valor`, `motivo`. Um por pessoa, unidade e mês, de janeiro/2027 em diante. Sem acréscimo, a linha não existe.
   - **Regra do usuário:** entra inteiro no total, mesmo para quem perdeu o prêmio, sem depender de metas nem de dias. Quem soma é `premio_pessoa()`: por isso já vem no `premio` de todas as abas, no arquivo da contabilidade e na foto do mês. Não somar de novo.
   - Se a pessoa troca de unidade no mês inteiro depois do lançamento, o valor sai da conta e aparece a pendência `Acréscimo fora da conta`. Lançado na unidade nova, o antigo some.
+- **Quem recebe prêmio vem de Direitos** ✔ (diretriz do usuário, `20270209`): `dp_rh.colaborador_direitos`, com `direito = 'premio'` e `detalhes = {"recebe": true}` ou `{"recebe": false}`. O cargo diz só quantos pontos. Vale de janeiro/2027 em diante.
+  - Quem não recebe vem com zero ponto em `equipe_mes()`: sai da Premiação e, se não tiver gorjeta nem lançamento, de Prêmio + Gorjeta. `pessoa_mes` continua com o ponto do cargo.
+  - Vale o registro do último dia da pessoa naquela unidade no mês, para o mês inteiro. Quem ainda não tem registro nesse dia fica como está no cargo; registro que acabou sem outro = não recebe. Mês fechado lê a foto e não muda.
+  - Quem entra em cargo com ponto é registrado sozinho, como quem recebe, pela `rotina_diaria()` (`registrar_direito_premio`). Quem já tem registro não muda.
+  - Para mudar: `hc_direitos_salvar`, com `{matricula, direito: 'premio', inicio, detalhes: {recebe}}`. Fecha o registro aberto e abre outro, como no contrato. A aba Direitos do Headcount ainda não mostra o prêmio: `hc_direitos_listar` já devolve em `premio`, e `hc_direitos_historico(p_matricula, p_direito)` traz o histórico de um direito.
 - **`criar_regra(competencia)`**, chamada pela `rotina_diaria()`: o mês novo copia a regra do anterior, sem as marcações. Janeiro/2027 começou com o valor do ponto de Cargos e Salários, limites 3, 3 e 4 e nenhuma meta: até a regra ser preenchida na página, o prêmio é o cheio.
 - **`premio_pessoa(competencia)`**: a única conta do prêmio, uma linha por pessoa e unidade. As outras abas leem daqui. `equipe_mes()` e `ausencias_mes()` trazem a equipe e as ausências de todas as unidades, com as mesmas regras da gorjeta.
 - **Para as próximas etapas:** `mes_padrao()` (mês que a aba abre), `etapa_aberta(competencia, etapa)` e `exigir_etapa_aberta(competencia, etapa)` (chamar no começo de toda gravação).
