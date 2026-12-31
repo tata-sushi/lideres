@@ -5,7 +5,7 @@
 > **Criada em 23/12/2026:** a Etapa 2 (`20270126_folha_base_do_mes.sql`).
 > **Criada em 29/12/2026:** a Etapa 4, com as funções da aba Premiação (`20270128_folha_premiacao.sql`).
 > **Criadas em 30/12/2026:** a aba Prêmio + Gorjeta e o total da gorjeta por pessoa (`20270129_folha_premio_gorjeta.sql`); a Etapa 5, com a leitura das abas Lançamentos, Fechamento e KPIs (`20270130_folha_lancamentos.sql`); as horas do contrato pela aba Direitos, com o salário proporcional e a janela do banco de horas para todos (`20270131_folha_contrato_e_banco_de_horas.sql`); o histórico da aba Premiação (`20270201_folha_premiacao_historico.sql`), com os indicadores de cada pessoa (`20270202_folha_premiacao_indicadores.sql`); e o fechamento do mês: conferir, concluir etapa e fechar, com a foto do mês e sem os PJ (`20270203_folha_fechar_mes.sql`); e o acréscimo no prêmio, lançado à mão (`20270204_folha_premio_acrescimo.sql`). Faltam a gorjeta paga na rescisão, as parcelas da provisão e o histórico do prêmio, do banco de horas e da bonificação até novembro/2026. Cada parte só roda depois do "cria" do usuário.
-> **Criados em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`), quem recebe prêmio pela aba Direitos (`20270209_folha_premio_por_direitos.sql`), as tabelas da aba Evolução (`20270211_folha_evolucao.sql`) e o FGTS e o INSS na aba Gorjeta (`20270212_folha_gorjeta_encargos.sql`).
+> **Criados em 31/12/2026:** o feriado pago na aba Prêmio + Gorjeta (`20270208_folha_feriado_pago.sql`), quem recebe prêmio pela aba Direitos (`20270209_folha_premio_por_direitos.sql`), as tabelas da aba Evolução (`20270211_folha_evolucao.sql`), o FGTS e o INSS na aba Gorjeta (`20270212_folha_gorjeta_encargos.sql`) e o lugar do faturamento de 2018 a 2023 (`20270213_folha_faturamento_anterior.sql`).
 > O repositório é público: **nunca** escrever nomes, CPFs, matrículas, salários ou valores reais em arquivo, migration, teste, commit ou PR.
 
 ## Comando
@@ -71,6 +71,7 @@ Regras:
 - Função interna `competencia_aberta(competencia)`, usada por toda gravação.
 - **Trava pronta para as próximas etapas:** toda tabela com a coluna `competencia` recebe o gatilho `fechamento_folha.travar_mes_fechado()`, por linha e no `truncate`, como em `etapas`. Tabela com a coluna `data` usa `fechamento_folha.travar_dia_fechado()` por linha, que acha o mês com `mes_do_dia(data)`, e a mesma `travar_mes_fechado()` no `truncate`, como em `gorjeta_dia`.
 - Meses cadastrados, todos abertos: de janeiro/2024 a janeiro/2027. Mês fechado não reabre nem aceita linha nova: só fechar os antigos depois de importar e conferir tudo (Etapa 6).
+- **Meses antes de janeiro/2024 (`20270213`):** cabem na tabela, de abril/2018 em diante, mas **só para o faturamento**. Não são mês da folha: `competencia_aberta()` e `gorjeta_lancavel()` respondem falso, as outras tabelas recusam, a rotina diária não mexe e nenhuma tela além da Faturamento mostra. Ficam sempre abertos: a tabela recusa `fechada`, porque fechar um deles travaria a unidade de quem já trabalhava aqui (`travar_lotacao_fechada`). Função nova que listar os meses precisa começar em `'2024-01'`.
 
 ### Etapa 2: histórico de unidade e base do mês (entra com a aba Gorjeta)
 **Decisões do usuário (22/12/2026):** a troca de unidade vem do RHID (`profiles`), que mostra só a situação nova, sem "de → para": ela é identificada comparando o histórico. Os pontos vêm de Cargos e Salários, pelo cargo da pessoa no cadastro. Os pontos **não mudam no meio do mês**.
@@ -91,10 +92,11 @@ Regras:
 - **Dia sem nenhum registro conta como presente**, mesmo no meio de faltas ou de um atestado. Aconteceu em dezembro/2026. Incluir essa pendência na próxima migration.
 
 ### Etapa 3: faturamento e gorjeta
-- **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros ou Poke - Pinheiros), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`, `provisao`. PK nas duas primeiras.
+- **`fechamento_folha.faturamento_mes`** ✔ criada (`20270120_folha_faturamento.sql`): `competencia`, `unidade` (Itaim, Pinheiros, Poke - Pinheiros ou, só nos meses antigos, Mooca), `bruto`, `liquido`, `salao`, `servico`, `repique`, `retencao_pct`, `pedidos`, `provisao`. PK nas duas primeiras.
   - `provisao` (criada direto no banco em 23/12/2026, registrada em `20270126`): adiantamento de gorjeta, antes da retenção. Em novembro/2026, parte do serviço de 16 a 20/11 foi adiantada por causa da mudança de período. Positiva no mês em que foi paga; **negativa nos meses em que é descontada**. O adiantamento não faz parte de nenhum dia: é dividido pelos pontos de quem estava na divisão no último dia do período.
   - **Desconto (regra do usuário, 29/12/2026):** sai em partes iguais de cada dia contabilizado, antes da retenção (`desconto_dia`, `20270127_folha_desconto_por_dia.sql`). É a conta da planilha de dezembro. O valor lançado em `gorjeta_dia` continua o original: o desconto entra só na leitura.
   - **Dezembro/2026 (decisão do usuário):** descontadas 2 das 4 parcelas no Itaim e nenhuma em Pinheiros. Já gravado.
+  - **Meses antes de janeiro/2024:** gravados direto no banco. Pela página, `folha_faturamento_salvar` recusa esses meses e a Mooca.
   - `servico` foi importado em todos os meses. Sem ele, o valor do serviço é a soma de `gorjeta_dia`. Onde os dois diferem, é a soma dos dias que explica o que a equipe recebeu.
   - A Poke não reparte gorjeta: sem serviço, repique e retenção.
   - Serviço + repique, gorjeta dos colaboradores e percentuais não são guardados: saem da conta.
@@ -294,7 +296,7 @@ A permissão `orcamento-pedidos`, sem uso, foi apagada com a Etapa 4.
 - `conferencia`: `pendente`, `conferido` ou `mudou` (o total mudou depois de conferido).
 - `historico[]`: total por mês, unidade e departamento, de janeiro/2027 em diante. Mês fechado sai da foto.
 
-**`folha_faturamento`:** mês em que só existe a retenção copiada não vem em `numeros`, para a aba não abrir em um mês vazio.
+**`folha_faturamento`:** mês em que só existe a retenção copiada não vem em `numeros`, para a aba não abrir em um mês vazio. Os números de antes de janeiro/2024 vêm em `numeros` como os outros; a lista desses meses vem à parte, em `meses_anteriores[]` (`competencia`, `inicio`, `fim`), e não em `meses[]`, para não virarem opção de mês na página.
 
 **O que `folha_gorjeta` devolve desde a Etapa 2** (nada do que já existia mudou de nome):
 - `calculado`: mês com a conta feita aqui, aberto ou já fechado. Falso só nos importados da planilha. Desde a `20270129`, `pessoas[].gorjeta` traz o total também nesse caso, com a sobra de centavos: é o número a mostrar.
