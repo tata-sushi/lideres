@@ -766,6 +766,7 @@ body[data-view="evolucao"] .filters-row { grid-template-columns: repeat(6, 1fr);
 #evo-tab .fat-comp .evo-sel th { box-shadow: inset 4px 0 0 var(--carbon); } #evo-tab .fat-comp .evo-sel th .btn-link { font-weight: 700; }   /* a linha que está no gráfico */
 /* depois do último mês, um vão e o montante de cada ano */
 #evo-tab .fat-comp :is(th, td).evo-vao { width: 14px; padding: 0; background: var(--surface); border-right-color: var(--carbon); border-bottom-color: transparent; box-shadow: -1px 0 0 var(--carbon); } #evo-tab .fat-comp thead th.evo-anual { width: 86px; } #evo-tab .fat-comp td.evo-anual:not(:where(.evo-verde, .evo-vermelho)) { background: var(--bg); }
+.evo-larg { width: 100%; margin: 0 auto; }   /* quem tem poucos meses de folha: a tabela não estica até o fim da tela */
 /* gráfico de linhas na base da tabela: um pedaço em cada coluna, para o marcador ficar embaixo da competência dele e rolar junto */
 #evo-tab .fat-comp .evo-graf > * { border-top: 2px solid var(--carbon); } #evo-tab .fat-comp .evo-graf th { padding: 0 8px 0 10px; font-weight: 700; white-space: normal; } #evo-tab .fat-comp .evo-graf td { padding: 0; border-right: none; vertical-align: top; } #evo-tab .fat-comp .evo-graf td.evo-anual { background: none; } #evo-tab .fat-comp .evo-graf td.evo-vao { border-top: none; border-right: 1px solid var(--carbon); } #evo-tab .evo-graf { scroll-margin-bottom: 70px; }
 .evo-plot { position: relative; height: 64px; margin: 26px 0 8px; } .evo-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; } .evo-plot polygon { fill: #F1F1F2; } .evo-plot polyline { fill: none; stroke: var(--carbon); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -2681,13 +2682,13 @@ function montarTabelas(){
 /* ══ TELA ══ */
 var ABA = 'sobre', SUB = { fechamento: 'fec-pessoa' };
 var SUBS = { fechamento: [['fec-pessoa', 'Por colaborador'], ['fec-etapas', 'Etapas']] };
-/* Filtro de unidade: Gorjeta e Premiação mostram sempre UMA unidade (sem "Todas"); o Faturamento, só as que têm faturamento; as outras abas têm a lista completa. Cada grupo guarda a sua escolha */
-var UNI = { faturamento: 'Todas', gorjeta: LOJAS_GORJETA[0], premiacao: UNIDADES[0], outras: 'Todas' };
+/* Filtro de unidade: Gorjeta e Premiação mostram sempre UMA unidade (sem "Todas"); o Faturamento, só as que têm faturamento; a Evolução, as de quem está na lista; as outras abas têm a lista completa. Cada grupo guarda a sua escolha */
+var UNI = { faturamento: 'Todas', gorjeta: LOJAS_GORJETA[0], premiacao: UNIDADES[0], evolucao: 'Todas', outras: 'Todas' };
 function grupoUni(t){ return UNI[t] ? t : 'outras'; }
 function trocarFiltroUnidade(de, para){
   de = grupoUni(de); para = grupoUni(para); if (de === para) return;
   UNI[de] = $('f-unidade').value;
-  opcoes('f-unidade', para === 'gorjeta' ? LOJAS_GORJETA : para === 'premiacao' ? unisPre() : ['Todas'].concat(para === 'faturamento' ? unisFat() : UNIDADES));
+  opcoes('f-unidade', para === 'gorjeta' ? LOJAS_GORJETA : para === 'premiacao' ? unisPre() : ['Todas'].concat(para === 'faturamento' ? unisFat() : para === 'evolucao' ? unisEvo() : UNIDADES));
   $('f-unidade').value = UNI[para];
 }
 function setTab(t){
@@ -2772,16 +2773,22 @@ function carregarEvo(id){
   if (id) EVO.por[id] = 'carregando'; else EVO.estado = 'carregando';
   return comLoading(pedirEvo(id)).then(function(x){
     EVO.ve = !!x.ve_valores; EVO.aviso = x.aviso || ''; if (id) { EVO.por[id] = x; return; }
-    EVO.gente = x.pessoas.map(function(p){ return { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, admissao: p.admissao, saida: p.demissao, ativo: !p.status || p.status === 'Ativo' }; }).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }); EVO.estado = 'ok';
+    var pes = function(ativo){ return function(p){ return { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, admissao: p.admissao, saida: p.desligamento, ultima: p.ultima_folha, repetido: p.nome_repetido, ativo: ativo }; }; };
+    EVO.gente = x.pessoas.map(pes(true)).concat((x.desligados || []).map(pes(false))).sort(function(a, b){ return a.nome.localeCompare(b.nome, 'pt-BR'); }); EVO.estado = 'ok';
   }).catch(function(e){ console.error(e); if (id) EVO.por[id] = 'erro'; else EVO.estado = 'erro'; }).then(function(){ if (ABA === 'evolucao') render(); });
 }
 function tentarEvo(){ return carregarEvo(EVO.estado === 'erro' ? '' : EVO.id); }
+function genteEvo(){ var a = $('f-status').value === 'Ativos'; return EVO.gente.filter(function(p){ return p.ativo === a; }); }
+function unisEvo(){                                    // as unidades de quem está na lista: as de hoje, na ordem das outras abas, e depois as que já fecharam
+  var us = genteEvo().map(function(p){ return p.unidade; }); if (!us.length) return UNIDADES;
+  return UNIDADES.filter(function(u){ return us.indexOf(u) >= 0; }).concat(us.filter(function(u, i){ return UNIDADES.indexOf(u) < 0 && us.indexOf(u) === i; }).sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); }));
+}
 function filtroEvo(){                                  // unidade, departamento, status e nome estreitam a lista de colaboradores. Sobrando um só na busca, ele já abre
-  var u = $('f-unidade').value, d = $('f-depto').value, ativos = $('f-status').value === 'Ativos', gente = EVO.gente.filter(function(p){ return p.ativo === ativos; }), l;
+  listaUni(['Todas'].concat(unisEvo())); var u = $('f-unidade').value, d = $('f-depto').value, gente = genteEvo(), l;
   opcoes('f-depto', ['Todos'].concat(gente.filter(function(p){ return u === 'Todas' || p.unidade === u; }).map(function(p){ return p.depto; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); }))); $('f-depto').value = d; if (!$('f-depto').value) $('f-depto').value = 'Todos';
   l = filtradas(gente); $('n-result').textContent = l.length;
   if (l.length === 1 && $('f-busca').value.trim()) EVO.id = l[0].id; else if (!l.some(function(p){ return p.id === EVO.id; })) EVO.id = '';
-  opcoes('f-pessoa', [['', l.length ? 'Escolha' : 'Ninguém neste filtro']].concat(l.map(function(p){ return [p.id, p.nome + (l.some(function(q){ return q !== p && q.nome === p.nome; }) ? ' · ' + (p.admissao ? 'admissão ' + dataBR(p.admissao) : p.depto) : '')]; }))); $('f-pessoa').value = EVO.id;   // só o nome; com dois iguais (quem saiu e voltou), a admissão separa
+  opcoes('f-pessoa', [['', l.length ? 'Escolha' : 'Ninguém neste filtro']].concat(l.map(function(p){ return [p.id, p.nome + (p.repetido || l.some(function(q){ return q !== p && q.nome === p.nome; }) ? ' · ' + (p.admissao ? 'admissão ' + dataBR(p.admissao) : p.depto) : '')]; }))); $('f-pessoa').value = EVO.id;   // só o nome; quem saiu e voltou tem duas matrículas: a admissão separa
 }
 function evoAbre(b){ EVO.abre[b.dataset.g] = !EVO.abre[b.dataset.g]; pintarEvolucao(); $(b.id).focus(); }
 function evoVer(b){                                    // o gráfico passa a mostrar a linha tocada; em Bruto e Descontos, as verbas abrem junto
@@ -2793,30 +2800,31 @@ function pintarEvolucao(){
   if (EVO.estado !== 'ok') { aviso(''); $('n-result').textContent = 0; opcoes('f-pessoa', [['', 'Escolha']]); if (!$('f-depto').options.length) opcoes('f-depto', ['Todos']); if (EVO.estado === 'erro') $('evo-tab').innerHTML = erroCarga('os colaboradores', 'tentarEvo()'); else if (!EVO.estado) carregarEvo(); return; }
   filtroEvo(); var id = EVO.id, M = EVO.por[id], q = EVO.gente.filter(function(p){ return p.id === id; })[0];
   if (!EVO.ve) { aviso('Sem permissão para ver os valores'); return; }
-  if (!q) { aviso($('f-status').value !== 'Ativos' && EVO.gente.every(function(p){ return p.ativo; }) ? 'Os desligados ainda não vieram do banco' : 'Escolha um colaborador'); return; }
+  if (!q) { aviso($('f-pessoa').options.length > 1 ? 'Escolha um colaborador' : 'Ninguém neste filtro'); return; }
   if (typeof M !== 'object') { aviso(''); if (M === 'erro') $('evo-tab').innerHTML = erroCarga('a folha desta pessoa', 'tentarEvo()'); else if (!M) carregarEvo(id); return; }
   if (!M.colunas.length) { aviso('Nenhuma folha importada para esta pessoa'); return; }
 
   var meses = M.colunas.filter(function(c){ return c.tipo !== 'ano'; }), anuais = M.colunas.filter(function(c){ return c.tipo === 'ano'; }), cols = meses.concat(anuais.length ? [null] : [], anuais), marca = cols.some(function(c){ return c && c.marca; }), VAO = '<td class="evo-vao" aria-hidden="true"></td>', series = {}, n = 0;
   M.linhas.forEach(function(l){ series[l.id] = l; (l.verbas || []).forEach(function(v){ series[l.id + '|' + v.nome] = v; }); }); if (!series[EVO.ver]) EVO.ver = M.grafico || M.linhas[0].id;   // a verba escolhida continua ao trocar de pessoa, se ela tiver
   var txt = function(v){ return !v ? '—' : (v < 0 ? '−' : '') + n2(Math.abs(v)); }, corDe = function(l, c){ var x = (l.cores || {})[c.id]; return x === 'verde' || x === 'vermelho' ? 'evo-' + x : ''; }, pct = function(l, c){ var v = (l.variacoes || {})[c.id]; return v == null ? '' : (v > 0 ? '+' : v < 0 ? '−' : '') + n0(Math.abs(v)) + '%'; };
+  var dica = function(l, c){ var p = pct(l, c); return (l.dicas || {})[c.id] || (p ? p + ' × ' + (c.contra || 'mês anterior') : ''); }, soAno = function(l){ return !meses.some(function(c){ return l.valores[c.id] != null; }); };   // dicas = texto pronto do banco. soAno = linha que só existe nos anos, como a média mensal: os meses ficam em branco
   var nome = function(k, l, g){ return '<button class="btn-link" id="evo-n' + n++ + '" data-k="' + escH(k) + '"' + (g ? ' data-g="' + escH(l.id) + '"' : '') + (l.dica ? ' data-dica="' + escH(l.dica) + '"' : '') + ' aria-pressed="' + (k === EVO.ver) + '" onclick="evoVer(this)">' + escH(l.nome) + '</button>'; };
   var linha = function(k, l, cls, antes, g){
-    return '<tr class="fat-sub ' + cls + (k === EVO.ver ? ' evo-sel' : '') + '"><th scope="row">' + antes + nome(k, l, g) + '</th>' + cols.map(function(c){ if (!c) return VAO; var v = l.valores[c.id], cor = corDe(l, c), p = cor && pct(l, c);
-      return '<td class="' + (c.tipo === 'ano' ? 'evo-anual ' : '') + (cor || (v < 0 ? 'evo-neg' : '')) + '"' + (p ? ' data-dica="' + escH(p + ' × ' + (c.contra || 'mês anterior')) + '"' : '') + '>' + txt(v) + '</td>'; }).join('') + '</tr>'; };
+    return '<tr class="fat-sub ' + cls + (k === EVO.ver ? ' evo-sel' : '') + '"><th scope="row">' + antes + nome(k, l, g) + '</th>' + cols.map(function(c){ if (!c) return VAO; var v = l.valores[c.id], cor = corDe(l, c), d = cor || (l.dicas || {})[c.id] ? dica(l, c) : '';
+      return '<td class="' + (c.tipo === 'ano' ? 'evo-anual ' : '') + (cor || (v < 0 ? 'evo-neg' : '')) + '"' + (d ? ' data-dica="' + escH(d) + '"' : '') + '>' + (v == null && c.tipo !== 'ano' && soAno(l) ? '' : txt(v)) + '</td>'; }).join('') + '</tr>'; };
   var linhas = M.linhas.map(function(l, i){
     var ab = EVO.abre[l.id], g = l.verbas && l.verbas.length, sinal = !g ? '' : '<button class="btn-link evo-sinal" id="evo-g' + i + '" data-g="' + escH(l.id) + '" aria-expanded="' + !!ab + '" aria-label="' + escH((ab ? 'Fechar ' : 'Abrir ') + l.nome) + '" onclick="evoAbre(this)">' + (ab ? '−' : '+') + '</button>';
     return linha(l.id, l, l.tipo === 'total' ? 'evo-total' : l.tipo === 'info' ? 'evo-info' : 'evo-grupo', sinal, g) + (g && ab ? l.verbas.map(function(v){ return linha(l.id + '|' + v.nome, v, 'evo-verba', '', false); }).join('') : ''); }).join('');
   // gráfico no modelo do Saldo de horas do Report: linha fina, área clara, valor sempre acima do marcador e só o período embaixo. Só a altura de cada ponto é calculada, do menor valor (embaixo) ao maior (em cima). Desconto sobe quando aumenta. Mês sem valor interrompe a linha
   var s = series[EVO.ver], pts = cols.map(function(c){ var v = c && s.valores[c.id]; return v == null ? null : Math.abs(v); }), faixas = [pts.slice(0, meses.length), pts.slice(meses.length)].map(function(l){ l = l.filter(function(v){ return v != null; }); return [Math.min.apply(null, l), Math.max.apply(null, l)]; });   // meses e anos: cada um na sua escala
   var y = function(i){ var f = faixas[i < meses.length ? 0 : 1]; return f[0] === f[1] ? 44 : Math.round((88 - (pts[i] - f[0]) / (f[1] - f[0]) * 88) * 10) / 10; }, ate = function(i, j){ return y(i) + (y(j) - y(i)) * .53; };   // cada coluna desenha a linha até um pouco dentro da vizinha, para não aparecer emenda
-  var graf = '<tr class="evo-graf"><th scope="row">' + escH(s.nome) + '</th>' + cols.map(function(c, i){ if (!c) return VAO; var v = pts[i], q = pts[i - 1] != null, z = pts[i + 1] != null, p = pct(s, c), L = v == null ? '' : (q ? '-3,' + ate(i, i - 1) + ' ' : '') + '50,' + y(i) + (z ? ' 103,' + ate(i, i + 1) : '');
-    return '<td' + (c.tipo === 'ano' ? ' class="evo-anual"' : '') + '>' + (v == null ? '<div class="evo-plot"></div>' : '<div class="evo-plot" data-dica="' + escH(c.nome + ': ' + n2(v) + (p ? '\n' + p + ' × ' + (c.contra || 'mês anterior') : '')) + '"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="' + (q ? -3 : 50) + ',100 ' + L + ' ' + (z ? 103 : 50) + ',100"/><polyline points="' + L + '"/></svg><i style="top:' + y(i) + '%"></i><b style="top:' + y(i) + '%" data-sobe="' + Math.max(0, q ? y(i) - y(i - 1) : 0, z ? y(i) - y(i + 1) : 0) + '">' + n2(v) + '</b></div>') + '<span class="evo-eixo">' + escH(c.nome) + '</span></td>'; }).join('') + '</tr>';
+  var graf = '<tr class="evo-graf"><th scope="row">' + escH(s.nome) + '</th>' + cols.map(function(c, i){ if (!c) return VAO; var v = pts[i], q = pts[i - 1] != null, z = pts[i + 1] != null, d = dica(s, c), L = v == null ? '' : (q ? '-3,' + ate(i, i - 1) + ' ' : '') + '50,' + y(i) + (z ? ' 103,' + ate(i, i + 1) : '');
+    return '<td' + (c.tipo === 'ano' ? ' class="evo-anual"' : '') + '>' + (v == null ? '<div class="evo-plot"></div>' : '<div class="evo-plot" data-dica="' + escH(c.nome + ': ' + n2(v) + (d ? '\n' + d : '')) + '"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="' + (q ? -3 : 50) + ',100 ' + L + ' ' + (z ? 103 : 50) + ',100"/><polyline points="' + L + '"/></svg><i style="top:' + y(i) + '%"></i><b style="top:' + y(i) + '%" data-sobe="' + Math.max(0, q ? y(i) - y(i - 1) : 0, z ? y(i) - y(i + 1) : 0) + '">' + n2(v) + '</b></div>') + '<span class="evo-eixo">' + escH(c.nome) + '</span></td>'; }).join('') + '</tr>';
 
   var e = document.querySelector('#evo-tab .tbl-scroll'), vista = id, x0 = e && EVO.vista === vista ? e.scrollLeft : null;   // ao abrir verba ou trocar o gráfico, fica onde estava
-  $('evo-tab').innerHTML = '<div class="chart-card">' + btnInfo('evoTab') + '<div class="chart-title"><span tabindex="0" data-dica="' + escH(q.nome + '\nDepartamento: ' + q.depto + (q.admissao ? '\nAdmissão: ' + dataBR(q.admissao) : '') + (q.saida ? '\nDemissão: ' + dataBR(q.saida) : '')) + '">' + escH([q.nome, q.cargo, q.unidade].filter(Boolean).join(' · ')) + '</span></div>' + faixa + '<div class="tbl-scroll"><table class="fat-comp" style="min-width:' + ((window.innerWidth > 767 ? 186 : 128) + meses.length * 74 + (anuais.length ? 14 + anuais.length * 86 : 0)) + 'px"><thead><tr><th>Verba</th>' +
+  $('evo-tab').innerHTML = '<div class="chart-card">' + btnInfo('evoTab') + '<div class="chart-title"><span tabindex="0" data-dica="' + escH(q.nome + '\nDepartamento: ' + q.depto + (q.admissao ? '\nAdmissão: ' + dataBR(q.admissao) : '') + (q.saida ? '\nDesligamento: ' + dataBR(q.saida) : '') + (q.ultima ? '\nÚltima folha: ' + q.ultima.split('-').reverse().join('/') : '')) + '">' + escH([q.nome, q.cargo, q.unidade].filter(Boolean).join(' · ')) + '</span></div>' + faixa + '<div class="evo-larg" style="max-width:' + Math.max(760, 300 + meses.length * 150 + anuais.length * 86) + 'px"><div class="tbl-scroll"><table class="fat-comp" style="min-width:' + ((window.innerWidth > 767 ? 186 : 128) + meses.length * 74 + (anuais.length ? 14 + anuais.length * 86 : 0)) + 'px"><thead><tr><th>Verba</th>' +
     cols.map(function(c){ return !c ? '<th class="evo-vao" aria-hidden="true"></th>' : '<th class="' + (c.tipo === 'ano' ? 'enc evo-anual' : 'col-val') + '">' + escH(c.nome) + (marca ? '<small>' + (escH(c.marca) || '&nbsp;') + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>' + linhas + graf + '</tbody></table></div>' +
-    (M.movimentacoes ? '<div class="evo-mov"><div class="evo-mov-t">Últimas movimentações</div><div class="evo-mov-l">' + (M.movimentacoes.map(function(m){ return '<p><b>' + escH(m.quando) + '</b><b>' + escH(m.tipo) + '</b><span>' + escH(m.texto) + '</span></p>'; }).join('') || 'Nenhuma movimentação registrada') + '</div></div>' : '') + '</div>';
+    (M.movimentacoes ? '<div class="evo-mov"><div class="evo-mov-t">Últimas movimentações</div><div class="evo-mov-l">' + (M.movimentacoes.map(function(m){ return '<p><b>' + escH(m.quando) + '</b><b>' + escH(m.tipo) + '</b><span>' + escH(m.texto) + '</span></p>'; }).join('') || 'Nenhuma movimentação registrada') + '</div></div>' : '') + '</div></div>';
   e = document.querySelector('#evo-tab .tbl-scroll'); if (x0 == null) { var h = [].slice.call(e.querySelectorAll('thead .col-val')).pop(); x0 = window.innerWidth > 767 || !anuais.length ? 1e6 : h.offsetLeft + h.offsetWidth - e.clientWidth + 24; }   // abre nas competências mais novas; no celular, os anos ficam logo ao lado, para rolar
   [].forEach.call(e.querySelectorAll('.evo-plot b'), function(b){ var p = b.parentNode; b.style.marginTop = -22 - Math.round(b.dataset.sobe / 100 * p.offsetHeight * 30 / p.offsetWidth) + 'px'; });   // numa subida forte, o número sobe junto, para a linha não passar por cima
   e.scrollLeft = x0; EVO.vista = vista;
@@ -2883,10 +2891,7 @@ function unisFat(){                                    // unidades da aba: as de
   return LOJAS_FAT.filter(function(l){ return !velho || ms.some(function(m){ return temFat(m, l); }); }).concat(fora.sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); }));
 }
 function fatVelho(c){ return FATB.antes.some(function(m){ return m.competencia === c; }); }   // mês antes de 2024: só entram as unidades que já existiam
-function filtroUniFat(){                               // a lista acompanha as unidades da tabela; a escolhida que saiu volta para Todas
-  var us = ['Todas'].concat(unisFat()), e = $('f-unidade'), v = e.value;
-  if ([].map.call(e.options, function(o){ return o.value; }).join('|') !== us.join('|')) opcoes('f-unidade', us); e.value = us.indexOf(v) < 0 ? 'Todas' : v;
-}
+function filtroUniFat(){ listaUni(['Todas'].concat(unisFat())); }   // a lista acompanha as unidades da tabela
 function fatMais(){                                    // abre mais 12 meses, ou esconde todos se não há mais. Ao abrir, ficam à vista os que acabaram de entrar
   var T = mesesFat($('f-unidade').value), novos = Math.min(12, T.faltam); FAT_MAIS = novos ? T.velhos - T.faltam + novos : 0; pintarFaturamento(); var b = $('fat-mais'); if (!b) return;
   var s = b.closest('.tbl-scroll'), livre = s.clientWidth - s.querySelector('thead th').offsetWidth - s.querySelector('thead .total-dir').offsetWidth;
@@ -3035,7 +3040,7 @@ function gorAntiga(x){
   var P = (x.pessoas || []).map(function(p){ return le({ id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento || '', cargo: p.cargo || '', extras: p.departamento === 'Extras' }, p, p.encargos || {}); });
   return { antigo: true, pessoas: P, totais: totais, lojas: {}, unis: P.map(function(r){ return r.unidade; }).filter(function(u, i, a){ return a.indexOf(u) === i; }) };
 }
-function filtroUniGor(us){                             // mês antigo: só as unidades que ele tem. Nos outros, as duas
+function listaUni(us){                                 // as unidades do filtro; a escolhida que saiu volta para a primeira. Na Gorjeta, mês antigo tem só as unidades dele
   var e = $('f-unidade'), v = e.value; if ([].map.call(e.options, function(o){ return o.value; }).join('|') !== us.join('|')) opcoes('f-unidade', us); e.value = us.indexOf(v) < 0 ? us[0] : v;
 }
 function pintarGorAntiga(M){
@@ -3061,7 +3066,7 @@ function pintarGorjeta(){
     $('gor-dias').innerHTML = est === 'erro' ? '<div class="chart-card"><div class="status-empty">Não foi possível carregar a gorjeta</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="tentarGor()">Tentar de novo</button></div>' : '';
     carregarGor(c); return;
   }
-  filtroUniGor(M.antigo && M.unis.length ? M.unis : LOJAS_GORJETA); filtroDepto(); if (M.antigo) { pintarGorAntiga(M); return; }
+  listaUni(M.antigo && M.unis.length ? M.unis : LOJAS_GORJETA); filtroDepto(); if (M.antigo) { pintarGorAntiga(M); return; }
   var calc = M, datas = M.datas, pessoas = filtradas(M.pessoas), u = $('f-unidade').value, n2$ = function(v){ return GORB.ve ? n2(v) : '•••'; };   // ••• = sem permissão para ver valores
   $('n-result').textContent = pessoas.length;
   var lojas = LOJAS_GORJETA.filter(function(l){ return l === u; });
@@ -3411,7 +3416,7 @@ var INFO = {
   prePago: ['Prêmio pago', 'Valores em reais, como foram pagos. Até dezembro de 2026 o prêmio não era calculado aqui. Neste mês só existe o total de cada pessoa, sem metas nem descontos.',
     [['gray', 'Traço', 'Sem pontos ou sem prêmio no mês'], ['adm', 'Verde', 'Admissão no período'], ['dem', 'Vermelho', 'Demissão no período'], ['tro', 'Amarelo', 'Transferência']], 'Termo'],
   evoTab: ['Evolução da folha', 'Valores em reais, como vieram nas folhas importadas. Toque no + para abrir as verbas. Toque no nome de uma linha ou de uma verba para ver a evolução dela no gráfico.',
-    [['adm', 'Verde', 'Subiu em relação ao mês anterior, no Bruto e no Líquido'], ['dem', 'Vermelho', 'Caiu em relação ao mês anterior, no Bruto e no Líquido'], ['gray', 'Colunas por ano', 'O montante de cada ano. A cor e a variação são contra o ano anterior, só com os meses que existem nos dois'], ['gray', 'FGTS', 'Depósito feito pela empresa. Não entra no líquido'], ['gray', 'Traço', 'Sem a verba ou sem folha no mês'], ['gray', 'Últimas movimentações', 'Promoção, nomenclatura do cargo, salário fixo, transferência de unidade e pontuação da gorjeta, da mais nova para a mais antiga']], 'Termo'],
+    [['adm', 'Verde', 'Subiu em relação ao mês anterior, no Bruto e no Líquido'], ['dem', 'Vermelho', 'Caiu em relação ao mês anterior, no Bruto e no Líquido'], ['gray', 'Colunas por ano', 'O montante de cada ano. A cor e a variação são contra o ano anterior, só com os meses que existem nos dois'], ['gray', 'Média mensal', 'No + do Líquido, só nas colunas de ano: o líquido do ano dividido pelos meses com folha. Entra tudo que está na folha, como 13º e férias', function(){ var M = EVO.por[EVO.id]; return !!(M && M.linhas && M.linhas.some(function(l){ return l.id === 'liquido' && l.verbas && l.verbas.length; })); }], ['gray', 'FGTS', 'Depósito feito pela empresa. Não entra no líquido'], ['gray', 'Traço', 'Sem a verba ou sem folha no mês'], ['gray', 'Últimas movimentações', 'Promoção, nomenclatura do cargo, salário fixo, transferência de unidade e pontuação da gorjeta, da mais nova para a mais antiga']], 'Termo'],
   lanc: ['Lançamentos', 'Recados para a contabilidade, com os que faltam enviar primeiro. Entram sozinhos: os descontos de quem foi admitido no período (use Editar para tirar algum) e o prêmio que mudar depois de enviado. Correção de cadastro é só recado, não altera o cadastro. No banco de horas (salário ÷ horas mensais do contrato, mais 50%) vão só as horas. O que já foi enviado não muda: para corrigir, faça um novo lançamento.'],
   fecEtapas: ['Etapas do mês', 'Valem para todas as unidades. Etapa concluída trava a edição do módulo. O mês só fecha com as três etapas concluídas, todos os colaboradores conferidos e nada a enviar à contabilidade. Em vermelho, o que falta para concluir a etapa.'],
   'g-comp': ['Composição do mês', 'Quanto cada parte representa. Descontos e adiantamentos saem do total.'],
@@ -3531,7 +3536,7 @@ function gravarDias(l){                                // o banco grava um dia p
   Promise.all([um(), um(), um(), um(), um()]).then(function(){ fila = df; return um(); }).then(function(){
     if (!feitos) return;                               // recarrega o mês; o serviço do dia também muda o Faturamento
     mudouConta(); FATB.estado = ''; GORB.comp = $('g-comp').value;
-    if (ABA === 'gorjeta') { filtroUniGor(LOJAS_GORJETA); $('f-unidade').value = $('g-loja').value; } else UNI.gorjeta = $('g-loja').value;   // mostra a unidade que acabou de mudar
+    if (ABA === 'gorjeta') { listaUni(LOJAS_GORJETA); $('f-unidade').value = $('g-loja').value; } else UNI.gorjeta = $('g-loja').value;   // mostra a unidade que acabou de mudar
     return carregarGor(GORB.comp);
   }).then(function(){
     setBtnLoading(b, false); corpo.inert = false; if (!modalVivo('ov-gorjeta', ger)) return;
