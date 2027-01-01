@@ -593,7 +593,7 @@ body[data-view="faturamento"] #kpis, body[data-view="gorjeta"] #kpis, body[data-
 .fat-topo { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin-bottom: 6px; padding: 0 26px; }   /* nome no meio do quadro; o "i" fica à direita */
 .fat-topo .chart-info-btn { top: 50%; right: 0; transform: translateY(-50%); }
 .fat-nome { font-size: 15px; font-weight: 700; color: var(--text); text-align: center; }
-.fat-tb { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--carbon); font-size: 12px; line-height: 1.3; }   /* o mesmo estilo da tabela por competência: moldura escura, linhas claras, nome das colunas em cinza e a diferença como o % Acum. 12m */
+.fat-tb { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--carbon); font-size: 12px; line-height: 1.3; }   /* o mesmo estilo da tabela por competência: moldura escura, linhas claras, nome das colunas em cinza e a diferença como o % Acum. 12m */
 .fat-tb th { font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 400; text-transform: uppercase; color: var(--mid); text-align: center; padding: 6px; background: var(--bg); border-right: 1px solid var(--border); border-bottom: 2px solid var(--carbon); }
 .fat-tb th small { display: block; font-size: 9px; color: var(--muted); text-transform: none; white-space: nowrap; }
 .fat-tb td { text-align: right; padding: 3px 6px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); white-space: nowrap; color: var(--mid); }
@@ -601,7 +601,9 @@ body[data-view="faturamento"] #kpis, body[data-view="gorjeta"] #kpis, body[data-
 .fat-tb :is(th, td):last-child { border-right: none; } .fat-tb th:last-child { background: var(--carbon); color: #fff; } .fat-tb td:last-child { background: var(--bg); }
 .fat-tb td:is(:nth-child(2), :nth-child(3)) { text-align: center; }   /* mês atual e anterior */
 .fat-tb tr:last-child td { border-bottom: none; }
-.fat-tb .num { color: var(--text); } .fat-pct { color: var(--mid); white-space: nowrap; }
+.fat-tb th:first-child { width: 34%; } .fat-tb th:last-child { width: 18%; } @media (min-width: 1600px) { .fat-tb th:first-child { width: 43%; } .fat-tb th:last-child { width: 14%; } }   /* larguras fixas: não mudam com os números do mês */
+@media (max-width: 767px) { .fat-tb th { padding-left: 4px; padding-right: 4px; } } @media (max-width: 380px) { .fat-tb th small { font-size: 8px; } }
+.fat-tb .num { color: var(--text); } .fat-pct { color: var(--mid); white-space: nowrap; font-size: .7em; }
 .fat-tb small.sub { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
 .var-pos { color: var(--green); font-weight: 600; } .var-neg { color: var(--red); font-weight: 600; } .var-nada { color: var(--muted); }
 .cel-var { display: block; font-size: 11px; line-height: 1.3; }
@@ -2832,6 +2834,12 @@ var FAT_LINHAS = [                                     // mesma ordem do painel 
   ['repique', 'Repique', inteiro], ['servRep', 'Serviço + repique', inteiro], ['retencao', 'Retenção', pctTxt], ['total', 'Gorjeta dos colaboradores', inteiro], ['pedidos', 'Pedidos Delivery', n0]];
 var FAT_IND = [['bruto', 'Bruto', inteiro], ['liquido', 'Líquido', inteiro], ['salao', 'Salão', inteiro], ['servico', 'Serviço', inteiro], ['total', 'Gorjeta', inteiro], ['pedidos', 'Pedidos Delivery', n0]];
 function corVar(v){ if (v == null) return '<span class="var-nada">—</span>'; var t = Math.round(v * 10) / 10; return '<span class="' + (t > 0 ? 'var-pos' : t < 0 ? 'var-neg' : 'var-nada') + '">' + (t > 0 ? '+' : '') + n0(t) + '%</span>'; }
+/* Linhas dos quadros de cima: sempre as mesmas, em qualquer mês; sem dado, traço. O repique já está somado no Serviço (o Excel do Fechamento mostra os dois).
+   O Poke não tem salão nem reparte gorjeta: faturamento e pedidos; o líquido só entra se já foi lançado em algum mês */
+function linhasQuadro(l){
+  var poke = /^Poke/.test(l), liq = !poke || Object.keys(FATB.num).some(function(m){ return (fatDe(m, l) || {}).liquido != null; });
+  return FAT_LINHAS.filter(function(i){ return poke ? i[0] === 'bruto' || i[0] === 'pedidos' || i[0] === 'liquido' && liq : i[0] !== 'servico' && i[0] !== 'repique'; });
+}
 /* Faturamento por competência: a tabela abre com os 12 meses até o escolhido. Se há números antes disso, o + na data mais antiga abre mais 12 por toque; com tudo aberto, ele esconde.
    Com Todas, só aparece a unidade que tem números nos meses abertos */
 var FAT_ABRE = 12, FAT_MAIS = 0;                       // FAT_ABRE = meses à mostra ao abrir; FAT_MAIS = quantos a mais estão abertos
@@ -2867,9 +2875,7 @@ function pintarFaturamento(){
   var muda = function(a, b){ return a == null || b == null ? null : variacao(a, b); };
   carrossel('fat', lojas.filter(function(l){ return LOJAS_FAT.indexOf(l) >= 0 || temFat(c, l); }).map(function(l){   // unidade que não existe mais só tem quadro no mês em que tem números
     var a = fatDe(c, l), b = fatDe(ant, l);
-    var tem = function(o, i){ return !!o && (o[i[0]] ? true : !FATB.ve && !!dinheiro[i[0]]); };   // sem permissão não dá para saber se é zero: a linha fica
-    var todas = FAT_LINHAS.filter(function(i){ return i[0] !== 'servico'; }), linhas = todas.filter(function(i){ return tem(a, i) || tem(b, i); });   // só uma linha de serviço: a soma com o repique e, ao lado do nome, quanto o serviço é do líquido do salão (pct, do banco). O Excel do Fechamento continua com as duas. Zerado ou vazio nos dois meses: some
-    return cartaoUni(l, 'fatPainel', c, ant, (linhas.length ? linhas : todas).map(function(i){
+    return cartaoUni(l, 'fatPainel', c, ant, linhasQuadro(l).map(function(i){
       var k = i[0];
       return { t: k !== 'servRep' ? i[1] : 'Serviço' + (a && a.pct != null ? ' <span class="fat-pct">(' + n2(a.pct) + '%)</span>' : ''), a: mostra(a, i), b: mostra(b, i), d: k === 'retencao' ? '' : corVar(muda(a && a[k], b && b[k])) }; })); }));
   // unidade × competência
@@ -3315,7 +3321,7 @@ function graficos(M, L){
     barras('g-uni', 'Total por unidade', por(L, 'unidade')) + barras('g-dep', 'Total por departamento', por(L, 'depto'));
 }
 var INFO = {
-  fatPainel: ['Mês atual × mês anterior', 'Valores em reais. Serviço = o total do mês informado ou, se não houver, a soma dos dias lançados na aba Gorjeta, mais o repique. O percentual ao lado mostra quanto o serviço é do líquido do salão no mês escolhido. Gorjeta = serviço depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna. Traço = não informado. Indicador zerado ou vazio nos dois meses não aparece.'],
+  fatPainel: ['Mês atual × mês anterior', 'Valores em reais. Serviço = o total do mês informado ou, se não houver, a soma dos dias lançados na aba Gorjeta, mais o repique. O percentual ao lado mostra quanto o serviço é do líquido do salão no mês escolhido. Gorjeta = serviço depois da retenção. Os períodos podem ter quantidade de dias diferente: confira as datas no topo de cada coluna. Traço = não informado.'],
   fatComp: ['Faturamento por competência', function(){ return 'Valores em reais. Todos os indicadores de cada unidade, nos 12 meses até o mês escolhido. ' + (mesesFat('Todas').velhos ? 'Cada toque no + da data mais antiga mostra mais 12 meses. ' : '') + 'Uma unidade só aparece se tiver números nos meses abertos. Embaixo de cada competência está o período dela. O percentual compara cada mês com o anterior. % Acum. 12m = percentual de aumento da soma dos 12 meses até o mês escolhido contra a soma dos 12 meses anteriores. Traço = não há valor ou faltam meses para completar os 24.'; }],
   gorDias: ['Gorjeta dia a dia', 'Valores em reais. O serviço de cada dia, depois da retenção, é dividido pelos pontos de quem estava na divisão. Provisão = gorjeta adiantada na mudança de período. Não é de nenhum dia: fica na coluna depois do último dia, soma no total e é dividida pelos pontos de quem estava na divisão no último dia. No mês em que o adiantamento é descontado, o desconto sai em partes iguais dos dias: o serviço já aparece com ele, e em Lançar Gorjeta fica o valor cheio. Para lançar ou corrigir um dia dos meses abertos, use Lançar Gorjeta, no menu. Mês já pago não muda. Traço = dia sem lançamento.'],
   gorPend: ['Pendências', 'O que falta acertar no cadastro para o valor do mês sair certo. Cada item some sozinho depois de corrigido na página de origem.'],
