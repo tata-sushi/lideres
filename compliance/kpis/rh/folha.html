@@ -914,6 +914,11 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .anl-busca::placeholder { color: var(--muted); }
 .fg-comp { grid-column: 1 / -1; }
 @media (min-width: 768px) { .fg-comp { grid-column: auto; } }
+/* Faturamento e Gorjeta: primeiro o ano, depois só os meses dele. No celular os dois dividem a linha */
+body:not([data-view="faturamento"], [data-view="gorjeta"]) .fg-comp-ano { display: none; }
+@media (min-width: 768px) { body[data-view="gorjeta"] .filters-row { grid-template-columns: .5fr 1.3fr 1fr 1fr; } }
+@media (max-width: 767px) { body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row { display: flex; flex-wrap: wrap; } body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row > .filter-group { flex: 1 1 calc(50% - 5px); min-width: 0; } body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row > .fg-comp-ano { flex: 0 0 84px; } body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row > .fg-comp { flex-basis: calc(100% - 94px); } #f-comp-ano, #f-comp { padding-right: 28px; background-position: right 10px center; } }
+@media (max-width: 380px) { body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row > .fg-comp-ano { flex-basis: 78px; } body:is([data-view="faturamento"], [data-view="gorjeta"]) .filters-row > .fg-comp { flex-basis: calc(100% - 88px); } #f-comp { padding-left: 10px; padding-right: 24px; background-position: right 8px center; } }   /* celular estreito: "Setembro 2026 (21/08 a 20/09)" inteiro */
 /* ── Pílulas e números da tabela ── */
 .status-badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 100px; font-family: 'DM Sans', sans-serif; font-size: 10px; font-weight: 500; letter-spacing: 0.3px; white-space: nowrap; flex-shrink: 0; }
 .pill-pos { background: #35383F; color: #CFFF00; }
@@ -1055,6 +1060,7 @@ html[data-auth="denied"]  #auth-gate .gate-loading { display:none; }
 <div class="kpis-wrap so-dados" id="kpis"></div>
 <div class="filters-wrap so-dados">
   <div class="filters-row">
+    <div class="filter-group fg-comp-ano"><label class="filter-label" for="f-comp-ano">Ano</label><select class="filter-select" id="f-comp-ano" onchange="mudaAno()"></select></div>
     <div class="filter-group fg-comp"><label class="filter-label" for="f-comp">Competência</label><select class="filter-select" id="f-comp" onchange="mudaComp()"></select></div>
     <div class="filter-group"><label class="filter-label" for="f-unidade">Unidade</label><select class="filter-select" id="f-unidade" onchange="render()"></select></div>
     <div class="filter-group"><label class="filter-label" for="f-depto">Departamento</label><select class="filter-select" id="f-depto" onchange="render()"></select></div>
@@ -2823,7 +2829,7 @@ function carregarFat(){
   if (FATB.estado) return Promise.resolve();           // com erro, só tenta de novo pelo botão
   FATB.estado = 'carregando';
   return comLoading(new Promise(function(ok, falha){ comSupa(function(supa){ supa.schema('tata_plus').rpc('folha_faturamento').then(function(x){ if (x.error) falha(x.error); else ok(x.data); }, falha); }); })).then(function(x){
-    FATB.meses = x.meses || []; FATB.antes = x.meses_anteriores || []; FATB.ve = !!x.ve_valores; FATB.num = {};   // meses_anteriores: só para a tabela por competência, fora das listas de mês
+    FATB.meses = x.meses || []; FATB.antes = x.meses_anteriores || []; FATB.ve = !!x.ve_valores; FATB.num = {};   // meses_anteriores: só nesta aba, fora das listas das outras e da janela de lançar
     (x.numeros || []).forEach(function(n){ Object.keys(n).forEach(function(k){ if (k !== 'competencia' && k !== 'unidade' && n[k] != null) n[k] = Number(n[k]); }); (FATB.num[n.competencia] = FATB.num[n.competencia] || {})[n.unidade] = n; });
     var com = Object.keys(FATB.num).sort(); if (!FATB.comp) FATB.comp = com[com.length - 1] || (FATB.meses[FATB.meses.length - 1] || {}).competencia;   // abre no último mês com números
     FATB.estado = 'ok';
@@ -2836,11 +2842,16 @@ function mudouConta(){ GORB.estado = {}; PREB.estado = {}; PGB.estado = {}; FECB
 function erroCarga(oque, acao){ return '<div class="chart-card"><div class="status-empty">Não foi possível carregar ' + oque + '</div><button class="btn btn--primary btn--sm" style="align-self:center" onclick="' + acao + '">Tentar de novo</button></div>'; }
 function perTxt(m){ return dataBR(m.inicio).slice(0, 5) + ' a ' + dataBR(m.fim).slice(0, 5); }
 function doBanco(t){ t = t || ABA; return t === 'faturamento' ? FATB : t === 'gorjeta' ? GORB : t === 'premiacao' ? PREB : t === 'premio-gorjeta' ? PGB : t === 'sobre' || t === 'evolucao' ? null : FECB; }   // de onde sai cada aba
-function filtroComp(){                                 // os meses que a aba tem no banco
+function mesesAba(B){ return (B === GORB || B === FATB ? B.antes : []).concat(B.meses || FATB.meses); }   // do mais velho ao mais novo. Faturamento e Gorjeta têm também os meses antes de 2024
+function filtroComp(){                                 // os meses que a aba tem no banco; no Faturamento e na Gorjeta, só os do ano escolhido
   var B = doBanco(); if (!B) return;
-  var op = function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + perTxt(m) + ')']; }, a = B === GORB ? GORB.antes : []; opcoes('f-comp', (B.meses || FATB.meses).slice().reverse().map(op));
-  if (a.length) { var g = document.createElement('optgroup'); g.label = a[0].competencia.slice(0, 4) + ' a ' + a[a.length - 1].competencia.slice(0, 4) + ': valor por pessoa'; g.id = 'f-comp-antes'; $('f-comp').appendChild(g); opcoes(g.id, a.slice().reverse().map(op)); }
-  if (B.comp) $('f-comp').value = B.comp;
+  var l = mesesAba(B), ult = l[l.length - 1], anoDe = function(m){ return m.competencia.slice(0, 4); }, ano = (B.comp || ult && ult.competencia || '').slice(0, 4);
+  if (B === GORB || B === FATB) { opcoes('f-comp-ano', l.map(anoDe).filter(function(a, i, L){ return L.indexOf(a) === i; }).reverse()); $('f-comp-ano').value = ano; l = l.filter(function(m){ return anoDe(m) === ano; }); }
+  opcoes('f-comp', l.slice().reverse().map(function(m){ return [m.competencia, mesNome(m.competencia) + ' (' + perTxt(m) + ')']; })); if (B.comp) $('f-comp').value = B.comp;
+}
+function mudaAno(){                                    // o mesmo mês no outro ano; se ele não existe, o mais recente do ano
+  var B = doBanco(), l = mesesAba(B).map(function(m){ return m.competencia; }).filter(function(c){ return c.slice(0, 4) === $('f-comp-ano').value; }), c = $('f-comp-ano').value + (B.comp || '').slice(4);
+  B.comp = l.indexOf(c) >= 0 ? c : l[l.length - 1]; filtroComp(); render();
 }
 function mudaComp(){ doBanco().comp = $('f-comp').value; render(); }
 function periodoFat(c){ var m = FATB.antes.concat(FATB.meses).filter(function(x){ return x.competencia === c; })[0]; return m ? perTxt(m) : ''; }
@@ -2870,9 +2881,10 @@ function mesesFat(u){                                  // meses da tabela. velho
   return { meses: l.slice(base - velhos + faltam), velhos: velhos, faltam: faltam };
 }
 function unisFat(){                                    // unidades da aba: as de hoje e as que só têm números nos meses abertos
-  var fora = []; mesesFat('Todas').meses.forEach(function(m){ Object.keys(FATB.num[m] || {}).forEach(function(l){ if (LOJAS_FAT.concat(fora).indexOf(l) < 0 && temFat(m, l)) fora.push(l); }); });
-  return LOJAS_FAT.concat(fora.sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); }));
+  var fora = [], ms = mesesFat('Todas').meses, velho = fatVelho(FATB.comp); ms.forEach(function(m){ Object.keys(FATB.num[m] || {}).forEach(function(l){ if (LOJAS_FAT.concat(fora).indexOf(l) < 0 && temFat(m, l)) fora.push(l); }); });
+  return LOJAS_FAT.filter(function(l){ return !velho || ms.some(function(m){ return temFat(m, l); }); }).concat(fora.sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); }));
 }
+function fatVelho(c){ return FATB.antes.some(function(m){ return m.competencia === c; }); }   // mês antes de 2024: só entram as unidades que já existiam
 function filtroUniFat(){                               // a lista acompanha as unidades da tabela; a escolhida que saiu volta para Todas
   var us = ['Todas'].concat(unisFat()), e = $('f-unidade'), v = e.value;
   if ([].map.call(e.options, function(o){ return o.value; }).join('|') !== us.join('|')) opcoes('f-unidade', us); e.value = us.indexOf(v) < 0 ? 'Todas' : v;
@@ -2891,7 +2903,7 @@ function pintarFaturamento(){
   var c = FATB.comp, ant = mesAntes(c), u = $('f-unidade').value, lojas = unisFat().filter(function(l){ return u === 'Todas' || l === u; }), dinheiro = { bruto: 1, liquido: 1, salao: 1, servico: 1, repique: 1, servRep: 1, total: 1 };
   var mostra = function(o, i){ return !o ? '—' : !FATB.ve && dinheiro[i[0]] ? '•••' : o[i[0]] == null ? '—' : i[2](o[i[0]]); };   // ••• = sem permissão para ver valores
   var muda = function(a, b){ return a == null || b == null ? null : variacao(a, b); };
-  carrossel('fat', lojas.filter(function(l){ return LOJAS_FAT.indexOf(l) >= 0 || temFat(c, l); }).map(function(l){   // unidade que não existe mais só tem quadro no mês em que tem números
+  carrossel('fat', lojas.filter(function(l){ return LOJAS_FAT.indexOf(l) >= 0 && !fatVelho(c) || temFat(c, l); }).map(function(l){   // unidade que não existe mais só tem quadro no mês em que tem números
     var a = fatDe(c, l), b = fatDe(ant, l);
     return cartaoUni(l, 'fatPainel', c, ant, linhasQuadro(l).map(function(i){
       var k = i[0];
