@@ -3638,7 +3638,7 @@ function metaRg(nome, tira){                           // texto da meta, com o l
   return nome + (tira && !/perde o pr[eê]mio/i.test(nome) ? ' – ' + tira + ' perde o prêmio' : '');
 }
 /* Regra dos meses antigos, só para consulta. Vem pronta do banco, uma linha por limite e por meta: { unidade, departamento, tipo: limite, desconto ou bonus, nome, condicao, nivel, fonte: aba ou calculo, comparacao, ponto, ponto_planilha, valor, valor_planilha, outros }.
-   Valores em R$ por ponto. A tela mostra o que o cálculo do mês usou; quando a planilha dizia outra coisa, está na dica (sublinhado pontilhado) ── */
+   Valores em R$ por ponto. A tela mostra o que o cálculo do mês usou, sem dica (escolha do usuário); o que a planilha dizia fica só no banco ── */
 var SIGLA = { ifood: 'iFood', tripadvisor: 'Tripadvisor', "epi's": 'EPIs', dk: 'DK', sp: 'SP', minimo: 'mínimo', premio: 'prêmio', ausencias: 'ausências', 'avalição': 'avaliação', indice: 'índice' };
 function frase(t){ t = String(t).toLowerCase().replace(/[a-zà-ÿ']+/g, function(p){ return SIGLA[p] || p; }); t = t.replace(/ - /g, ' – '); return /^iFood/.test(t) ? t : t.charAt(0).toUpperCase() + t.slice(1); }   // a planilha escreve em maiúsculas e, às vezes, sem acento
 function nomeDep(d){ return d === 'Rh' ? 'Recursos Humanos' : d; }   // o cadastro e a planilha escrevem diferente
@@ -3650,21 +3650,17 @@ function tiraTudo(U, dep, chave){                      // o limite do banco que 
 function pintarRegraAntiga(c, M, un){                  // não há regra geral: cada departamento mostra as metas dele. Quem tem gente no prêmio e nenhuma meta gravada também aparece
   var U = M.antiga[un]; if (!U) { $('regra-premio').innerHTML = ''; return; }
   var deps = Object.keys(U.deptos).concat(Object.keys(U.exc), M.pessoas.filter(function(p){ return p.unidade === un && p.ptP > 0; }).map(function(p){ return nomeDep(p.depto); })).filter(function(d, i, a){ return d && a.indexOf(d) === i; }).sort(function(a, b){ return a.localeCompare(b, 'pt-BR'); });
-  var comDica = function(t, d){ return d.length ? '<span class="rg-dica" tabindex="0" data-dica="' + escH(d.join('\n')) + '">' + t + '</span>' : t; }, plan = function(v){ return 'Na planilha: ' + rs(v); };
   var pt = function(l){ return l.ponto != null ? l.ponto : l.ponto_planilha; }, comPt = function(l){ return pt(l) != null; }, metas = [].concat.apply([], Object.keys(U.deptos).map(function(d){ return U.deptos[d]; })).filter(comPt);
-  var doUn = U.limites.filter(comPt)[0] || metas.every(function(l){ return pt(l) === pt(metas[0]); }) && metas[0], txtPt = function(l){ var p = pt(l); return comDica(rs(p), l.ponto_planilha != null && l.ponto_planilha !== p ? [plan(l.ponto_planilha)] : []); };   // doUn = de onde sai o ponto da unidade: os limites dela ou, sem eles, o que todos os departamentos têm em comum
+  var doUn = U.limites.filter(comPt)[0] || metas.every(function(l){ return pt(l) === pt(metas[0]); }) && metas[0], txtPt = function(l){ return rs(pt(l)); };   // doUn = de onde sai o ponto da unidade: os limites dela ou, sem eles, o que todos os departamentos têm em comum
   var ponto = function(dep){                           // só quando o departamento tem o dele: a exceção do banco ou um valor diferente do da unidade
     var exc = (U.exc[dep] || []).filter(function(x){ return /ponto/.test(x.chave || ''); }), l = exc.concat(U.deptos[dep] || [], U.exc[dep] || []).filter(comPt)[0];
     return !l ? (exc.length && !M.ve ? '•••' : '') : exc.length || !doUn || pt(l) !== pt(doUn) ? txtPt(l) : ''; };
   var valor = function(l, ks){
     if (!M.ve) return '•••';
-    var v = l.valor, p = l.valor_planilha, s = l.tipo === 'bonus' ? '+ ' : '− ', d = [], so = l.tipo === 'bonus' && l.comparacao === 'Não' && ks.filter(function(k){ return k.comparacao === 'Só este'; })[0], t = v == null ? '—' : s + rs(v);
-    if (l.comparacao === 'Soma dos dois') { t = s + rs(p); d.push('O cálculo do mês somou os dois valores extras: ' + rs(v)); }
-    else if (so) { t = 'Não entrou'; d.push(plan(p), 'O cálculo do mês usou só: ' + frase(so.nome)); }
-    else if (v == null && p != null) { t = l.comparacao === 'Sem pessoas no mês' ? 'Sem pessoas' : 'Não entrou'; d.push(plan(p), l.comparacao === 'Sem pessoas no mês' ? 'Ninguém do departamento no prêmio deste mês' : 'Não foi usado no cálculo do mês'); }
-    else if (p != null && p !== v) d.push(plan(p));
-    if (l.outros) d.push('Também houve no mês: ' + l.outros.replace(/\((\d+)\)/g, function(x, n){ return '(' + n + (n === '1' ? ' pessoa)' : ' pessoas)'); }));
-    return comDica(t, d); };
+    var v = l.valor, p = l.valor_planilha, s = l.tipo === 'bonus' ? '+ ' : '− ';
+    if (l.comparacao === 'Soma dos dois') return s + rs(p);                      // o cálculo somou os dois valores extras: cada linha mostra o dela
+    if (l.tipo === 'bonus' && l.comparacao === 'Não' && ks.some(function(k){ return k.comparacao === 'Só este'; })) return 'Não entrou';   // o cálculo usou só o outro
+    return v != null ? s + rs(v) : p == null ? '—' : l.comparacao === 'Sem pessoas no mês' ? 'Sem pessoas' : 'Não entrou'; };
   RP.deps = deps;
   var meta = function(dep, l){                         // o texto da meta, com as faltas ou os atestados que tiram o prêmio todo
     var n = l.nome || '', k = /^(comprometimento|faltas)\b/i.test(n) ? 'faltas_zera' : /atestado/i.test(n) ? 'atestado_zera' : ''; return metaRg(escH(frase(n)).replace(/\/(?=\S)/g, '/<wbr>'), k && tiraTudo(U, dep, k)); };
