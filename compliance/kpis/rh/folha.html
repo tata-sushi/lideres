@@ -2744,6 +2744,7 @@ function recarregarFec(){                              // depois de gravar: só 
   return doBanco() === FECB ? carregarFec(FECB.comp) : ABA === 'premio-gorjeta' ? carregarPg(PGB.comp) : Promise.resolve();
 }
 /* aberta = dá para lançar, corrigir e excluir. enviar, conferir, concluir e fechar: o que o banco deixa quem está logado fazer. Enquanto o banco não mandar as três últimas, os botões delas não aparecem.
+   feriado e feriadoMin = feriado trabalhado e pago, em R$ e em minutos: já está nos extras. O valor vem nulo, com as horas, quando o cargo está sem salário.
    fixo já é proporcional aos dias; saldo = minutos do banco de horas que ainda dá para lançar; hora = valor da hora com 50%. Sem permissão para ver valores, tudo que é R$ vem nulo */
 function lerFec(x){
   var M = { ve: !!x.ve_valores, mes: x.meses.filter(function(m){ return m.competencia === x.competencia; })[0], etapas: x.etapas, tipos: x.tipos, envios: x.envios, itens: x.itens, hist: x.historico, pend: x.pendencias,
@@ -2751,7 +2752,7 @@ function lerFec(x){
   M.fechada = M.mes.fechada; M.aberta = !M.fechada && !M.etapas.some(function(e){ return e.etapa === 'lancamentos' && e.concluida; });
   M.pessoas = x.pessoas.map(function(p){ var v = function(k){ return p[k] == null ? null : Number(p[k]); };
     return (M.por[p.matricula] = { id: p.matricula, nome: p.nome, unidade: p.unidade, depto: p.departamento, cargo: p.cargo, saida: p.demissao, dias: p.dias, nPer: p.dias_periodo, salario: v('salario'), fixo: v('fixo'), gorjeta: v('gorjeta'), premio: v('premio'),
-      extras: v('extras'), descontos: v('descontos'), adiantamentos: v('adiantamentos'), total: v('total'), partes: p.partes, saldo: p.saldo_minutos || 0, mes: p.horas_mes, hora: v('valor_hora'), status: STATUS[p.conferencia] ? p.conferencia : 'pendente' }); });
+      extras: v('extras'), descontos: v('descontos'), adiantamentos: v('adiantamentos'), total: v('total'), feriado: v('feriado'), feriadoMin: p.feriado_minutos || 0, partes: p.partes, saldo: p.saldo_minutos || 0, mes: p.horas_mes, hora: v('valor_hora'), status: STATUS[p.conferencia] ? p.conferencia : 'pendente' }); });
   return M;
 }
 function aEnviar(M){ return M.itens.filter(function(i){ return !i.envio; }); }
@@ -3971,10 +3972,10 @@ function pintarLancamentos(M){                         // uma linha por recado, 
   var falta = aEnviar(M).length, dia = {}; M.envios.forEach(function(e){ dia[e.numero] = dataBR(e.enviado_em).slice(0, 5); });
   var u = $('f-unidade').value; pintarPendencias('lan-pend', M.pend.filter(function(x){ return x.tipo === 'Banco de horas' && (u === 'Todas' || x.unidade === u); }));   // impedem de gerar o arquivo
   $('lan-sit').innerHTML = (M.envios.length ? M.envios.map(function(e){ return e.numero + 'º envio em ' + dia[e.numero]; }).join(' · ') : 'Nada enviado ainda') + (M.fechada ? '' : ' · <strong>' + (falta ? falta + ' a enviar' : 'nada a enviar') + '</strong>');
-  var l = filtradas(M.itens.map(function(i){ var p = M.por[i.matricula] || {};
-    return { id: i.matricula, nome: i.colaborador || i.matricula, unidade: p.unidade || '—', depto: p.depto, tipoNome: i.nome, recado: i.texto, sentido: i.sentido || 0, valor: i.valor == null ? null : Number(i.valor), comValor: i.origem === 'lancamento' || i.origem === 'premio',
+  var l = filtradas(M.itens.map(function(i){ var p = M.por[i.matricula] || {}, fer = i.origem === 'feriado';   // feriado muda só na página de Feriados. O valor só vem no que falta enviar; nulo para quem vê valores = cargo sem salário
+    return { id: i.matricula, nome: i.colaborador || i.matricula, unidade: p.unidade || '—', depto: p.depto, tipoNome: i.nome, recado: i.texto, sentido: i.sentido || 0, valor: i.valor == null ? null : Number(i.valor), comValor: i.origem === 'lancamento' || i.origem === 'premio' || fer && 'valor' in i && (i.valor != null || !M.ve),
       envio: i.envio, envioH: i.envio ? i.envio + 'º · ' + dia[i.envio] : pill('amber', 'A enviar'),
-      acao: i.envio || !M.aberta || i.origem === 'premio' ? [] : i.origem === 'admissao' ? [{ i: 'editar', t: 'Editar', slug: 'novo-lancamento', f: 'abrirAdm(' + idJs(i.matricula) + ')' }] :
+      acao: i.envio || !M.aberta || i.origem === 'premio' || fer ? [] : i.origem === 'admissao' ? [{ i: 'editar', t: 'Editar', slug: 'novo-lancamento', f: 'abrirAdm(' + idJs(i.matricula) + ')' }] :
         [{ i: 'excluir', t: 'Excluir', perigo: 1, slug: 'excluir-lancamento', f: 'excluirLancamento(\'' + i.origem + '\',' + Number(i.id) + ')' }] }; }));
   $('n-result').textContent = l.map(function(x){ return x.id; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).length;
   TAB.lanc.dados(l); pintarZerados(M);
@@ -4165,6 +4166,7 @@ function gerarEnvio(b){
 function abrirDetalhe(id){                             // de onde sai cada valor
   var M = doMes(), r = M.por[id], N = function(v){ return M.ve ? n2(v) : '•••'; }, V = function(v, s){ return '<span class="num">' + (s || '') + N(v) + '</span>'; }, dias = function(d){ return d + '/' + r.nPer + ' dias'; };
   var L = function(a, b){ return '<div class="detail-row"><span class="detail-label">' + a + '</span><span class="detail-value">' + b + '</span></div>'; }, prop = r.salario && r.dias < r.nPer && Math.abs(r.salario * r.dias / r.nPer - r.fixo) < 0.02;
+  var fer = r.partes.reduce(function(a, p){ return a.concat(p.feriados || []); }, []).sort(function(a, b){ return a.data < b.data ? -1 : 1; });   // cada feriado pago no mês. Data antes do início do mês = decidido depois de o outro mês fechar
   $('ov-detalhe-s').textContent = [r.cargo, r.unidade].filter(Boolean).join(' · '); $('ov-detalhe-t').textContent = r.nome;
   $('ov-detalhe-body').innerHTML = L('Fixo', M.ve && !r.salario ? 'O cargo está sem salário no cadastro' : (prop ? N(r.salario) + ' × ' + dias(r.dias) + ' = ' : '') + V(r.fixo)) +
     r.partes.map(function(p){ var un = r.partes.length > 1 ? ' · ' + escH(p.unidade) : '', d = p.premio_descontos, b = p.premio_bonus, a = Number(p.premio_acrescimo) || 0, meio = p.dias < r.nPer;   // a = acréscimo lançado à mão, já somado no prêmio da parte: ganha a própria linha para a conta fechar
@@ -4172,6 +4174,8 @@ function abrirDetalhe(id){                             // de onde sai cada valor
         (p.pontos_premio ? L('Prêmio' + un, p.zerado_por ? 'Perde tudo: ' + escH(p.zerado_por) : (meio && (d || b) ? '(' : '') + n0(p.pontos_premio) + ' pontos × ' + N(p.valor_ponto) + (d ? ' − ' + N(d) + ' de metas' : '') + (b ? ' + ' + N(b) + ' de super meta' : '') +
           (meio ? (d || b ? ')' : '') + ' × ' + dias(p.dias) : '') + ' = ' + V(cent(p.premio - a)) + (p.falta_apurar ? '<br>Falta apurar' : '')) : '') +
         (a ? L('Acréscimo' + un, V(a, '+ ')) : ''); }).join('') +
+    (r.feriado || r.feriadoMin ? L('Feriado', (r.feriado == null ? '<span class="num">—</span>' : V(r.feriado, '+ ')) + '<br>' + hm(r.feriadoMin) + ' horas' +
+      fer.map(function(d){ return (fer.length > 1 ? '<br>' : ' em ') + dataBR(d.data).slice(0, 5) + (fer.length > 1 ? ' · ' + hm(d.minutos) : '') + (d.data < M.mes.inicio ? ' · decidido depois do fechamento' : ''); }).join('')) : '') +
     M.itens.filter(function(i){ return i.origem === 'lancamento' && i.matricula === id; }).map(function(i){ return L(escH(i.nome), V(i.valor, i.sentido > 0 ? '+ ' : '− ') + (i.minutos ? '<br>' + hm(i.minutos) + ' horas' : '') + (i.obs ? '<br>' + escH(i.obs) : '')); }).join('') +
     L('Total', V(r.total)) + L('Status', pillStatus(r));
   var pode = M.conferir && r.status !== 'conferido';
