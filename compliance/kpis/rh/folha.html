@@ -659,7 +659,7 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 #view-gorjeta .fat-comp .fat-sub th, #view-gorjeta .fat-comp .fat-sub td, #view-gorjeta .fat-comp .num, #view-gorjeta .gp-nome { font-weight: 400; }
 #view-gorjeta .fat-comp tbody th, #view-gorjeta .fat-comp tbody td { padding-top: 6px; padding-bottom: 6px; line-height: 1.3; }
 #view-gorjeta .fat-comp small.sub { font-size: 10px; } #view-gorjeta .fat-comp .pill { font-weight: 400; }
-:is(#sub-fat-comp, #controle-vendas) td.fat-sobe { background: var(--green-bg); } :is(#sub-fat-comp, #controle-vendas) td.fat-cai { background: var(--red-bg); }   /* subiu ou caiu em relação ao mês anterior */
+#sub-fat-comp td.fat-sobe { background: var(--green-bg); } #sub-fat-comp td.fat-cai { background: var(--red-bg); }   /* subiu ou caiu em relação ao mês anterior */
 #sub-fat-comp .fat-comp td { min-width: 74px; } #sub-fat-comp .acum span { font-size: 12px; font-weight: 400; color: var(--text); }
 #sub-fat-comp .cel-var, #sub-fat-comp .cel-var span { font-size: 10px; font-weight: 400; color: var(--mid); } #sub-fat-comp .cel-var { line-height: 1.1; }
 .fat-comp tbody tr:last-child th, .fat-comp tbody tr:last-child td { border-bottom: none; }
@@ -712,8 +712,8 @@ td.gp-adm { background: #CFE6D5; } td.gp-dem { background: #F3B9B9; } #gor-apur 
 .rg-novas { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; } .rg-novas .form-select { width: 250px; max-width: 100%; }
 /* CONTROLE DE VENDAS: quadro que recolhe, abaixo da regra do prêmio, com um mês por coluna. Cabeçalho, bordas e cores de alta e queda são os da tabela do Faturamento */
 #controle-vendas .fat-comp thead th:is(:first-child, .enc) { padding: 6px; } #controle-vendas .fat-comp tbody :is(th, td) { padding: 4px 6px; } #controle-vendas .fat-comp tbody td { min-width: 74px; text-align: center; } #controle-vendas .fat-comp tbody th { width: 150px; min-width: 0; padding-left: 10px; color: var(--text); white-space: normal; }
-#controle-vendas .fat-comp .forte :is(th, td) { font-weight: 700; } #controle-vendas td.fat-sobe { color: var(--green-tx); } #controle-vendas td.fat-cai { color: var(--red-tx); }
-#controle-vendas td.cv-ok { background: #CFE6D5; color: var(--green-tx); } #controle-vendas td.cv-meio { background: #FFF1CC; color: #6B4A00; } #controle-vendas td.cv-nao { background: #F3B9B9; color: var(--red-tx); }
+#controle-vendas .fat-comp .forte :is(th, td) { font-weight: 700; } #controle-vendas .fat-comp tbody td.fat-sobe { background: var(--green-bg); color: var(--green-tx); } #controle-vendas .fat-comp tbody td.fat-cai { background: var(--red-bg); color: var(--red-tx); }
+#controle-vendas .fat-comp tbody td.cv-ok { background: #CFE6D5; color: var(--green-tx); } #controle-vendas .fat-comp tbody td.cv-meio { background: #FFF1CC; color: #6B4A00; } #controle-vendas .fat-comp tbody td.cv-nao { background: #F3B9B9; color: var(--red-tx); }
 #controle-vendas .cv-leg { font-size: 12px; color: var(--mid); line-height: 1.5; margin: 8px 0 4px; }
 @media (max-width: 767px) { #controle-vendas .fat-comp tbody th { width: 104px; } }
 /* PRÊMIO + GORJETA: nome fixo à esquerda. Linha escura (.pg-fim) separa as seções: nome, pontos, cada competência e comparação; a clara separa as colunas de dentro */
@@ -3705,21 +3705,28 @@ function completaVendas(mes){                          // o % ano x ano do mês 
 }
 function pintarVendas(){
   var c = PREB.comp, un = $('f-unidade').value, V = vendasUn(un), T = mesesVendas(V); if (!T) { $('controle-vendas').innerHTML = ''; return; }   // unidade sem pedidos, ou o banco ainda não manda o campo
-  var ano = c.slice(0, 4), meses = T.meses, doAno = function(a){ return Object.keys(V).filter(function(m){ return m.slice(0, 4) === a; }); }, de = function(m, k){ return V[m] ? V[m][k] : null; }, ped = function(m){ return de(m, 'pedidos'); };
+  var meses = T.meses, de = function(m, k){ return V[m] ? V[m][k] : null; }, ped = function(m){ return de(m, 'pedidos'); }, umAno = function(m){ return (+m.slice(0, 4) - 1) + m.slice(4); };
   var rol = document.querySelector('#controle-vendas .tbl-scroll'), vista = un + '|' + c, x0 = rol && CV.vista === vista ? rol.scrollLeft : null, foco = document.activeElement === $('cv-mais') && $('cv-mais');
   var num = function(v){ return v == null ? '—' : n0(v); }, faixa = function(t){ return t == null ? '—' : escH(String(t).replace(/ (?:à|a|-) /, ' a\u00a0')).replace(/\d{4,}/g, function(n){ return n0(+n); }); };
-  var media = function(a){ var l = doAno(a).map(ped).filter(function(v){ return v != null; }); return l.length ? soma(l, function(v){ return v; }) / l.length : null; }, m1 = media(ano), m0 = media(String(+ano - 1));
+  // última coluna: a média dos 12 meses até o escolhido, em todas as linhas. Não muda com os meses do +. Mês sem valor não entra na conta da linha
+  var doze = [c]; while (doze.length < 12) doze.unshift(mesAntes(doze[0]));
+  var media = function(f){ var l = doze.map(f).filter(function(v){ return v != null; }); return l.length ? soma(l, function(v){ return v; }) / l.length : null; }, inteira = function(f){ var v = media(f); return v == null ? null : Math.round(v); };
+  var doTexto = function(k, i){ return inteira(function(m){ var v = (String(de(m, k) || '').match(/\d+/g) || [])[i]; return v == null ? null : +v; }); };   // mínimo e meta vêm em texto: "Até 900", "901 a 1200". i = qual dos números
+  var A = { budget: inteira(function(m){ return de(m, 'budget'); }), pedidos: inteira(ped), supermeta: inteira(function(m){ return de(m, 'supermeta'); }), min: doTexto('minimo', 0), ini: doTexto('meta', 0), fim: doTexto('meta', 1) };
+  var nivelA = nivelVendas({ pedidos: A.pedidos, supermeta: A.supermeta, minimo: A.min == null || A.ini == null ? null : A.min + ' a ' + (A.ini - 1), meta: A.ini + ' a ' + A.fim }), com = doze.filter(function(m){ return ped(m) != null; }).length;
+  var cheio = com === 12 && doze.every(function(m){ return ped(umAno(m)) != null; }), tot12 = function(f){ return soma(doze, f); };   // % ano x ano: estes 12 meses contra os 12 anteriores; faltando algum, traço
   var COR = ['cv-nao', 'cv-meio', 'cv-meio', 'cv-ok'], NOME = ['Abaixo', 'Mínimo', 'Meta', 'Supermeta'], tem = function(k){ return meses.some(function(m){ return de(m, k) != null; }); };
-  var cel = function(t, cls){ return '<td class="' + (cls || '') + '">' + t + '</td>'; }, pct = function(a, b, cls){   // verde subiu, vermelho caiu
-    if (a == null || !b) return cel('—', cls); var v = Math.round(variacao(a, b)); return cel((v > 0 ? '+' : v < 0 ? '−' : '') + n0(Math.abs(v)) + '%', (v > 0 ? 'fat-sobe' : v < 0 ? 'fat-cai' : '') + (cls ? ' ' + cls : '')); };
-  var linha = function(nome, f, cls, med){ return '<tr class="fat-sub' + (cls ? ' ' + cls : '') + '"><th scope="row">' + nome + '</th>' + meses.map(f).join('') + (med || cel('', 'total-dir')) + '</tr>'; }, nivel = function(f){ return function(m){ var n = nivelVendas(V[m]); return cel(f(m, n), n == null ? '' : COR[n]); }; };   // Pedidos e Alcançou têm a cor de até onde o mês chegou
+  var cel = function(t, cls){ return '<td class="' + (cls || '') + '">' + t + '</td>'; }, varia = function(a, b){ return a == null || !b ? null : variacao(a, b); }, pct = function(v, cls){   // verde subiu, vermelho caiu
+    if (v == null) return cel('—', cls); v = Math.round(v); return cel((v > 0 ? '+' : v < 0 ? '−' : '') + n0(Math.abs(v)) + '%', [v > 0 ? 'fat-sobe' : v < 0 ? 'fat-cai' : '', cls].filter(Boolean).join(' ')); };
+  var linha = function(nome, f, cls, med){ return '<tr class="fat-sub' + (cls ? ' ' + cls : '') + '"><th scope="row">' + nome + '</th>' + meses.map(f).join('') + med + '</tr>'; }, fim = function(t, n){ return cel(t, 'total-dir' + (n == null ? '' : ' ' + COR[n])); }, nivel = function(f){ return function(m){ var n = nivelVendas(V[m]); return cel(f(m, n), n == null ? '' : COR[n]); }; };   // Pedidos e Alcançou têm a cor de até onde o mês chegou
   var rot = T.faltam ? 'Mostrar mais ' + Math.min(12, T.faltam) + (T.faltam > 1 ? ' meses' : ' mês') : 'Esconder os meses anteriores', mais = '<button class="btn-icon" id="cv-mais" onclick="maisVendas()" title="' + rot + '" aria-label="' + rot + '" aria-expanded="' + !T.faltam + '"><svg viewBox="0 0 24 24">' + (T.faltam ? '<line x1="12" y1="5" x2="12" y2="19"/>' : '') + '<line x1="5" y1="12" x2="19" y2="12"/></svg></button>';
-  var h = '<div class="tbl-scroll" style="max-width:' + (152 + (meses.length + 1) * 130) + 'px"><table class="fat-comp"><thead><tr><th>Pedidos</th>' + meses.map(function(m){ var p = periodo(m); return (T.velhos && m === meses[0] ? '<th class="fat-corte">' + mais : '<th>') + mesCurto(m) + '<small>' + perTxt({ inicio: p[0], fim: p[p.length - 1] }) + '</small></th>'; }).join('') + '<th class="enc total-dir">Média<small>' + ano + '</small></th></tr></thead><tbody>' +
-    (tem('budget') ? linha('Budget', function(m){ return cel(num(de(m, 'budget'))); }) : '') +
-    (tem('supermeta') ? linha('Mínimo (a\u00a0partir\u00a0de)', function(m){ return cel(faixa(de(m, 'minimo')).replace(/^(?:Até|Acima de) /, '')); }) + linha('Meta', function(m){ return cel(faixa(de(m, 'meta'))); }) + linha('Supermeta (acima\u00a0de)', function(m){ return cel(num(de(m, 'supermeta'))); }) : '') +
-    linha('Pedidos', nivel(function(m){ return num(ped(m)); }), 'forte', cel(m1 == null ? '—' : n0(Math.round(m1)), 'total-dir')) +
-    (tem('supermeta') ? linha('Alcançou', nivel(function(m, n){ return n == null ? '—' : NOME[n]; })) : '') +
-    linha('% mês x mês', function(m){ return pct(ped(m), ped(mesAntes(m))); }) + linha('% ano x ano', function(m){ return pct(ped(m), ped((+m.slice(0, 4) - 1) + m.slice(4))); }, '', pct(m1, m0, 'total-dir')) + '</tbody></table></div>' +
+  var h = '<div class="tbl-scroll" style="max-width:' + (152 + (meses.length + 1) * 130) + 'px"><table class="fat-comp"><thead><tr><th>Pedidos</th>' + meses.map(function(m){ var p = periodo(m); return (T.velhos && m === meses[0] ? '<th class="fat-corte">' + mais : '<th>') + mesCurto(m) + '<small>' + perTxt({ inicio: p[0], fim: p[p.length - 1] }) + '</small></th>'; }).join('') + '<th class="enc total-dir">Média<small>' + (com === 12 ? 'últ. 12 meses' : com + (com === 1 ? ' mês' : ' meses')) + '</small></th></tr></thead><tbody>' +
+    (tem('budget') ? linha('Budget', function(m){ return cel(num(de(m, 'budget'))); }, '', fim(num(A.budget))) : '') +
+    (tem('supermeta') ? linha('Mínimo (a\u00a0partir\u00a0de)', function(m){ return cel(faixa(de(m, 'minimo')).replace(/^(?:Até|Acima de) /, '')); }, '', fim(num(A.min))) + linha('Meta', function(m){ return cel(faixa(de(m, 'meta'))); }, '', fim(A.ini == null ? '—' : n0(A.ini) + ' a\u00a0' + n0(A.fim))) + linha('Supermeta (acima\u00a0de)', function(m){ return cel(num(de(m, 'supermeta'))); }, '', fim(num(A.supermeta))) : '') +
+    linha('Pedidos', nivel(function(m){ return num(ped(m)); }), 'forte', fim(num(A.pedidos), nivelA)) +
+    (tem('supermeta') ? linha('Alcançou', nivel(function(m, n){ return n == null ? '—' : NOME[n]; }), '', fim(nivelA == null ? '—' : NOME[nivelA], nivelA)) : '') +
+    linha('% mês x mês', function(m){ return pct(varia(ped(m), ped(mesAntes(m)))); }, '', pct(media(function(m){ return varia(ped(m), ped(mesAntes(m))); }), 'total-dir')) +
+    linha('% ano x ano', function(m){ return pct(varia(ped(m), ped(umAno(m)))); }, '', pct(cheio ? varia(tot12(ped), tot12(function(m){ return ped(umAno(m)); })) : null, 'total-dir')) + '</tbody></table></div>' +
     '<p class="cv-leg">' + (tem('supermeta') ? 'Pedidos: verde, acima da Supermeta; amarelo, ficou no Mínimo ou na Meta; vermelho, abaixo do Mínimo. ' : '') + 'Percentuais: verde, subiu; vermelho, caiu.</p>';
   quadroRg(un, c, '', h,
     { em: 'controle-vendas', id: 'rg-vendas', nome: 'Controle de vendas', dica: 'o controle de vendas', chama: 'abreVendas()', aberta: CV.aberta });
